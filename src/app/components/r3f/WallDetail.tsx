@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import type { ElementEntity, Model } from '@/app/types/model'
 import { floorJoists } from '@/app/lib/floors'
 import { studWallArgs } from '@/app/lib/studWalls'
+import { openingBoxes } from '@/app/lib/studWallOpenings'
 import type { DisplayBuffers } from './displayBuffers'
 import { wallPoint, type SceneIndex, type WallChords } from './sceneIndex'
 import { useSegmentLines } from './batchHooks'
@@ -12,19 +13,20 @@ type UV = [number, number, number, number]
 interface WallLines { chords: WallChords; studs: UV[]; openings: UV[] }
 
 /**
- * Stud-wall framing drawn on the wall face: a thin line per stud, and each opening as its outline (to the head height; below it there
- * are no members) crossed by its diagonals. Points are placed between the wall's bottom and top chords (`wallPoint`), so they follow the
+ * Stud-wall framing drawn on the wall face: a thin line per stud, and each opening as its outline (a door from the base, a window from
+ * its sill, to the head) crossed by its diagonals. Points are placed between the wall's bottom and top chords (`wallPoint`), so they follow the
  * deformed shape through every station and, for a bearing wall, the nodes it stands on.
  */
 export function WallDetailLayer({ index, buffers, elements }: { index: SceneIndex; buffers: DisplayBuffers; elements: Map<number, ElementEntity> }) {
   const walls = useMemo(() => index.studWalls.flatMap((w): WallLines[] => {
     const el = elements.get(index.elementIds[w.e])
     if (!el) return []
-    const { layout } = studWallArgs(el.args)
+    const { layout, framing } = studWallArgs(el.args)
     const L = w.length, H = w.height
-    const openings = (layout.openings ?? []).flatMap((o): UV[] => {
-      const [a, b, h] = [o.x0 / L, o.x1 / L, Math.min(1, o.headHeight / H)]
-      return [[a, 0, b, 0], [b, 0, b, h], [b, h, a, h], [a, h, a, 0], [a, 0, b, h], [b, 0, a, h]]
+    // A window from its sill (drawing only, in the framing; else the form's default) to its head; a door from the base.
+    const openings = openingBoxes(layout, framing).flatMap((o): UV[] => {
+      const [a, b, s, h] = [o.x0 / L, o.x1 / L, Math.min(1, o.sill / H), Math.min(1, o.head / H)]
+      return [[a, s, b, s], [b, s, b, h], [b, h, a, h], [a, h, a, s], [a, s, b, h], [b, s, a, h]]
     })
     const inside = (x: number) => !(layout.openings ?? []).some((o) => x > o.x0 + 1e-9 && x < o.x1 - 1e-9)
     const studs = layout.studs.filter((s) => s.x > 1e-9 && s.x < L - 1e-9 && inside(s.x)).map((s): UV => [s.x / L, 0, s.x / L, w.framing])

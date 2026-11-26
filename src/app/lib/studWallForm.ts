@@ -13,7 +13,7 @@ export type OpeningText = { door: boolean; left: string; width: string; head: st
 export const MEMBERS: [Member, Category][] = [['studEa', 'force'], ['endEa', 'force'], ['topEa', 'force'], ['topEi', 'rigidity'], ['bottomEa', 'force'], ['bottomEi', 'rigidity'], ['rimEa', 'force']]
 
 /** Default window sill: a third of the framing height, below the head. */
-const defaultSill = (o: WallOpeningSpec, height: number) => Math.min(height / 3, o.headHeight / 2)
+export const defaultSill = (o: WallOpeningSpec, height: number) => Math.min(height / 3, o.headHeight / 2)
 
 /** The wall's layout and framing as form text, in display units. */
 export function layoutText(l: WallLayoutSpec, f: WallFraming, u: Units, relative = false) {

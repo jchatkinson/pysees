@@ -29,6 +29,7 @@ import { validViewMode, viewCamera } from '@/app/lib/editor/viewCamera'
 import { GhostElements } from './GhostElements'
 import { ReactionsLayer } from './Reactions'
 import { ToolLayer } from './ToolLayer'
+import { OpeningGrips } from './OpeningGrips'
 import { ExtrudedLayer } from './Extruded'
 
 const NODE_HIT_RADIUS_PX = 12
@@ -344,6 +345,7 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
       {viewSettings.showElements && (!extruded || deformedShown) && <WallDetailLayer index={sceneIndex} buffers={displayBuffers} elements={model.elements} />}
       {viewSettings.showElements && !extruded && !deformedShown && <FloorJoistLayer index={sceneIndex} elements={model.elements} model={model} />}
       <ToolLayer mode={mode} nodes={nodes} elements={elements} ndm={ndm} />
+      {viewSettings.showElements && <OpeningGrips />}
       {showReactions && <ReactionsLayer index={sceneIndex} fixes={fixes} />}
       {viewSettings.showSupports && (
         <SupportsLayer fixes={fixes} nodeMap={nodes} />
