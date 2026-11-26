@@ -229,7 +229,7 @@ export function studWallTemplateOf(model: Model, e: ElementEntity): StudWallTemp
   return {
     spacing, studEa, endEa: l.studs.find((s) => s.x === 0)?.ea ?? studEa, topEa: l.topEa, topEi: l.topEi, topDistribution: l.topDistribution, bottomEa: l.bottomEa, bottomEi: l.bottomEi,
     law: l.sheathing?.law ?? { kind: 'linear', ga: 1 }, floor: l.floor ? { ...l.floor } : undefined, anchorage, ...(holdDown ? { holdDown } : {}),
-    framing: { ...(studWallArgs(e.args).framing ?? guessFraming(l, lumberScale(model.config?.units, l.height), model.config?.units ? !['in', 'ft'].includes(model.config.units.length) : true)), openings: [] },
+    framing: { ...(studWallArgs(e.args).framing ?? guessFraming(l, lumberScale(model.config?.units, l.height), model.config?.units ? !['in', 'ft'].includes(model.config.units.length) : true)), posts: undefined, openings: [] },
   }
 }
 
@@ -251,9 +251,10 @@ export function templateLayout(t: StudWallTemplate, length: number, height: numb
  * With an `anchorage` material it is linked as before: at each pier end a zero-length with the anchorage vertically and an equalDOF along
  * the wall to the top node of a stud wall (or a beam-column's node) right below, or on the lowest level to a new fixed ground node.
  * Returns the wall's id, or null when it has no length or height.
- * `extra` adds openings (framed from the template's lumber, which it then needs) and studs at given x, e.g. under the pier ends of a wall above.
+ * `extra` adds openings (framed from the template's lumber, which it then needs), studs at given x (e.g. under the pier ends of a wall
+ * above) and posts (stud packs of some plies at given x, e.g. under a beam; they need the lumber too).
  */
-export function drawStudWall(batch: { model: Model; writeRaw: (w: ModelWrite) => void }, a: number[], b: number[], z0: number, z1: number, t: StudWallTemplate, label?: string, extra?: { openings?: DrawnOpening[]; studs?: number[] }): number | null {
+export function drawStudWall(batch: { model: Model; writeRaw: (w: ModelWrite) => void }, a: number[], b: number[], z0: number, z1: number, t: StudWallTemplate, label?: string, extra?: { openings?: DrawnOpening[]; studs?: number[]; posts?: { x: number; plies: number }[] }): number | null {
   const dx = b[0] - a[0], dy = (b[1] ?? 0) - (a[1] ?? 0), L = Number(Math.hypot(dx, dy).toPrecision(12)), Htop = z1 - z0
   const depth = t.floor?.depth ?? 0
   if (!(L > 0) || !(Htop - depth > 0)) return null
@@ -261,12 +262,14 @@ export function drawStudWall(batch: { model: Model; writeRaw: (w: ModelWrite) =>
   const plain = templateLayout(t, L, Htop - depth)
   const ops = (extra?.openings ?? []).filter((o) => o.x0 >= 0 && o.x1 <= L && o.x1 > o.x0)
   if (ops.length && !t.framing) throw new Error('drawStudWall: openings need the template\'s lumber framing')
-  if (ops.length || extra?.studs?.length) {
-    const xs = [...plain.studs.map((s) => s.x), ...ops.flatMap((o) => [o.x0, o.x1]), ...(extra?.studs ?? []).filter((x) => x > 0 && x < L)].sort((p, q) => p - q)
+  const posts = (extra?.posts ?? []).filter((p) => p.x > 0 && p.x < L)
+  if (posts.length && !t.framing) throw new Error('drawStudWall: posts need the template\'s lumber framing')
+  if (ops.length || extra?.studs?.length || posts.length) {
+    const xs = [...plain.studs.map((s) => s.x), ...ops.flatMap((o) => [o.x0, o.x1]), ...[...(extra?.studs ?? []), ...posts.map((p) => p.x)].filter((x) => x > 0 && x < L)].sort((p, q) => p - q)
     plain.studs = xs.filter((x, i) => i === 0 || x - xs[i - 1] > 1e-9 * L).map((x) => ({ x, ea: x === 0 || x === L ? t.endEa : t.studEa }))
     plain.openings = ops.map((o) => ({ x0: o.x0, x1: o.x1, headHeight: o.head, headerEi: 0, jackEa: 0, door: o.door }))
   }
-  const framing = t.framing && { ...t.framing, openings: ops.map((o): OpeningFraming => ({ header: o.header ?? '2x10', headerPlies: o.headerPlies ?? 2, jackPlies: o.jackPlies ?? 2, ...(o.sill !== undefined && !o.door ? { sill: o.sill } : {}) })) }
+  const framing = t.framing && { ...t.framing, ...(posts.length ? { posts } : {}), openings: ops.map((o): OpeningFraming => ({ header: o.header ?? '2x10', headerPlies: o.headerPlies ?? 2, jackPlies: o.jackPlies ?? 2, ...(o.sill !== undefined && !o.door ? { sill: o.sill } : {}) })) }
   const framed = framing ? applyFraming(plain, framing, lumberScale(batch.model.config?.units, Htop)) : plain
   // With a hold-down and no anchorage material, the wall bears on what is below it (Carapace `bearing`): no links, no pier-end stations.
   const bearing = t.anchorage === undefined && t.holdDown

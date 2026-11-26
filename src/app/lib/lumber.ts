@@ -56,6 +56,8 @@ export interface WallFraming {
   stud: string; endPlies: number; topPlies: number; bottomPlies: number
   headerGrade: string; headerE?: number
   rim?: { size: string; plies: number; grade: string; e?: number }
+  /** Interior posts (stud packs) of `plies` × the stud size at wall-local `x`, e.g. under a beam or girder; the layout needs a stud at each x. */
+  posts?: { x: number; plies: number }[]
   openings: OpeningFraming[]
   over?: Partial<Record<Member, number>>
 }
@@ -90,14 +92,18 @@ export function framingStiffness(f: WallFraming, s: LumberScale, floorDepth?: nu
   }
 }
 
-/** The layout with every EA / EI set from the framing (overrides win). End posts are the studs at x = 0 and x = length. */
+/** The layout with every EA / EI set from the framing (overrides win). End posts are the studs at x = 0 and x = length; an interior post
+ * (`posts`) is its plies × the stud EA. */
 export function applyFraming(layout: WallLayoutSpec, f: WallFraming, s: LumberScale): WallLayoutSpec {
   const k = framingStiffness(f, s, layout.floor?.depth), o = f.over ?? {}
   const pick = (m: Member) => o[m] ?? (k[m] as number)
   const L = layout.length
   return {
     ...layout,
-    studs: layout.studs.map((st) => ({ x: st.x, ea: st.x <= 1e-9 * L || st.x >= L * (1 - 1e-9) ? pick('endEa') : pick('studEa') })),
+    studs: layout.studs.map((st) => {
+      const post = f.posts?.find((p) => Math.abs(p.x - st.x) <= 1e-9 * L)
+      return { x: st.x, ea: st.x <= 1e-9 * L || st.x >= L * (1 - 1e-9) ? pick('endEa') : (post?.plies ?? 1) * pick('studEa') }
+    }),
     topEa: pick('topEa'), // An override of 0 keeps a top chord without bending stiffness.
     topEi: o.topEi === 0 ? undefined : pick('topEi'), bottomEa: pick('bottomEa'), bottomEi: pick('bottomEi'),
     openings: (layout.openings ?? []).map((op, i) => ({ ...op, jackEa: f.openings[i]?.over?.jackEa ?? k.openings[i]?.jackEa ?? op.jackEa, headerEi: f.openings[i]?.over?.headerEi ?? k.openings[i]?.headerEi ?? op.headerEi })),
@@ -142,7 +148,8 @@ export function guessFraming(layout: WallLayoutSpec, s: LumberScale, metric = tr
   }
   const E = gradeE(grade, e, s), z = sizeOf(stud)!, one = E * z.b * z.d * s.mm ** 2
   const endEa = layout.studs.find((x) => x.x === 0)?.ea ?? studEa
-  const f: WallFraming = { grade, ...(e !== undefined ? { e } : {}), stud, endPlies: plies(endEa, one), topPlies: plies(layout.topEa, one), bottomPlies: plies(layout.bottomEa, one), headerGrade: grade, ...(e !== undefined ? { headerE: e } : {}), openings: [] }
+  const posts = interior.filter((x) => x.ea > studEa * 1.001).map((x) => ({ x: x.x, plies: Math.max(2, Math.round(x.ea / studEa)) }))
+  const f: WallFraming = { grade, ...(e !== undefined ? { e } : {}), stud, ...(posts.length ? { posts } : {}), endPlies: plies(endEa, one), topPlies: plies(layout.topEa, one), bottomPlies: plies(layout.bottomEa, one), headerGrade: grade, ...(e !== undefined ? { headerE: e } : {}), openings: [] }
   f.openings = (layout.openings ?? []).map((o) => {
     // The deepest lumber header whose 2-ply EI is at most the stored one, then plies from the ratio.
     const h = [...SIZES].filter((x) => x.b === 38).reverse().find((x) => 2 * E * x.b * (x.d * s.mm) ** 3 * s.mm / 12 <= o.headerEi * 1.001) ?? sizeOf('2x6')!

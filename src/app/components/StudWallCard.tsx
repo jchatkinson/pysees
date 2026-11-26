@@ -119,6 +119,9 @@ function StudWallEditor({ element, note, onNote }: { element: ElementEntity; not
       <label className="grid gap-0.5"><span className="text-muted-foreground">Positions (x from the start corner, comma-separated)</span>
         <textarea className="min-h-12 rounded-none border bg-transparent px-2 py-1 text-xs" value={text.positions} onChange={(e) => set({ positions: e.target.value })} />
       </label>
+      <label className="grid gap-0.5"><span className="text-muted-foreground">Posts (stud packs): x × plies, comma-separated, e.g. under a beam</span>
+        <Input className="h-6 text-xs" value={text.posts ?? ''} placeholder={`2400 × 3`} onChange={(e) => set({ posts: e.target.value })} />
+      </label>
       <div className="flex items-end gap-1">
         {field('spacing', 'Regular spacing', 'length')}
         <Button size="sm" variant="outline" className="h-6 text-xs" disabled={!(u.parse('length', text.spacing ?? '') ?? 0)} onClick={fill}>Fill</Button>

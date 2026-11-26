@@ -22,6 +22,7 @@ export function layoutText(l: WallLayoutSpec, f: WallFraming, u: Units, relative
   const over = (m: Member, cat: Category) => (m === 'topEi' && f.over?.topEi === 0 ? 'none' : d(cat, f.over?.[m]))
   const text: Record<string, string> = {
     positions: l.studs.map((s) => d('length', s.x)).join(', '), spacing: '', topDistribution: l.topDistribution,
+    posts: (f.posts ?? []).map((p) => `${d('length', p.x)} × ${p.plies}`).join(', '),
     grade: f.grade, e: d('stress', f.e), stud: f.stud, endPlies: String(f.endPlies), topPlies: String(f.topPlies), bottomPlies: String(f.bottomPlies),
     headerGrade: f.headerGrade, headerE: d('stress', f.headerE),
     rimSize: f.rim?.size ?? 'rim32', rimPlies: String(f.rim?.plies ?? 1), rimGrade: f.rim?.grade ?? f.grade, rimE: d('stress', f.rim?.e),
@@ -90,8 +91,15 @@ export function parseLayout(base: WallLayoutSpec, f0: WallFraming, init: ReturnT
     opFraming.push({ header: o.header, headerPlies: count(o.headerPlies, `Opening ${i + 1} header`), jackPlies: count(o.jackPlies, `Opening ${i + 1} jacks`), ...(sill !== undefined ? { sill } : {}), ...(ov.headerEi !== undefined || ov.jackEa !== undefined ? { over: Object.fromEntries(Object.entries(ov).filter(([, v]) => v !== undefined)) } : {}) })
     if (sill !== undefined && !(sill > 0 && sill < head)) errors.push(`Opening ${i + 1}: the opening height must be positive and less than the head height.`)
   })
+  // Interior posts: "x × plies" items; unchanged text keeps the stored ones exactly.
+  const posts = (text.posts ?? '') === (init.text.posts ?? '') ? (f0.posts ?? []) : (text.posts ?? '').split(/[,;]/).map((t) => t.trim()).filter(Boolean).flatMap((t, i) => {
+    const m = t.split(/[x×*@]/i).map((s) => s.trim())
+    const x = m.length === 2 ? u.parse('length', m[0]) : null, n = Number(m[1])
+    if (x === null || !(x > 0 && x < L) || !Number.isInteger(n) || n < 2) { errors.push(`Post ${i + 1}: write "x × plies" with x inside the wall and at least 2 plies`); return [] }
+    return [{ x: snap(x), plies: n }]
+  })
   const framing: WallFraming = {
-    grade: text.grade, ...(e !== undefined ? { e } : {}), stud: text.stud,
+    grade: text.grade, ...(e !== undefined ? { e } : {}), stud: text.stud, ...(posts.length ? { posts } : {}),
     endPlies: count(text.endPlies, 'End posts'), topPlies: count(text.topPlies, 'Top plates'), bottomPlies: count(text.bottomPlies, 'Bottom plates'),
     headerGrade: text.headerGrade, ...(headerE !== undefined ? { headerE } : {}),
     ...(base.floor ? { rim: { size: text.rimSize, plies: count(text.rimPlies, 'Rim'), grade: text.rimGrade, ...(text.rimGrade === CUSTOM ? { e: f('rimE', 'stress', 'Rim E', f0.rim?.e) } : {}) } } : {}),
@@ -102,6 +110,7 @@ export function parseLayout(base: WallLayoutSpec, f0: WallFraming, init: ReturnT
   const wasTokens = init.text.positions.split(/[,;]/).map((t) => t.trim())
   const xs = text.positions.split(/[,;]/).map((t) => t.trim()).filter(Boolean).map((t, i) => snap(num('length', t, `Stud ${i + 1}`, wasTokens[i], base.studs[i]?.x)))
   for (const o of ops) xs.push(o.x0, o.x1)
+  for (const p of posts) xs.push(p.x)
   const positions = [...new Set(xs)].sort((a, b) => a - b).filter((x, i, s) => i === 0 || x - s[i - 1] > 1e-9 * L)
   const law0 = base.sheathing?.law
   const law = text.law === 'o86'
