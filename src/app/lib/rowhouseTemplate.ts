@@ -4,7 +4,8 @@ import type { GridlineEntity } from '@/app/types/gridlines'
 import type { LevelEntity } from '@/app/types/levels'
 import type { BaseUnits } from '@/app/lib/units/units'
 import type { UnderlayEntity } from '@/app/types/underlays'
-import { emptyModel, type Model } from '@/app/types/model'
+import { emptyModel } from '@/app/types/model'
+import { modelWrites } from '@/app/lib/studBuildingTemplate'
 import { DrawBatch } from '@/app/lib/editor/draw'
 import { assignDiaphragms } from '@/app/lib/editor/edit'
 import { drawStudWall, studWallArgs, type DrawnOpening, type StudWallTemplate } from '@/app/lib/studWalls'
@@ -113,20 +114,6 @@ export interface RowhouseTemplate {
   ndm: 3; ndf: 6; units: BaseUnits; writes: ModelWrite[]; analysisCommands: AnalysisCommand[]; gridlines: GridlineEntity[]; levels: LevelEntity[]
   /** The underlays to add once the PDF is stored (`file` = its hash). */
   underlays: (file: string) => Omit<UnderlayEntity, 'id'>[]
-}
-
-/** Every entity of `m` as writes, in an order `applyModelWrites` accepts. */
-function modelWrites(m: Model): ModelWrite[] {
-  return [
-    ...[...m.nodes.values()].map((entity): ModelWrite => ({ kind: 'node', entity })),
-    ...[...m.materials.values()].map((entity): ModelWrite => ({ kind: 'material', entity })),
-    ...[...m.geomTransfs.values()].map((entity): ModelWrite => ({ kind: 'geomTransf', entity })),
-    ...[...m.elements.values()].map((entity): ModelWrite => ({ kind: 'element', entity })),
-    ...[...m.fixes.values()].map((entity): ModelWrite => ({ kind: 'fix', entity })),
-    ...[...m.mpConstraints.values()].map((entity): ModelWrite => ({ kind: 'mpConstraint', entity })),
-    ...[...m.timeSeries.values()].map((entity): ModelWrite => ({ kind: 'timeSeries', entity })),
-    ...[...m.patterns.values()].map((entity): ModelWrite => ({ kind: 'pattern', entity })),
-  ]
 }
 
 const len = (w: { a: P; b: P }) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1])

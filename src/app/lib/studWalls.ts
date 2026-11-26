@@ -1,14 +1,9 @@
-import type { Expansion, CarapaceInputV1 as WasmInput, FloorTransferSpec, MaterialSpec, StudWallSpec, WallChordSpec, WallLayoutSpec, WallShearLawSpec } from '@/app/carapace/wasm/carapace_wasm'
+import type { FloorTransferSpec, WallChordSpec, WallLayoutSpec, WallShearLawSpec } from '@/app/carapace/wasm/carapace_wasm'
 import type { ModelWrite } from '@/app/lib/modelWrite'
-import type { AnalysisCommand } from '@/app/types/analysisCommands'
-import type { GridlineEntity } from '@/app/types/gridlines'
-import type { LevelEntity } from '@/app/types/levels'
-import type { ElementEntity, Model, StudBuildingParams } from '@/app/types/model'
-import { studBuildingSpec, wallPiers } from '@/app/lib/studBuilding'
+import type { ElementEntity, Model } from '@/app/types/model'
+import { wallPiers } from '@/app/lib/studBuilding'
 import { ModelDraft } from '@/app/lib/modelWrite'
-import { wallLoadArgs } from '@/app/lib/shells'
 import { applyFraming, guessFraming, lumberScale, type OpeningFraming, type WallFraming } from '@/app/lib/lumber'
-import type { FloorAreaLoadArgs, JoistFloorArgs } from '@/app/lib/floors'
 
 /** A `studWall` element's args: its layout and, for each node after the four corners, the chord and wall-local x of that station. */
 export interface StudWallArgs { label?: string; layout: WallLayoutSpec; stations: { chord: WallChordSpec; x: number }[]; /** Members as lumber (PySees only; the layout's EA / EI are computed from it). */ framing?: WallFraming }
@@ -17,142 +12,6 @@ export interface FloorLoadArgs extends Omit<FloorTransferSpec, 'pattern' | 'supp
 
 export const isStudWall = (eleType: string) => eleType === 'studWall'
 export const studWallArgs = (args: Record<string, unknown>) => args as unknown as StudWallArgs
-
-const SLOT_NAMES = ['Dead', 'Live', 'Snow', 'Wind', 'Earthquake', 'Slot 6', 'Slot 7', 'Slot 8']
-
-/** Anchorage → PySees material args (Carapace-only `Anchorage`); everything else Carapace's expansion emits is a plain `Elastic`. */
-function materialArgs(m: MaterialSpec): { matType: string; args: Record<string, unknown> } {
-  if (m.kind === 'elastic') return { matType: 'Elastic', args: { e: m.e } }
-  if (m.kind === 'anchorage') return { matType: 'Anchorage', args: { tension: m.tension, slack: m.slack, bearing: m.bearing.kind, ...(m.bearing.kind === 'linear' ? { k: m.bearing.k } : { qr: m.bearing.qr }) } }
-  throw new Error(`The building expansion produced a ${m.kind} material, which PySees cannot hold yet`)
-}
-
-/** The stud-wall template: Carapace expands the building, and every generated table becomes an ordinary PySees entity
- * (nodes, supports, walls, anchorage zero-lengths, equalDOF / rigidDiaphragm constraints, patterns with nodal and floor loads)
- * plus one static stage over every pattern. After this the model is the user's to edit. */
-export function studBuildingModel(expand: (spec: unknown, up: 'z') => Expansion, params: Partial<StudBuildingParams> = {}) {
-  const { spec, p } = studBuildingSpec(params)
-  const { input, map } = expand(spec, 'z')
-  return { ...expansionToModel(input, map, p), params: p }
-}
-
-export function expansionToModel(input: WasmInput, map: Expansion['map'], p: StudBuildingParams): { writes: ModelWrite[]; analysisCommands: AnalysisCommand[]; levels: LevelEntity[]; gridlines: GridlineEntity[] } {
-  const writes: ModelWrite[] = []
-  const nodeId = (index: number) => index + 1
-  const coords = input.nodes?.coords ?? [], fixed = input.nodes?.fixed ?? []
-  for (let i = 0; i < coords.length / 3; i++) {
-    // 12 significant digits: the expansion's floating noise (2693.999999999995) would put a diaphragm master off its floor plane for OpenSees.
-    writes.push({ kind: 'node', entity: { id: nodeId(i), coords: [coords[3 * i], coords[3 * i + 1], coords[3 * i + 2]].map((v) => Number(v.toPrecision(12))) } })
-    const mask = fixed[i] ?? 0
-    const dofs = [0, 1, 2, 3, 4, 5].filter((d) => mask & (1 << d)).map((d) => d + 1)
-    if (dofs.length) writes.push({ kind: 'fix', entity: { nodeId: nodeId(i), dofs } })
-  }
-  ;(input.materials ?? []).forEach((m, i) => {
-    const { matType, args } = materialArgs(m)
-    writes.push({ kind: 'material', entity: { id: i + 1, kind: 'uniaxial', matType, args: { matTag: i + 1, matType, ...args }, usage: 'force-deformation' } })
-  })
-
-  // Walls first (element id = studWalls row + 1), then the anchorage / link zero-lengths.
-  const wallId = (row: number) => row + 1
-  const wallLabels = new Map<number, string>()
-  map.storeys.forEach((storey, si) => storey.walls.forEach((w) => wallLabels.set(w.element, `S${si + 1} ${w.name}`)))
-  ;(input.studWalls ?? []).forEach((w: StudWallSpec, row) => {
-    const args: StudWallArgs = { label: wallLabels.get(row), layout: w.layout, stations: w.stations.map(({ chord, x }) => ({ chord, x })) }
-    writes.push({ kind: 'element', entity: { id: wallId(row), eleType: 'studWall', nodes: [...w.corners, ...w.stations.map((s) => s.node)].map(nodeId), args: args as unknown as Record<string, unknown> } })
-  })
-  const z = input.zeroLengths
-  const zlBase = (input.studWalls?.length ?? 0) + 1
-  z?.nodeI.forEach((ni, row) => {
-    const mats = z.materials.filter(([r]) => r === row)
-    writes.push({ kind: 'element', entity: { id: zlBase + row, eleType: 'zeroLength', nodes: [nodeId(ni), nodeId(z.nodeJ[row])], args: { mat: mats.map(([, , m]) => m + 1), dir: mats.map(([, d]) => d + 1) } } })
-  })
-
-  let mpId = 0
-  const eq = input.equalDofs
-  eq?.retained.forEach((r, row) => {
-    let dofs = eq.dofs.filter(([i]) => i === row).map(([, d]) => d + 1)
-    // A wall's bottom sits on the floor below: tie both plan translations, not just the one along the wall. The other has no stiffness
-    // in the wall, so the results don't change, but untied Carapace leaves it at zero and the deformed wall's base stays behind.
-    if (dofs.length === 1 && (dofs[0] === 1 || dofs[0] === 2)) dofs = [1, 2]
-    writes.push({ kind: 'mpConstraint', entity: { id: ++mpId, kind: 'equalDOF', args: { rNodeTag: nodeId(r), cNodeTag: nodeId(eq.constrained[row]), dofs } } })
-  })
-  const rd = input.rigidDiaphragms
-  rd?.retained.forEach((r, row) => {
-    const perpDirn = ({ x: 1, y: 2, z: 3 } as const)[rd.normal?.[row] ?? 'z']
-    writes.push({ kind: 'mpConstraint', entity: { id: ++mpId, kind: 'rigidDiaphragm', args: { perpDirn, rNodeTag: nodeId(r), cNodeTags: rd.constrained.filter(([i]) => i === row).map(([, n]) => nodeId(n)) } } })
-  })
-
-  // One pattern per load slot the building uses, named for the slot, with the combination factor as its scale.
-  const patternIds: number[] = []
-  map.slotPatterns.forEach((row, slot) => {
-    if (row === undefined || row === null) return
-    const id = row + 1
-    patternIds.push(id)
-    writes.push({ kind: 'timeSeries', entity: { id, tsType: 'Linear', args: { type: 'Linear', tag: id, factor: 1 } } })
-    writes.push({ kind: 'pattern', entity: { id, name: SLOT_NAMES[slot], patternType: 'Plain', args: { type: 'Plain', patternTag: id, tsTag: id, fact: input.loadPatterns?.scaleFactor[row] ?? 1 }, children: [] } })
-  })
-  const loads = input.nodalLoads ?? { pattern: [], node: [], dof: [], value: [], stage: [] }
-  const nodal = new Map<string, { pattern: number; node: number; values: number[] }>()
-  loads.pattern.forEach((pat, i) => {
-    const key = `${pat}:${loads.node[i]}`
-    const entry = nodal.get(key) ?? { pattern: pat + 1, node: nodeId(loads.node[i]), values: [0, 0, 0, 0, 0, 0] }
-    entry.values[loads.dof[i]] += loads.value[i]
-    nodal.set(key, entry)
-  })
-  for (const { pattern, node, values } of nodal.values()) writes.push({ kind: 'patternChild', patternId: pattern, child: { kind: 'load', args: { nodeTag: node, values } } })
-  const el = input.elementLoads
-  el?.pattern.forEach((pat, i) => {
-    const load = el.load[i]
-    if (load.kind !== 'wallLoad' || el.elementKind[i] !== 'studWall') return
-    writes.push({ kind: 'patternChild', patternId: pat + 1, child: { kind: 'eleLoad', args: wallLoadArgs([wallId(el.elementIndex[i])], load.load) } })
-  })
-  // Floors: one joist floor per set of bearing walls (a storey's floor), its outline the hull of those walls' top corners (their own
-  // nodes), joists square to the walls; each pattern's area loads become a floor load on it. Anything else stays an explicit row.
-  const floorIds = new Map<string, number>()
-  let nextFloor = zlBase + (z?.nodeI.length ?? 0)
-  for (const f of input.floorLoads ?? []) {
-    const { pattern, supports, ...rest } = f
-    const walls = [...new Set(supports.map((s) => s.wall.index))].sort((a, b) => a - b)
-    const tops = walls.flatMap((row) => { const c = input.studWalls?.[row]?.corners; return c ? [c[3], c[2]] : [] })
-    if (rest.loads.every((l) => l.kind === 'area' && !l.region) && tops.length >= 4) {
-      const key = walls.join(',')
-      let id = floorIds.get(key)
-      if (id === undefined) {
-        id = nextFloor++
-        floorIds.set(key, id)
-        const pt = (i: number) => [coords[3 * i], coords[3 * i + 1]]
-        const [a, b] = [pt(tops[0]), pt(tops[1])]
-        const angle = Number(((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI + 90).toFixed(9))
-        const level = map.storeys.findIndex((st) => st.walls.some((w) => walls.includes(w.element)))
-        const args: JoistFloorArgs = { label: `S${level + 1} floor`, angle, spacing: p.studSpacing, joist: { grade: 'o86-spf', size: '2x10', plies: 1 }, continuity: rest.continuity, subfloor: Math.max(0, p.floorDepth - 235) }
-        writes.push({ kind: 'element', entity: { id, eleType: 'joistFloor', nodes: convexHull([...new Set(tops)], pt).map(nodeId), args: args as unknown as Record<string, unknown> } })
-      }
-      const load: FloorAreaLoadArgs = { floor: id, loads: rest.loads.map((l) => ({ kind: 'area' as const, w: (l as { w: number }).w })) }
-      writes.push({ kind: 'patternChild', patternId: pattern + 1, child: { kind: 'floorLoad', args: load as unknown as Record<string, unknown> } })
-      continue
-    }
-    const args: FloorLoadArgs = { ...rest, supports: supports.map((s) => ({ ...s, wall: wallId(s.wall.index) })) }
-    writes.push({ kind: 'patternChild', patternId: pattern + 1, child: { kind: 'floorLoad', args: args as unknown as Record<string, unknown> } })
-  }
-
-  // Record the whole model (displacements, reactions, element forces) as every template does, so the run has results to show.
-  const analysisCommands: AnalysisCommand[] = [{ type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: { directory: 'out' } }, { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: patternIds, steps: p.steps, holdLoads: 'Yes', algorithm: 'Newton', tol: 1e-7, maxIter: 100 } }]
-  const storey = p.wallHeight + p.floorDepth
-  const levels: LevelEntity[] = Array.from({ length: p.storeys }, (_, i) => ({ id: i + 1, label: i === p.storeys - 1 ? 'Roof' : `Floor ${i + 2}`, height: storey }))
-  const gridlines: GridlineEntity[] = [
-    { id: 1, label: 'A', start: [0, 0], end: [p.length, 0] }, { id: 2, label: 'B', start: [0, p.width], end: [p.length, p.width] },
-    { id: 3, label: '1', start: [0, 0], end: [0, p.width] }, { id: 4, label: '2', start: [p.length, 0], end: [p.length, p.width] },
-  ]
-  return { writes, analysisCommands, levels, gridlines }
-}
-
-/** Indices of the convex hull of `ids` (by their plan point), counter-clockwise. */
-function convexHull(ids: number[], pt: (i: number) => number[]): number[] {
-  const sorted = [...ids].sort((a, b) => pt(a)[0] - pt(b)[0] || pt(a)[1] - pt(b)[1])
-  const cross = (o: number, a: number, b: number) => (pt(a)[0] - pt(o)[0]) * (pt(b)[1] - pt(o)[1]) - (pt(a)[1] - pt(o)[1]) * (pt(b)[0] - pt(o)[0])
-  const half = (list: number[]) => { const h: number[] = []; for (const i of list) { while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], i) <= 0) h.pop(); h.push(i) } h.pop(); return h }
-  return [...half(sorted), ...half([...sorted].reverse())]
-}
 
 // ── Editing a wall ───────────────────────────────────────────────────────────
 
@@ -340,9 +199,10 @@ export interface StudWallTemplate {
   floor?: { depth: number; ga: number; rimEa: number }
   /** `Anchorage` material id for hold-downs at pier ends; none leaves them unanchored (unless `holdDown` is set). */
   anchorage?: number
-  /** A linear hold-down (tension stiffness, bearing stiffness `k`) when `anchorage` isn't set: the wall then bears on whatever is below it
-   * (`layout.bearing`: `k` per stud vertically and along the wall, the hold-down at pier ends, all inside the element; no links). */
-  holdDown?: { tension: number; k: number }
+  /** A hold-down (tension stiffness, bearing stiffness `k`; optional `slack`, and `qr` for O86 crushing in place of linear bearing) when
+   * `anchorage` isn't set: the wall then bears on whatever is below it (`layout.bearing`: `k` per stud vertically and along the wall, the
+   * hold-down at pier ends, all inside the element; no links). The linked path below uses only `tension` and `k`. */
+  holdDown?: { tension: number; k: number; slack?: number; qr?: number }
   /** Members as lumber (no openings); when set, a drawn wall's EAs come from it. */
   framing?: WallFraming
 }
@@ -359,7 +219,7 @@ export function studWallTemplateOf(model: Model, e: ElementEntity): StudWallTemp
   // The hold-down: the wall's own bearing law, else an Anchorage material on a zero-length at one of the wall's bottom nodes.
   let anchorage: number | undefined
   const hd = l.bearing?.holdDown
-  const holdDown = hd && hd.bearing.kind === 'linear' ? { tension: hd.tension, k: hd.bearing.k } : undefined
+  const holdDown = hd && l.bearing ? { tension: hd.tension, k: l.bearing.kv, ...(hd.slack ? { slack: hd.slack } : {}), ...(hd.bearing.kind === 'o86Crush' ? { qr: hd.bearing.qr } : {}) } : undefined
   for (const z of model.elements.values()) {
     if (holdDown) break
     if (z.eleType !== 'zeroLength' || !z.nodes.some((n) => n === e.nodes[0] || n === e.nodes[1])) continue
@@ -410,7 +270,7 @@ export function drawStudWall(batch: { model: Model; writeRaw: (w: ModelWrite) =>
   const framed = framing ? applyFraming(plain, framing, lumberScale(batch.model.config?.units, Htop)) : plain
   // With a hold-down and no anchorage material, the wall bears on what is below it (Carapace `bearing`): no links, no pier-end stations.
   const bearing = t.anchorage === undefined && t.holdDown
-  const layout: WallLayoutSpec = bearing ? { ...framed, bearing: { kv: bearing.k, kh: bearing.k, holdDown: { tension: bearing.tension, slack: 0, bearing: { kind: 'linear', k: bearing.k } } } } : framed
+  const layout: WallLayoutSpec = bearing ? { ...framed, bearing: { kv: bearing.k, kh: bearing.k, holdDown: { tension: bearing.tension, slack: bearing.slack ?? 0, bearing: bearing.qr ? { kind: 'o86Crush', qr: bearing.qr } : { kind: 'linear', k: bearing.k } } } } : framed
   const at = (x: number, z: number) => [a[0] + ex[0] * x, (a[1] ?? 0) + ex[1] * x, z].map((v) => Number(v.toPrecision(12)))
   const newNode = (p: number[]) => { const id = batch.model.nextIds.node; batch.writeRaw({ kind: 'node', entity: { id, coords: p } }); return id }
   // Top nodes of existing walls (and their planes), looked up before this wall adds its own; beam-column nodes too (a wall on a beam or
@@ -447,7 +307,7 @@ export function drawStudWall(batch: { model: Model; writeRaw: (w: ModelWrite) =>
   const anchorage = t.anchorage ?? (t.holdDown && holdDownMaterial(batch, t.holdDown))
   if (anchorage === undefined || !batch.model.materials.has(anchorage)) return id
   const bottomAt = (x: number) => (x <= 1e-9 * L ? corners[0] : x >= L - 1e-9 * L ? corners[1] : stationNodes[stations.findIndex((s) => s.chord === 'bottom' && Math.abs(s.x - x) <= 1e-9 * L)])
-  const planDofs = [1, 2] // both plan translations: the wall's base moves with the floor (see expansionToModel)
+  const planDofs = [1, 2] // both plan translations: the wall's base moves with the floor below
   let stiff: number | undefined
   for (const x of ends) {
     const node = bottomAt(x), p = at(x, z0)

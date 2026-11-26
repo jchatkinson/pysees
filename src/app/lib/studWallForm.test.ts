@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { studBuildingSpec } from '@/app/lib/studBuilding'
+import { studBuildingTemplate } from '@/app/lib/studBuildingTemplate'
+import { studWallArgs } from '@/app/lib/studWalls'
+import type { ModelWrite } from '@/app/lib/modelWrite'
 import { makeUnitContext } from '@/app/lib/units/units'
 import { guessFraming, lumberScale } from '@/app/lib/lumber'
 import { convertLeft, layoutText, parseLayout } from '@/app/lib/studWallForm'
 
 const u = makeUnitContext({ length: 'mm', force: 'N', time: 's' }, { length: 'ft', force: 'kip' })
-const base = studBuildingSpec().spec.storeys[0].walls[0].layout
+const front = studBuildingTemplate().writes.find((w) => w.kind === 'element' && w.entity.eleType === 'studWall')!
+const base = studWallArgs((front as Extract<ModelWrite, { kind: 'element' }>).entity.args).layout
 const scale = lumberScale({ length: 'mm', force: 'N', time: 's' }, base.height)
 
 describe('stud-wall layout form', () => {

@@ -40,8 +40,7 @@ import studBuildingImg from '@/app/assets/templates/studBuilding.png'
 import rowhouseImg from '@/app/assets/templates/rowhouse.png'
 import { StudBuildingForm } from '@/app/components/StudBuildingForm'
 import { GridTemplateForm } from '@/app/components/GridTemplateForm'
-import { studBuildingModel } from '@/app/lib/studWalls'
-import { loadCarapaceWasm } from '@/app/lib/carapace/wasm'
+import { studBuildingTemplate } from '@/app/lib/studBuildingTemplate'
 import { rowhouseTemplate, ROWHOUSE_PDF } from '@/app/lib/rowhouseTemplate'
 import { putPdf } from '@/app/lib/underlays/fileStore'
 import type { StudBuildingParams } from '@/app/types/model'
@@ -157,13 +156,12 @@ function InitDialog() {
 
   const [studBusy, setStudBusy] = useState(false)
   const [studError, setStudError] = useState('')
-  async function createStudBuilding(params: StudBuildingParams) {
-    setStudBusy(true); setStudError('')
+  function createStudBuilding(params: StudBuildingParams) {
+    setStudError('')
     try {
-      const wasm = await loadCarapaceWasm()
-      const t = studBuildingModel((spec, up) => wasm.expandBuilding(spec as never, up), params)
+      const t = studBuildingTemplate(params)
       initModel(3, 6, { units: { length: 'mm', force: 'N', time: 's' }, unitPrefs: { force: 'kN', stress: 'MPa' }, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels, gridlines: t.gridlines })
-    } catch (e) { setStudError(e instanceof Error ? e.message : typeof e === 'object' && e && 'reason' in e ? String((e as { reason: unknown }).reason) : String(e)) } finally { setStudBusy(false) }
+    } catch (e) { setStudError(e instanceof Error ? e.message : String(e)) }
   }
 
   // BC Rowhouse: the model, then its drawing sheets as underlays (the model is still made when the PDF can't be fetched or stored).
@@ -659,7 +657,7 @@ function InitDialog() {
               </div>
             )}
 
-            {choice === 'studBuilding' && <>{studError && <p className="text-xs text-destructive">{studError}</p>}<StudBuildingForm busy={studBusy} onCreate={(params) => void createStudBuilding(params)} /></>}
+            {choice === 'studBuilding' && <>{studError && <p className="text-xs text-destructive">{studError}</p>}<StudBuildingForm busy={studBusy} onCreate={createStudBuilding} /></>}
 
             </div>
 

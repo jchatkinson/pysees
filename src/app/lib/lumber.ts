@@ -7,18 +7,19 @@ import { derivedUnit, type BaseUnits, type LengthUnit } from '@/app/lib/units/un
  * overridden (`over`), which wins over the computed value.
  *
  * E values: CSA O86:19 Table 6.4 (structural joists and planks, structural light framing and studs) and NDS Supplement 2024 Tables 4A /
- * 4B (visually graded dimension lumber). The engineered grades are typical manufacturer values, not code values.
+ * 4B (visually graded dimension lumber). The engineered grades are typical manufacturer values, not code values. `fcp` (compression
+ * perpendicular to grain, CSA O86:19 Table 6.4, one value per species for all grades) is given for the O86 grades only.
  */
-export interface Grade { key: string; label: string; group: string; e: number; unit: 'MPa' | 'psi' }
+export interface Grade { key: string; label: string; group: string; e: number; unit: 'MPa' | 'psi'; fcp?: number }
 export const GRADES: Grade[] = [
-  { key: 'o86-dfl', label: 'D.Fir-L No.1/No.2', group: 'CSA O86', e: 11000, unit: 'MPa' },
-  { key: 'o86-dfl-stud', label: 'D.Fir-L No.3/Stud', group: 'CSA O86', e: 10000, unit: 'MPa' },
-  { key: 'o86-hf', label: 'Hem-Fir No.1/No.2', group: 'CSA O86', e: 11000, unit: 'MPa' },
-  { key: 'o86-hf-stud', label: 'Hem-Fir No.3/Stud', group: 'CSA O86', e: 10000, unit: 'MPa' },
-  { key: 'o86-spf', label: 'S-P-F No.1/No.2', group: 'CSA O86', e: 9500, unit: 'MPa' },
-  { key: 'o86-spf-stud', label: 'S-P-F No.3/Stud', group: 'CSA O86', e: 9000, unit: 'MPa' },
-  { key: 'o86-north', label: 'Northern No.1/No.2', group: 'CSA O86', e: 7000, unit: 'MPa' },
-  { key: 'o86-north-stud', label: 'Northern No.3/Stud', group: 'CSA O86', e: 6500, unit: 'MPa' },
+  { key: 'o86-dfl', label: 'D.Fir-L No.1/No.2', group: 'CSA O86', e: 11000, unit: 'MPa', fcp: 7.0 },
+  { key: 'o86-dfl-stud', label: 'D.Fir-L No.3/Stud', group: 'CSA O86', e: 10000, unit: 'MPa', fcp: 7.0 },
+  { key: 'o86-hf', label: 'Hem-Fir No.1/No.2', group: 'CSA O86', e: 11000, unit: 'MPa', fcp: 4.6 },
+  { key: 'o86-hf-stud', label: 'Hem-Fir No.3/Stud', group: 'CSA O86', e: 10000, unit: 'MPa', fcp: 4.6 },
+  { key: 'o86-spf', label: 'S-P-F No.1/No.2', group: 'CSA O86', e: 9500, unit: 'MPa', fcp: 5.3 },
+  { key: 'o86-spf-stud', label: 'S-P-F No.3/Stud', group: 'CSA O86', e: 9000, unit: 'MPa', fcp: 5.3 },
+  { key: 'o86-north', label: 'Northern No.1/No.2', group: 'CSA O86', e: 7000, unit: 'MPa', fcp: 3.5 },
+  { key: 'o86-north-stud', label: 'Northern No.3/Stud', group: 'CSA O86', e: 6500, unit: 'MPa', fcp: 3.5 },
   { key: 'nds-dfl', label: 'Douglas Fir-Larch No.2', group: 'NDS', e: 1.6e6, unit: 'psi' },
   { key: 'nds-dfl-stud', label: 'Douglas Fir-Larch Stud', group: 'NDS', e: 1.4e6, unit: 'psi' },
   { key: 'nds-hf', label: 'Hem-Fir No.2', group: 'NDS', e: 1.3e6, unit: 'psi' },
@@ -103,6 +104,21 @@ export function applyFraming(layout: WallLayoutSpec, f: WallFraming, s: LumberSc
     ...(layout.floor ? { floor: { ...layout.floor, rimEa: o.rimEa ?? k.rimEa ?? layout.floor.rimEa } } : {}),
   }
 }
+
+/**
+ * Factored compressive resistance perpendicular to grain, Qr (CSA O86:19 6.5.6.2: Qr = φ Fcp Ab KB KZcp, φ = 0.8), of `plies` × `size`
+ * standing on a plate of grade `grade`, in model force units; NaN for a grade without `fcp`. Ab = plies·b × d; KB from the bearing length
+ * plies·b along the plate (Table 6.16 note: (Lb + 9.525)/Lb below 150 mm); KZcp from the plate's width d over its depth b (Table 6.15,
+ * 1.00 at 1 or less to 1.15 at 2 or more). KD = KScp = KT = 1 (standard term, dry service, untreated).
+ */
+export function bearingQr(grade: string, size: string, plies: number, s: LumberScale): number {
+  const g = GRADES.find((x) => x.key === grade), z = sizeOf(size)
+  if (!g?.fcp || !z || g.unit !== 'MPa') return NaN
+  const lb = plies * z.b, kb = lb < 150 ? (lb + 9.525) / lb : 1, kz = 1 + 0.15 * Math.min(1, Math.max(0, z.d / z.b - 1))
+  return 0.8 * g.fcp * s.mpa * lb * z.d * s.mm ** 2 * kb * kz
+}
+/** Initial stiffness of the WoodWorks plate-crushing curve Carapace uses for `o86Crush` bearing (0.73 Qr at 0.5 mm), in model units. */
+export const crushStiffness = (qr: number, s: LumberScale) => (0.73 * qr) / (0.5 * s.mm)
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b))
 const plies = (ea: number, one: number) => Math.min(6, Math.max(1, Math.round(ea / one) || 1))

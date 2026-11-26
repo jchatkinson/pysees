@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import * as wasm from '@/app/carapace/wasm/carapace_wasm.js'
 import { modelFromWrites } from '@/app/lib/commands/testkit'
 import { runCarapace, type CarapaceRun } from '@/app/lib/commands/carapaceRunner'
-import { readWallMembers, studBuildingSpec, studWallMemberLabels, wallPiers } from '@/app/lib/studBuilding'
-import { drawStudWall, expansionToModel, rebuildStudWall, studWallArgs, studWallTemplateOf, unanchoredPierEnds } from '@/app/lib/studWalls'
+import { readWallMembers, studWallMemberLabels, wallPiers } from '@/app/lib/studBuilding'
+import { studBuildingTemplate } from '@/app/lib/studBuildingTemplate'
+import { drawStudWall, rebuildStudWall, studWallArgs, studWallTemplateOf, unanchoredPierEnds } from '@/app/lib/studWalls'
 import { DrawBatch } from '@/app/lib/editor/draw'
 import { assignDiaphragms } from '@/app/lib/editor/edit'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
@@ -26,19 +27,17 @@ import { floorLoadNodal, wallLoadNodal } from '@/app/lib/studWallExport'
 import { wallLoadArgs } from '@/app/lib/shells'
 import { validateSchemaResult } from '@/app/lib/commandSchemas'
 import { assignFlexibleDiaphragms, removeFlexibleDiaphragms } from '@/app/lib/diaphragms'
-import type { BuildingSpec } from '@/app/types/carapaceInputV1'
-import type { LoadAssignment, Model, StudBuildingParams } from '@/app/types/model'
+import type { Model, StudBuildingParams } from '@/app/types/model'
 
 wasm.initSync({ module: readFileSync(join(process.cwd(), 'src/app/carapace/wasm/carapace_wasm_bg.wasm')) })
 
-/** The template as the app makes it: Carapace expands the (optionally edited) spec, and the tables become ordinary entities. */
-function make(params: Partial<StudBuildingParams> = {}, tweak?: (spec: BuildingSpec) => void) {
-  const { spec, p } = studBuildingSpec(params)
-  tweak?.(spec)
-  const { input, map } = wasm.expandBuilding(spec as never, 'z')
-  const t = expansionToModel(input, map, p)
-  const model = modelFromWrites(3, 6, t.writes)
-  return { model: { ...model, config: { ...model.config!, units: { length: 'mm', force: 'N', time: 's' } } } as Model, history: { commands: t.analysisCommands, cursor: t.analysisCommands.length - 1 }, p }
+/** The template as the app makes it, optionally edited. */
+function make(params: Partial<StudBuildingParams> = {}, tweak?: (model: Model) => void) {
+  const t = studBuildingTemplate(params)
+  const built = modelFromWrites(3, 6, t.writes)
+  const model = { ...built, config: { ...built.config!, units: { length: 'mm', force: 'N', time: 's' } } } as Model
+  tweak?.(model)
+  return { model, history: { commands: t.analysisCommands, cursor: t.analysisCommands.length - 1 }, p: t.params }
 }
 const wallId = (model: Model, label: string) => [...model.elements.values()].find((e) => e.eleType === 'studWall' && studWallArgs(e.args).label === label)!.id
 /** A wall's recorded value at the last step (`shear`, `axial`, `moment`, or `p<n>.<quantity>`). */
@@ -46,28 +45,40 @@ const last = (run: CarapaceRun, id: number, label: string) => {
   const plan = run.compile.recorderPlans.find((p) => p.kind === 'studWall' && p.targetTag === id)!
   return run.columns[plan.columnOffset + plan.componentLayout.indexOf(label)].at(-1)!
 }
-const stiff = { tension: 1e9, slack: 0, bearing: { kind: 'linear' as const, k: 1e9 } }
-const linear = (spec: BuildingSpec) => {
-  spec.foundationAnchorage = stiff
-  spec.storeys.forEach((s) => { s.anchorage = stiff; s.walls.forEach((w) => { w.layout.sheathing = { law: { kind: 'linear', ga: 11000 } } }) })
+/** Linear sheathing and stiff linear hold-downs and bearing. */
+const linear: Partial<StudBuildingParams> = { sheathing: 'linear', holdDownStiffness: 1e9, bearingStiffness: 1e9, crushCapacity: 0 }
+/** Rigid chords and floor zones, so the statics are exact. */
+const rigidChords = (model: Model) => {
+  for (const e of model.elements.values()) {
+    if (e.eleType !== 'studWall') continue
+    const l = studWallArgs(e.args).layout
+    l.topEa = l.topEi = l.bottomEa = l.bottomEi = 1e12
+    if (l.floor) { l.floor.ga = 1e9; l.floor.rimEa = 1e12 }
+  }
 }
+const frontLayout = () => studWallArgs(make().model.elements.get(wallId(make().model, 'S1 front'))!.args).layout
 
 describe('stud-wall building template', () => {
   // Piers are full-height runs between king studs; widths use the opening-edge coordinates exactly.
   it('derives two king-stud piers beside centered windows on each front/back wall', () => {
-    const walls = studBuildingSpec().spec.storeys[0].walls
-    expect(wallPiers(walls[0].layout).map((p) => p.width)).toEqual([3400, 3400])
-    expect(wallPiers({ ...walls[0].layout, openings: [] })).toHaveLength(1)
+    const layout = frontLayout()
+    expect(wallPiers(layout).map((p) => p.width)).toEqual([3400, 3400])
+    expect(wallPiers({ ...layout, openings: [] })).toHaveLength(1)
   })
 
-  // The expansion becomes ordinary entities: Z-up nodes, walls with their stations, anchorage links, constraints, named patterns.
-  it('expands into ordinary nodes, walls, links, constraints and load patterns', () => {
+  // Ordinary entities: Z-up nodes, bearing walls with their stations (no links, no anchorage materials), diaphragms, named patterns.
+  it('draws bearing walls, diaphragms and load patterns, with no links', () => {
     const { model } = make({ storeys: 2 })
     const walls = [...model.elements.values()].filter((e) => e.eleType === 'studWall')
     expect(walls).toHaveLength(8)
-    expect([...model.elements.values()].some((e) => e.eleType === 'zeroLength')).toBe(true)
-    expect([...model.materials.values()].some((m) => m.matType === 'Anchorage')).toBe(true)
-    expect([...model.mpConstraints.values()].map((c) => c.kind)).toContain('rigidDiaphragm')
+    expect(walls.every((w) => studWallArgs(w.args).layout.bearing?.holdDown)).toBe(true)
+    // CSA O86:19 6.5.6.2 for 2x6 S-P-F (fcp 5.3 MPa, KB, KZcp 1.15): a stud's Qr 32.4 kN gives 1.46 Qr = 47.4 kN/mm; a 3-ply post 84.3 kN.
+    expect(studWallArgs(walls[0].args).layout.bearing).toEqual({ kv: 47366, kh: 47366, holdDown: { tension: 15000, slack: 0, bearing: { kind: 'o86Crush', qr: 84323 } } })
+    expect(studWallArgs(make({ storeys: 1, crushCapacity: 0 }).model.elements.get(1)!.args).layout.bearing!.holdDown!.bearing).toEqual({ kind: 'linear', k: 47366 })
+    expect([...model.elements.values()].some((e) => e.eleType === 'zeroLength')).toBe(false)
+    expect(model.materials.size).toBe(0)
+    expect([...model.mpConstraints.values()].map((c) => c.kind)).toEqual(['rigidDiaphragm', 'rigidDiaphragm'])
+    expect(model.fixes.size).toBe(4 + 2) // the four corners on the ground, and the two diaphragm masters (out-of-plane DOFs)
     expect([...model.patterns.values()].map((p) => p.name)).toEqual(['Dead', 'Live', 'Snow', 'Wind'])
     expect(Math.max(...[...model.nodes.values()].map((n) => n.coords[2]))).toBeCloseTo(2 * (2440 + 254))
     const front = model.elements.get(wallId(model, 'S1 front'))!
@@ -86,16 +97,13 @@ describe('stud-wall building template', () => {
   })
 
   it('runs a flexible-diaphragm building', () => {
-    const { model, history } = make({ diaphragm: 'flexible', storeys: 1, windowWidth: 0, sheathing: 'linear', steps: 1, deadFloor: 0, liveFloor: 0, deadRoof: 0, snow: 0 }, linear)
+    const { model, history } = make({ ...linear, diaphragm: 'flexible', storeys: 1, windowWidth: 0, steps: 1, deadFloor: 0, liveFloor: 0, deadRoof: 0, snow: 0 })
     expect(runCarapace(model, history).error).toBeNull()
   })
 
   // Symmetric window box, rigid diaphragm: each X wall takes half of each storey shear (statics, 1e-6).
   it('uses the symmetric rigid-diaphragm split with linear sheathing and anchorage', () => {
-    const { model, history } = make({ storeys: 2, sheathing: 'linear', lateralDirection: 'x', eccentricity: 0, deadFloor: 0, liveFloor: 0, deadRoof: 0, snow: 0 }, (spec) => {
-      linear(spec)
-      spec.storeys.forEach((s) => { s.bandGa = 1e9; s.rimEa = 1e12; s.bearing = 1e9; s.walls.forEach((w) => { w.layout.topEa = w.layout.topEi = w.layout.bottomEa = w.layout.bottomEi = 1e12 }) })
-    })
+    const { model, history } = make({ ...linear, storeys: 2, lateralDirection: 'x', eccentricity: 0, deadFloor: 0, liveFloor: 0, deadRoof: 0, snow: 0 }, rigidChords)
     const run = runCarapace(model, history)
     expect(run.error).toBeNull()
     for (let si = 0; si < 2; si++) {
@@ -108,22 +116,19 @@ describe('stud-wall building template', () => {
     }
   })
 
-  // Base overturning with the O86 Fig. 11.7 levers to the top of each floor zone, 10 kN per level (statics, 1e-6).
+  // Base overturning with the O86 Fig. 11.7 levers to the top of each floor zone, storey forces ∝ height (statics, 1e-6).
   it('matches the two-storey front-wall base overturning statics', () => {
-    const { model, history } = make({ storeys: 2, length: 4000, width: 4000, studSpacing: 2000, noWindows: true, sheathing: 'linear', lateralShear: 20000, deadFloor: 0, liveFloor: 0, deadRoof: 0, snow: 0 }, (spec) => {
-      linear(spec)
-      spec.storeys.forEach((s) => { s.bandGa = 1e9; s.rimEa = 1e12; s.bearing = 1e9; s.floors = []; s.lateral = [{ slot: 3, fx: 10000, fz: 0, at: [2000, 2000] }]; s.walls.forEach((w) => { w.loads = []; w.layout.topEa = w.layout.topEi = w.layout.bottomEa = w.layout.bottomEi = 1e12 }) })
-    })
+    const { model, history } = make({ ...linear, storeys: 2, length: 4000, width: 4000, studSpacing: 2000, noWindows: true, lateralShear: 30000, deadFloor: 0, liveFloor: 0, deadRoof: 0, snow: 0 }, rigidChords)
     const run = runCarapace(model, history)
     expect(run.error).toBeNull()
     const got = Math.abs(last(run, wallId(model, 'S1 front'), 'p1.momentBase')), h = 2440, d = 254
-    const expected = 5000 * 2 * (h + d) + 5000 * (h + d)
+    const expected = (10000 * (h + d) + 20000 * 2 * (h + d)) / 2 // 10 and 20 kN at the two levels, half to each X wall
     expect(Math.abs(got - expected)).toBeLessThan(expected * 1e-6)
   })
 
   // Rigid-body torsion gives the back X wall the larger shear for positive X force applied at positive Y eccentricity.
   it('gives the expected sign for eccentric lateral loading', () => {
-    const { model, history } = make({ storeys: 1, sheathing: 'linear', lateralDirection: 'x', eccentricity: 10, deadRoof: 0, snow: 0 }, linear)
+    const { model, history } = make({ ...linear, storeys: 1, lateralDirection: 'x', eccentricity: 10, deadRoof: 0, snow: 0 })
     const run = runCarapace(model, history)
     expect(run.error).toBeNull()
     expect(Math.abs(last(run, wallId(model, 'S1 back'), 'shear'))).toBeGreaterThan(Math.abs(last(run, wallId(model, 'S1 front'), 'shear')))
@@ -155,7 +160,7 @@ describe('stud-wall building template', () => {
 
   // A wall load (top line plus a point, local axes) goes down the loaded wall in Carapace, and exports as nodal loads with the same total.
   it('applies wall loads in Carapace and exports them as nodal loads', () => {
-    const { model, history, p } = make({ storeys: 1, combination: '1.0D', factors: [1, 0, 0, 0, 0, 0, 0, 0], lateralShear: 0 }, linear)
+    const { model, history, p } = make({ ...linear, storeys: 1, combination: '1.0D', factors: [1, 0, 0, 0, 0, 0, 0, 0], lateralShear: 0 })
     const front = wallId(model, 'S1 front')
     const dead = [...model.patterns.values()].find((pat) => pat.name === 'Dead')!
     const children = [
@@ -165,8 +170,8 @@ describe('stud-wall building template', () => {
     const check = (args: Record<string, unknown>) => validateSchemaResult({ target: 'model', write: { kind: 'patternChild', patternId: dead.id, child: { kind: 'eleLoad', args } } }, model, { ndm: 3, ndf: 6 })
     expect(check(children[0].args)).toBeNull()
     expect(check({ eleTags: [front], wx: 0, wy: -1, wz: 0 })).toMatch(/wall loads/)
-    const link = [...model.elements.values()].find((e) => e.eleType === 'zeroLength')!.id
-    expect(check(wallLoadArgs([link], { kind: 'topPoint', x: 0, fx: 0, fy: -1 }))).toMatch(/stud walls only/)
+    const floor = [...model.elements.values()].find((e) => e.eleType === 'joistFloor')!.id
+    expect(check(wallLoadArgs([floor], { kind: 'topPoint', x: 0, fx: 0, fy: -1 }))).toMatch(/stud walls only/)
     model.patterns.set(dead.id, { ...dead, children })
     const total = 3 * p.length + 5000
     const run = runCarapace(model, history)
@@ -184,30 +189,26 @@ describe('stud-wall building template', () => {
     expect(opened.project!.model.patterns.get(dead.id)?.children).toEqual(children)
   })
 
-  // Editing a layout rebuilds the wall's stations: linked bottom stations stay, new pier ends get stations (and a hold-down warning).
+  // Editing a layout rebuilds the wall's stations: a bearing wall holds every pier end down itself, so new piers need nothing added.
   it('rebuilds stations when a layout changes', () => {
-    const { model, history } = make({ storeys: 1 }, linear)
+    const { model, history } = make({ ...linear, storeys: 1 })
     expect(runCarapace(model, history).compile.diagnostics.filter((d) => d.severity !== 'info')).toEqual([])
     const front = wallId(model, 'S1 front'), left = wallId(model, 'S1 left')
-    // No window: one pier; the bottom stations at the old pier ends still carry their anchorage links, so they stay.
-    const before = model.elements.get(front)!
-    const plain = { ...studWallArgs(before.args).layout, openings: [] }
-    const a = rebuildStudWall(model, front, plain)
-    const wall = a.model.elements.get(front)!
-    expect(studWallArgs(wall.args).stations.filter((st) => st.chord === 'bottom')).toEqual(studWallArgs(before.args).stations.filter((st) => st.chord === 'bottom'))
-    expect(a.added).toEqual([])
+    // No window: one pier, and the run still solves.
+    const a = rebuildStudWall(model, front, { ...studWallArgs(model.elements.get(front)!.args).layout, openings: [] })
     const run = runCarapace(a.model, history)
     expect(run.compile.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
     expect(run.error).toBeFalsy(); expect(run.times.length).toBeGreaterThan(0)
-    // A window in the side wall: two new pier ends with bottom stations and no hold-down.
+    // A window in the side wall: top stations at the new pier ends, which the wall's own hold-downs anchor.
     const side = studWallArgs(model.elements.get(left)!.args).layout
     const L = side.length, x0 = L / 2 - 400, x1 = L / 2 + 400
     const studs = [...side.studs.filter((st) => st.x !== x0 && st.x !== x1), { x: x0, ea: side.studs[1].ea }, { x: x1, ea: side.studs[1].ea }].sort((p, q) => p.x - q.x)
     const b = rebuildStudWall(model, left, { ...side, studs, openings: [{ x0, x1, headHeight: 2000, headerEi: 1e12, jackEa: side.studs[1].ea, door: false }] })
-    expect(unanchoredPierEnds(b.model, b.model.elements.get(left)!)).toEqual([x0, x1])
+    expect(unanchoredPierEnds(b.model, b.model.elements.get(left)!)).toEqual([])
     expect(b.added.length).toBeGreaterThanOrEqual(2)
     const run2 = runCarapace(b.model, history)
-    expect(run2.compile.diagnostics.some((d) => d.severity === 'warning' && d.message.includes('no hold-down'))).toBe(true)
+    // The new top stations are not in the roof diaphragm until it is reassigned, which the compiler reports.
+    expect(run2.compile.diagnostics.filter((d) => d.severity !== 'info').every((d) => d.message.includes('nothing holds'))).toBe(true)
     expect(run2.error).toBeFalsy(); expect(run2.times.length).toBeGreaterThan(0)
     // Back to the original layout: the added nodes go again.
     const c = rebuildStudWall(b.model, left, side)
@@ -216,7 +217,7 @@ describe('stud-wall building template', () => {
 
   // A very stiff flexible diaphragm in place of the rigid one gives the rigid wall shears (the master's loads move onto the grid).
   it('replaces a rigid diaphragm with a flexible one', () => {
-    const { model, history, p } = make({ storeys: 1, combination: 'W', factors: [0, 0, 0, 1, 0, 0, 0, 0], lateralShear: 50000, lateralDirection: 'x', eccentricity: 20 }, linear)
+    const { model, history, p } = make({ ...linear, storeys: 1, combination: 'W', factors: [0, 0, 0, 1, 0, 0, 0, 0], lateralShear: 50000, lateralDirection: 'x', eccentricity: 20 })
     const rd = [...model.mpConstraints.values()].find((c) => c.kind === 'rigidDiaphragm')!
     const top = (rd.args.cNodeTags as number[]).map(Number)
     const shears = (m: Model) => { const run = runCarapace(m, history); expect(run.compile.diagnostics.filter((d) => d.severity === 'error')).toEqual([]); expect(run.error).toBeFalsy(); return ['S1 front', 'S1 back'].map((w) => last(run, wallId(m, w), 'shear')) }
@@ -257,9 +258,10 @@ describe('stud-wall building template', () => {
 
   // The wall tool: walls like an existing one, held down to the ground below and to the wall below above that; they take shear once in a diaphragm.
   it('draws stud walls with hold-downs', () => {
-    const { model, history, p } = make({ storeys: 2, combination: 'W', factors: [0, 0, 0, 1, 0, 0, 0, 0], lateralShear: 50000, lateralDirection: 'z' }, linear)
+    const { model, history, p } = make({ ...linear, storeys: 2, combination: 'W', factors: [0, 0, 0, 1, 0, 0, 0, 0], lateralShear: 50000, lateralDirection: 'y' })
     const t = studWallTemplateOf(model, model.elements.get(wallId(model, 'S1 left'))!)!
-    expect(t.anchorage).toBeDefined()
+    expect(t.anchorage).toBeUndefined()
+    expect(t.holdDown).toEqual({ tension: 1e9, k: 1e9 })
     expect(t.floor?.depth).toBe(p.floorDepth)
     const storey = p.wallHeight + p.floorDepth, x = p.length / 2
     const b = new DrawBatch(model)
@@ -297,26 +299,22 @@ describe('stud-wall building template', () => {
     expect(run.error).toBeFalsy()
     expect(run.compile.diagnostics.filter((d) => d.severity !== 'info')).toEqual([])
     const kinds = new Set(run.compile.recorderPlans.map((p) => p.kind))
-    for (const k of ['disp', 'reaction', 'force', 'studWall'] as const) expect(kinds.has(k), k).toBe(true)
+    for (const k of ['disp', 'reaction', 'studWall'] as const) expect(kinds.has(k), k).toBe(true)
     const roof = Math.max(...[...model.nodes.values()].map((n) => n.coords[2]))
     const top = run.compile.recorderPlans.find((p) => p.kind === 'disp' && model.nodes.get(p.targetTag)!.coords[2] === roof)!
     expect(Math.abs(run.columns[top.columnOffset + top.componentLayout.indexOf('dz')].at(-1)!)).toBeGreaterThan(0)
-    // Every wall's base rides on the floor below: tied nodes move together in both plan directions (no wall left behind out of plane).
-    const disp = (n: number, l: string) => { const p = run.compile.recorderPlans.find((q) => q.kind === 'disp' && q.targetTag === n)!; return run.columns[p.columnOffset + p.componentLayout.indexOf(l)].at(-1)! }
-    const ties = [...model.mpConstraints.values()].filter((c) => c.kind === 'equalDOF')
-    expect(ties.length).toBeGreaterThan(0)
-    for (const c of ties) {
-      expect(c.args.dofs).toEqual([1, 2])
-      for (const l of ['dx', 'dy']) expect(disp(Number(c.args.cNodeTag), l)).toBeCloseTo(disp(Number(c.args.rNodeTag), l), 9)
-    }
+    // Every upper wall stands on the wall below (bearing base stations), not on links.
+    expect([...model.mpConstraints.values()].some((c) => c.kind === 'equalDOF')).toBe(false)
+    for (const row of run.compile.input!.studWalls!.slice(4)) expect(row.stations.filter((s) => s.chord === 'base').length).toBeGreaterThan(2)
     // The axial diagram draws each pier's chord force on its wall, labelled with the recorded value.
     const index = buildSceneIndex(model.nodes, model.elements, model.geomTransfs, 3)
     expect(index.wallPiers.length).toBe([...model.elements.values()].filter((e) => e.eleType === 'studWall').reduce((n, e) => n + wallPiers(studWallArgs(e.args).layout).length, 0))
     const row = Float64Array.from(run.columns.map((col) => col.at(-1)!))
     const studWall = new Map(run.compile.recorderPlans.filter((p) => p.kind === 'studWall').map((p) => [p.targetTag, { offset: p.columnOffset, labels: p.componentLayout }]))
     const layout = { columns: { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall } } as unknown as RunLayout
-    const n = index.segmentCount * 18
-    const out = { fill: new Float32Array(n), fillColor: new Float32Array(n), lines: new Float32Array((index.segmentCount + 2 * index.elementIds.length) * 6) }
+    // Sized as DisplayBuffers does: the line segments plus room for 64 bars per wall.
+    const extra = 64 * index.studWalls.length, n = (index.segmentCount + extra) * 18
+    const out = { fill: new Float32Array(n), fillColor: new Float32Array(n), lines: new Float32Array((index.segmentCount + 2 * index.elementIds.length + 3 * extra) * 6) }
     const w = index.wallPiers[0], plan = studWall.get(index.elementIds[w.e])!
     const v = (q: string) => row[plan.offset + plan.labels.indexOf(`p${w.pier}.${q}`)]
     const axial = fillDiagram(index, layout, row, 'axial', 1e-3, out)
@@ -358,27 +356,17 @@ describe('stud-wall building template', () => {
     expect(runCarapace(model, { commands: history.commands.slice(1), cursor: history.commands.length - 2 }).compile.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ severity: 'warning', message: expect.stringContaining('Whole Model Recorder') })]))
   })
 
-  // The template's floors are joist floors (outline on the bearing walls' top corners, joists square to them) whose area loads give the
-  // same wall takedown as the explicit one-way rows Carapace's building expansion writes.
-  it('turns the template floors into joist floors with the same takedown', () => {
+  // The template's floors are joist floors (outline on the walls' top corners, joists square to the front and back walls) whose takedown
+  // in the floor card is what Carapace puts on the walls.
+  it('makes joist floors whose takedown matches Carapace', () => {
     const params = { storeys: 2, combination: '1.0D', factors: [1, 0, 0, 0, 0, 0, 0, 0], lateralShear: 0 }
     const { model, history } = make(params)
     const floors = [...model.elements.values()].filter((e) => e.eleType === 'joistFloor')
     expect(floors).toHaveLength(2)
     for (const f of floors) { expect(f.nodes).toHaveLength(4); expect(Math.abs(Number(f.args.angle) % 180)).toBeCloseTo(90, 9) }
-    // The same building with the expansion's explicit rows in place of the floor loads.
-    const { spec } = studBuildingSpec(params)
-    const { input } = wasm.expandBuilding(spec as never, 'z')
-    const explicit = new Map<number, LoadAssignment[]>()
-    for (const f of input.floorLoads ?? []) {
-      const { pattern, supports, ...rest } = f
-      explicit.set(pattern + 1, [...(explicit.get(pattern + 1) ?? []), { kind: 'floorLoad', args: { ...rest, supports: supports.map((x) => ({ ...x, wall: x.wall.index + 1 })) } as unknown as Record<string, unknown> }])
-    }
-    const legacy = { ...model, elements: new Map([...model.elements].filter(([, e]) => e.eleType !== 'joistFloor')), patterns: new Map([...model.patterns].map(([id, p]) => [id, { ...p, children: [...p.children.filter((c) => c.kind !== 'floorLoad'), ...(explicit.get(id) ?? [])] }])) }
-    const a = runCarapace(model, history), b = runCarapace(legacy, history)
+    const a = runCarapace(model, history)
     expect(a.compile.diagnostics.filter((d) => d.severity !== 'info')).toEqual([])
-    expect(a.error).toBeFalsy(); expect(b.error).toBeFalsy()
-    for (const e of model.elements.values()) if (e.eleType === 'studWall') expect(last(a, e.id, 'axial')).toBeCloseTo(last(b, e.id, 'axial'), 3)
+    expect(a.error).toBeFalsy()
     expect(exportScript(model, history)).toMatch(/WARNING: Carapace-only floor load \(simple one-way spans, joist floor \d+\)/)
     // The card's takedown equals Carapace: the top storey's walls carry exactly the roof floor's reactions (dead load only, factor 1).
     const roof = floors.reduce((hi, f) => (Number(model.nodes.get(f.nodes[0])!.coords[2]) > Number(model.nodes.get(hi.nodes[0])!.coords[2]) ? f : hi))
@@ -417,7 +405,7 @@ describe('stud-wall building template', () => {
     expect(text).toContain("ops.element('ShellMITC4'")
     expect(text).toContain("ops.section('ElasticMembranePlateSection'")
     expect(text).toMatch(/WARNING: stud wall \d+ \(S1 front\) is Carapace-only/)
-    expect(text).toContain('WARNING: Anchorage material')
+    expect(text).not.toContain('zeroLength')
     expect(text).toContain('WARNING: Carapace-only floor load')
     expect(text).not.toContain('studWall')
   })

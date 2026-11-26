@@ -149,9 +149,11 @@ to the ribbon; the panels stay for detailed settings.
 
 ## 5. Stud walls as regular elements
 
-Designed in Carapace: `../carapace/docs/stud-wall-elements-plan.md` (decisions 1–7, PySees phases P1–P5). Carapace's side (C1–C4) is
+Designed in Carapace: `../carapace/docs/obsolete/stud-wall-elements-plan.md` (decisions 1–7, PySees phases P1–P5). Carapace's side (C1–C4) is
 done. PySees status:
 
+- **Since replaced:** the template is now `lib/studBuildingTemplate.ts`, which draws bearing walls with `drawStudWall` (hold-downs inside
+  the element, no links or ties), joist floors and rigid or flexible diaphragms, like the rowhouse. What follows is the history.
 - **Done (P2, P4, P5, part of P1/P3).** The template (`lib/studWalls.ts`) calls Carapace's `expandBuilding` (Z-up) and writes ordinary
   entities: nodes and supports, `studWall` elements (args `{ label, layout, stations }`, nodes = 4 corners + one per chord station),
   anchorage `zeroLength`s with the Carapace-only `Anchorage` material, `equalDOF` / `rigidDiaphragm` constraints, one named pattern per load
