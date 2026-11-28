@@ -232,3 +232,18 @@ describe('stud-wall load paths T17–T21', () => {
     expect(d.some((x) => x.severity === 'error' && /stands on nothing.*off the edge/.test(x.message)), d.map((x) => x.message).join('; ')).toBe(true)
   })
 })
+
+describe('joist elements bearing between studs (T22 attach points)', () => {
+  // Joists at 300 from x = 0 on studs at 400: each joist puts w·width·span/2 on each wall (width 300, 150 at the ends) at its x, and the
+  // top plate (hinged at the studs) passes it to the studs either side by the lever rule.
+  it('adds a top station per joist between studs, with no nearest-stud warning, and the studs take the lever rule', () => {
+    const s = LOADPATH.attach
+    noDiagnostics(22)
+    const joists = Array.from({ length: s.L / s.spacing + 1 }, (_, k) => [k * s.spacing, s.dead * (k === 0 || k === s.L / s.spacing ? s.spacing / 2 : s.spacing) * s.span / 2] as [number, number])
+    const stud = (x: number) => joists.reduce((t, [xj, f]) => t + f * Math.max(0, 1 - Math.abs(xj - x) / 400), 0)
+    for (const label of ['T22 S1 attach A', 'T22 S1 attach B']) {
+      near(baseOf(label), s.dead * s.L * s.span / 2, `${label} total`)
+      for (const x of [400, 2000, 2400]) near(downAt(label, x), stud(x), `${label} stud at ${x}`)
+    }
+  })
+})

@@ -14,7 +14,7 @@ import { modelWrites } from '@/app/lib/studBuildingTemplate'
 
 /**
  * Stud-wall load paths: a test rig of common framing conditions, each a separate wall line (or three, for the interior bearing wall) set
- * side by side along X in the plane Y = 0 (so grid A's elevation shows them all; grid lines T1–T21 mark each one), with dead and live gravity and, on one wall, wind. Every wall is 2x6 S-P-F at 400 with `Direct` top plates (the top plate
+ * side by side along X in the plane Y = 0 (so grid A's elevation shows them all; grid lines T1–T22 mark each one), with dead and live gravity and, on one wall, wind. Every wall is 2x6 S-P-F at 400 with `Direct` top plates (the top plate
  * as blocking: loads go to the studs by tributary width, as in a hand takedown), a 254 floor zone, O86 bearing and hold-downs, braced out
  * of plane at its top nodes. The analysis runs Dead and Live as held stages with the sheathing uninstalled (gravity goes down the framing
  * alone, as in a hand takedown), installs the sheathing, then runs Wind; each case's member forces are the change over its stage. `studWallTakedown.test.ts` checks the scenarios against its hand takedown. N, mm, s.
@@ -70,6 +70,9 @@ export const LOADPATH = {
   // Four walls radiating from one point, their top corners there tied vertically (a common post), a line load on each and a point
   // load P at the junction: each end post takes P/4.
   junction: { arm: 2400, P: 16000, dead: 3 },
+  // Joists off the studs: a joist-elements floor at 300 spanning between two walls with studs at 400, so most joists bear between studs
+  // (attach points on the top plate).
+  attach: { L: 4800, span: 4000, spacing: 300, dead: 2.4e-3 },
 } as const
 
 /** The template every load-path wall is drawn from (tests draw extra walls with it). */
@@ -259,6 +262,19 @@ export function loadPathTemplate(): LoadPathTemplate {
     })
     for (const n of arms.slice(1)) { const id = b.model.nextIds.mpConstraint; b.writeRaw({ kind: 'mpConstraint', entity: { id, kind: 'equalDOF', args: { rNodeTag: arms[0], cNodeTag: n, dofs: [3] } } }) }
     nodal(P.dead, arms[1], -s.P)
+  }
+
+  // 22. Joists off the studs: joist elements at 300 on walls with studs at 400 bear on the top plates between studs (attach points), and
+  // each joist's end reaction reaches the studs either side by the lever rule.
+  {
+    const s = S.attach, at = next(22, s.L, s.span)
+    wall(22, 'attach A', at, 0, s.L)
+    wall(22, 'attach B', at + s.span, 0, s.L)
+    const nodes = [[0, at], [s.L, at], [s.L, at + s.span], [0, at + s.span]].map(([px, py]) => b.node([ox + px, py, STOREY]))
+    const id = b.model.nextIds.element
+    const args: JoistFloorArgs = { label: 'T22 floor', angle: 90, spacing: s.spacing, joist: { grade: 'o86-spf', size: '2x10', plies: 1 }, continuity: 'simple', subfloor: 16, joists: 'elements' }
+    b.writeRaw({ kind: 'element', entity: { id, eleType: 'joistFloor', nodes, args: args as unknown as Record<string, unknown> } })
+    child(P.dead, { kind: 'floorLoad', args: { floor: id, loads: [{ kind: 'area', w: s.dead }] } satisfies FloorAreaLoadArgs as unknown as Record<string, unknown> })
   }
 
   // Every wall braced out of plane at its top nodes (Y, or X for a wall along Y), as the floor and roof would.

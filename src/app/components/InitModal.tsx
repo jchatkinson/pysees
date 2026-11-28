@@ -315,7 +315,7 @@ function InitDialog() {
               <Card title="Tower" description="Large flat-slab building: frame plus meshed shell slabs at every level. A stress test." image={towerImg} onClick={() => select('tower')} />
               <Card title="Stud-wall building" description="Multistorey light-frame box with floors, openings, anchorage and lateral loads." image={studBuildingImg} onClick={() => select('studBuilding')} />
               <Card title="BC Rowhouse" description="Two-unit, two-storey wood-frame rowhouse from a real drawing set, with its plans as underlays." image={rowhouseImg} onClick={() => select('rowhouse')} />
-              <Card title="Stud-wall load paths" description="Twenty-one framing scenarios side by side (posts, headers, girders, transfers, waterfalls, a skewed room, a wall on cantilevered joists, a four-wall junction) to check against hand takedowns." icon={<ClipboardCheck />} onClick={() => select('studTests')} />
+              <Card title="Stud-wall load paths" description="Twenty-two framing scenarios side by side (posts, headers, girders, transfers, waterfalls, a skewed room, a wall on cantilevered joists, a four-wall junction, joists between studs) to check against hand takedowns." icon={<ClipboardCheck />} onClick={() => select('studTests')} />
             </div>
             </div>
           </>
@@ -665,9 +665,9 @@ function InitDialog() {
 
             {choice === 'studTests' && (
               <div className="grid gap-2 py-1 text-sm">
-                <p>A test rig of common light-frame conditions, side by side along X on grid A (grid lines T1–T21 mark each scenario), in N, mm.</p>
+                <p>A test rig of common light-frame conditions, side by side along X on grid A (grid lines T1–T22 mark each scenario), in N, mm.</p>
                 <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-1">
-                  <li>T1 three-storey wall, T2 window and door, T3 post under a beam, T4 post onto a header, T5 misaligned studs, T6 point load between studs (direct and beam top plate), T7 girder on an end post, T8 interior bearing wall under a continuous floor, T9 wall on a transfer beam, T10 offset openings, T11 gravity and wind, T12–T14 waterfalls (two point loads down a stack of headers: even, uneven, between studs), T15 trapezoid room with a skewed bearing wall, T16 wall on cantilevered joists (joist elements), T17 wall partly on a beam, T18 transfer beam with a point load, T19 shorter wall in the stack with wind (uplift onto a header), T20 opening mid-stack, T21 four walls at a common post.</li>
+                  <li>T1 three-storey wall, T2 window and door, T3 post under a beam, T4 post onto a header, T5 misaligned studs, T6 point load between studs (direct and beam top plate), T7 girder on an end post, T8 interior bearing wall under a continuous floor, T9 wall on a transfer beam, T10 offset openings, T11 gravity and wind, T12–T14 waterfalls (two point loads down a stack of headers: even, uneven, between studs), T15 trapezoid room with a skewed bearing wall, T16 wall on cantilevered joists (joist elements), T17 wall partly on a beam, T18 transfer beam with a point load, T19 shorter wall in the stack with wind (uplift onto a header), T20 opening mid-stack, T21 four walls at a common post, T22 joists between studs (attach points on the top plate).</li>
                   <li>2x6 S-P-F at 400, direct top plates, O86 bearing; walls braced out of plane at their tops.</li>
                   <li>Dead and Live run with the sheathing uninstalled (gravity down the framing, as a hand takedown), then the sheathing is installed and Wind runs. View stud and post forces in the axial view's Members mode.</li>
                 </ul>

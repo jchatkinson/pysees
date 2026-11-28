@@ -7,8 +7,9 @@ import { gradeE, lumberScale, sizeOf } from '@/app/lib/lumber'
  * Joist floors in `elements` mode, made real at compile time (never stored, like a wall's base stations): each joist line across the
  * outline becomes elastic beam-columns at the joist's lumber section, with nodes where it crosses the walls and beams it bears on and
  * the walls standing on it. A joist node is held in plan, in torsion and about Z (the diaphragm's job, not the joist's): it keeps only
- * its vertical translation and bending rotation, and at a bearing it is tied vertically (`equalDOF` 3) to the nearest top-plate node of
- * the wall, or to the beam's node there. Joists are continuous over their end supports into cantilevers; `simple` floors hinge at the
+ * its vertical translation and bending rotation, and at a bearing it is tied vertically (`equalDOF` 3) to the wall's top-plate node
+ * there (a top station added between studs when there is none: an attach point, its load reaching the studs either side by the lever
+ * rule; a wall whose plate has no EI is tied to its nearest node instead, with a warning), or to the beam's node there. Joists are continuous over their end supports into cantilevers; `simple` floors hinge at the
  * interior supports (a node each side). The floor's area loads become `beamUniform` loads, w × the joist's tributary width.
  * Generated elements carry `args.joistOf` (the floor id) and a label.
  */
@@ -105,7 +106,7 @@ export function withJoistElements(model: Model): JoistElements {
           }
           // Tie each node at a support to what it bears on there (both sides of a hinge).
           for (const x of bear.filter((x) => Math.abs(x.s - s) <= tol)) {
-            const r = supportNode(model, x.b, t)
+            const r = supportNode({ nodes, elements, fixes, mpConstraints: mps, nextIds }, x.b, t)
             if (r === null) { problem('error', `${ctx}: joist ${line} crosses beam ${x.b.beam!.element} away from its nodes; split the beam there`); continue }
             if (r.off > 1e-3 * a.spacing) { offStud++; farthest = Math.max(farthest, r.off) }
             // Once per joist node: adjacent pieces of a split beam meet at one node, and a node takes one vertical tie.
@@ -123,9 +124,9 @@ export function withJoistElements(model: Model): JoistElements {
       }
     })
     loadsByFloor.set(floor.id, loads)
-    if (diaphragm) { const prev = (diaphragm.args.cNodeTags as number[]) ?? []; mps.set(diaphragm.id, { ...diaphragm, args: { ...diaphragm.args, cNodeTags: [...prev, ...joined] } }) }
+    if (diaphragm) { const now = mps.get(diaphragm.id)!, prev = (now.args.cNodeTags as number[]) ?? []; mps.set(now.id, { ...now, args: { ...now.args, cNodeTags: [...prev, ...joined] } }) }
     if (unsupported) problem('warning', `${ctx}: ${unsupported} joist line piece${unsupported > 1 ? 's' : ''} bear${unsupported > 1 ? '' : 's'} on fewer than two walls or beams and ${unsupported > 1 ? 'are' : 'is'} left out with ${unsupported > 1 ? 'their' : 'its'} load`)
-    if (offStud) problem('warning', `${ctx}: ${offStud} joist bearing${offStud > 1 ? 's' : ''} fall between top-plate nodes and ${offStud > 1 ? 'are' : 'is'} tied to the nearest (up to ${Number(farthest.toPrecision(3))} away); align the joists with the studs`)
+    if (offStud) problem('warning', `${ctx}: ${offStud} joist bearing${offStud > 1 ? 's' : ''} fall between studs on walls whose top plate has no EI and ${offStud > 1 ? 'are' : 'is'} tied to the nearest top-plate node (up to ${Number(farthest.toPrecision(3))} away); give the walls lumber framing or align the joists with the studs`)
     if (standsOn && !diaphragm) problem('warning', `${ctx}: walls stand on ${standsOn} joist${standsOn > 1 ? 's' : ''} away from their supports; the joist nodes are held in plan, so those walls' lateral load goes to ground there, not through the walls below`)
   }
 
@@ -157,8 +158,12 @@ function mergeIntervals(list: P2[]): P2[] {
   return out
 }
 
-/** The node a joist bears on at line `t`: a wall's nearest top-plate node (and how far off it is), or a beam's node there. */
-function supportNode(model: Model, b: Bearing, t: number): { node: number; off: number } | null {
+/** The node a joist bears on at line `t`: a beam's node there, or a wall's top-plate node there. Between the wall's top nodes it adds a
+ * top station (an attach point, which Carapace carries to the studs either side by the lever rule) when the plate has an EI (`Beam`, or
+ * `topEi` with `Direct`), held in plan as its nearest top node is (its X/Y supports and rigid diaphragm); otherwise the nearest top node
+ * and how far off it is. */
+function supportNode(m: Pick<Model, 'nodes' | 'elements' | 'fixes' | 'mpConstraints' | 'nextIds'>, b: Bearing, t: number): { node: number; off: number } | null {
+  const { nodes, elements, fixes, mpConstraints, nextIds } = m
   const x = (t - b.ta) / b.across
   if (b.beam) {
     const tol = 1e-6 * Math.max(b.L, 1)
@@ -166,12 +171,23 @@ function supportNode(model: Model, b: Bearing, t: number): { node: number; off: 
     if (Math.abs(x - b.L) <= tol) return { node: b.beam.j, off: 0 }
     return null
   }
-  const e = model.elements.get(b.wall!)!, st = (studWallArgs(e.args).stations ?? [])
+  const e = elements.get(b.wall!)!, wa = studWallArgs(e.args), st = wa.stations ?? []
   // Wall-local x runs from its top start (nodes[3]) along the bearing's direction; a reversed bearing measures from the other end.
   const tops: { x: number; node: number }[] = [{ x: 0, node: e.nodes[3] }, { x: b.L, node: e.nodes[2] }, ...st.flatMap((s, i) => (s.chord === 'top' ? [{ x: s.x, node: e.nodes[4 + i] }] : []))]
   let best = tops[0]
   for (const p of tops) if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p
-  return { node: best.node, off: Math.abs(best.x - x) }
+  const off = Math.abs(best.x - x), lay = wa.layout, p3 = nodes.get(e.nodes[3])?.coords, p2 = nodes.get(e.nodes[2])?.coords
+  if (off <= 1e-6 * Math.max(b.L, 1) || !lay || !p3 || !p2 || !(lay.topDistribution === 'beam' || (lay.topEi ?? 0) > 0)) return { node: best.node, off }
+  const id = nextIds.node++, u = x / b.L
+  nodes.set(id, { id, coords: p3.map((v, k) => Number((v + ((p2[k] ?? 0) - v) * u).toPrecision(12))) })
+  elements.set(e.id, { ...e, nodes: [...e.nodes, id], args: { ...e.args, stations: [...st, { chord: 'top', x: Number(x.toPrecision(12)) }] } })
+  const plan = (fixes.get(best.node)?.dofs ?? []).filter((d) => d === 1 || d === 2)
+  if (plan.length) fixes.set(id, { nodeId: id, dofs: plan })
+  for (const c of mpConstraints.values()) {
+    const cs = (c.args.cNodeTags as number[] | undefined) ?? []
+    if (c.kind === 'rigidDiaphragm' && (cs.includes(best.node) || Number(c.args.rNodeTag) === best.node)) mpConstraints.set(c.id, { ...c, args: { ...c.args, cNodeTags: [...cs, id] } })
+  }
+  return { node: id, off: 0 }
 }
 
 /** Stud walls whose base is at the floor's level: where each crosses (or, running along it, stands on) a joist line `t`. */
