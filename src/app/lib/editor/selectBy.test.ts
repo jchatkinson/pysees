@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { extrasFixture, TEMPLATE_FIXTURES } from '@/app/lib/commands/testkit'
 import { elementsInView, elementsOfType, elementsWithMaterial, invertSelection, similarElements } from './selectBy'
 import { templateKey, templateOf } from './properties'
+import type { ElementEntity } from '@/app/types/model'
 
 const frame = TEMPLATE_FIXTURES.find((f) => f.name === 'frame-elastic')!.model
 
@@ -30,7 +31,7 @@ describe('select by', () => {
     const m = { ...frame, config: { ...frame.config!, ndm: 3 as const } }
     expect(elementsInView(m, { kind: '3d' }, [], [])).toBeNull()
     const nodes = new Map([[1, { id: 1, coords: [0, 0, 0] }], [2, { id: 2, coords: [0, 0, 3] }], [3, { id: 3, coords: [5, 0, 3] }], [4, { id: 4, coords: [0, 0, 6] }]])
-    const el = (id: number, a: number, b: number) => [id, { id, eleType: 'ElasticBeamColumn', nodes: [a, b], args: {} }] as const
+    const el = (id: number, a: number, b: number): [number, ElementEntity] => [id, { id, eleType: 'ElasticBeamColumn', nodes: [a, b], args: {} }]
     const model = { ...m, nodes, elements: new Map([el(1, 1, 2), el(2, 2, 3), el(3, 2, 4)]) }
     const levels = [{ id: 1, label: 'L1', height: 3 }, { id: 2, label: 'L2', height: 3 }]
     expect(elementsInView(model, { kind: 'plan', level: 0 }, levels, [])!.elements.sort()).toEqual([1, 2])

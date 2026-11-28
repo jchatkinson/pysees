@@ -7,6 +7,7 @@ import type { SavedPlot } from '@/app/types/savedPlot'
 import type { PlotView } from '@/app/types/plotView'
 import type { ResultsView } from '@/app/types/resultsView'
 import type { ComboSet } from '@/app/types/combos'
+import type { SectionCut } from '@/app/lib/sectionCuts'
 import type { UnitPrefs } from '@/app/lib/units/units'
 import { DEFAULT_NUMBER_FORMAT, type NumberFormat } from '@/app/lib/formatResult'
 
@@ -39,6 +40,8 @@ export interface ProjectDocument {
   activeSavedPlotId: number | null
   /** Load combinations and envelopes (saved in the `report` directive when there are any). */
   comboSet?: ComboSet
+  /** Section cuts (saved in the `report` directive when there are any). */
+  sectionCuts?: SectionCut[]
   display: ProjectDisplay
 }
 
@@ -56,6 +59,7 @@ export interface ProjectSource {
   nextSavedPlotId: number
   activeSavedPlotId: number | null
   comboSet?: ComboSet
+  sectionCuts?: SectionCut[]
   viewSettings: Record<string, boolean>
   unitPrefs: UnitPrefs
   numberFormat?: NumberFormat
@@ -82,6 +86,7 @@ export function captureProject(s: ProjectSource): ProjectDocument {
     underlays: s.underlays ?? [], nextUnderlayId: s.nextUnderlayId ?? 1,
     savedPlots: s.savedPlots, nextSavedPlotId: s.nextSavedPlotId, activeSavedPlotId: s.activeSavedPlotId,
     ...(s.comboSet && (s.comboSet.combos.length || s.comboSet.envelopes.length || Object.keys(s.comboSet.caseTypes).length) ? { comboSet: structuredClone(s.comboSet) } : {}),
+    ...(s.sectionCuts?.length ? { sectionCuts: structuredClone(s.sectionCuts) } : {}),
     display: { viewSettings: { ...s.viewSettings }, unitPrefs: { ...s.unitPrefs }, numberFormat: { ...(s.numberFormat ?? DEFAULT_NUMBER_FORMAT) }, hiddenLoadPatterns: [...s.hiddenLoadPatterns], resultsView, plotView: { ...pick(s.plotView, PLOT_PREF_KEYS), open: false } },
   }
 }

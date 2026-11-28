@@ -17,6 +17,7 @@ import { clearAllRuns } from '@/app/lib/resultsStorage/resultsStorageClient'
 import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
 import { DEFAULT_RESULTS_VIEW, type ResultsView } from '@/app/types/resultsView'
 import { EMPTY_COMBO_SET, type ComboSet } from '@/app/types/combos'
+import type { SectionCut } from '@/app/lib/sectionCuts'
 import type { SavedPlot } from '@/app/types/savedPlot'
 import { plotNameFor, restorePlot, snapshotPlot, uniqueName } from '@/app/lib/plot/savedPlots'
 import { DEFAULT_PLOT_VIEW, SERIES_COLORS, type Channel, type PlotView, type SeriesSpec } from '@/app/types/plotView'
@@ -208,6 +209,9 @@ export interface AppStore {
   combosDialogOpen: boolean
   /** The beam-column whose results along its length the member detail panel shows. */
   memberDetailId: number | null
+  /** Section cuts reported in the Results panel (saved in the project, not part of the model). */
+  sectionCuts: SectionCut[]
+  setSectionCuts: (cuts: SectionCut[]) => void
   setMemberDetailId: (id: number | null) => void
   setCombosDialogOpen: (open: boolean) => void
   /** The entry the open plot was saved to / loaded from; "Update" overwrites it. */
@@ -574,6 +578,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   setComboSet: (patch) => set((s) => ({ comboSet: { ...s.comboSet, ...patch } })),
   combosDialogOpen: false,
   memberDetailId: null,
+  sectionCuts: [],
+  setSectionCuts: (sectionCuts) => set({ sectionCuts }),
   setMemberDetailId: (id) => set({ memberDetailId: id }),
   setCombosDialogOpen: (open) => set({ combosDialogOpen: open }),
   activeSavedPlotId: null,
@@ -621,7 +627,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       savedPlots: [],
       nextSavedPlotId: 1,
       activeSavedPlotId: null,
-      comboSet: EMPTY_COMBO_SET,
+      comboSet: EMPTY_COMBO_SET, sectionCuts: [],
     }
   }),
 
@@ -645,7 +651,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       analysisHistory: { commands: project.analysis.commands, cursor: project.analysis.commands.length - 1 },
       gridlines: project.gridlines, nextGridlineId: project.nextGridlineId, levels: project.levels, nextLevelId: project.nextLevelId,
       underlays: project.underlays, nextUnderlayId: project.nextUnderlayId,
-      savedPlots: project.savedPlots, nextSavedPlotId: project.nextSavedPlotId, activeSavedPlotId: project.activeSavedPlotId, comboSet: project.comboSet ?? EMPTY_COMBO_SET,
+      savedPlots: project.savedPlots, nextSavedPlotId: project.nextSavedPlotId, activeSavedPlotId: project.activeSavedPlotId, comboSet: project.comboSet ?? EMPTY_COMBO_SET, sectionCuts: project.sectionCuts ?? [],
       viewSettings: { ...s.viewSettings, ...Object.fromEntries(Object.entries(project.display.viewSettings).filter(([k]) => k in s.viewSettings)) },
       unitPrefs: project.display.unitPrefs, numberFormat: project.display.numberFormat,
       hiddenLoadPatterns: project.display.hiddenLoadPatterns,
@@ -681,7 +687,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       savedPlots: [],
       nextSavedPlotId: 1,
       activeSavedPlotId: null,
-      comboSet: EMPTY_COMBO_SET,
+      comboSet: EMPTY_COMBO_SET, sectionCuts: [],
       projectFileName: 'model.py',
     })
   },

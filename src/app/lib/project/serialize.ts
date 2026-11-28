@@ -10,7 +10,7 @@ export function serializeProject(doc: ProjectDocument): string {
   const header = [
     directive('project', { version: PROJECT_VERSION, ndm: model.config?.ndm, ndf: model.config?.ndf, units: model.config?.units, nextIds: model.nextIds }),
     directive('layout', { gridlines: doc.gridlines, levels: doc.levels, nextGridlineId: doc.nextGridlineId, nextLevelId: doc.nextLevelId, ...(doc.underlays.length ? { underlays: doc.underlays, nextUnderlayId: doc.nextUnderlayId } : {}) }),
-    directive('report', { savedPlots: doc.savedPlots, nextSavedPlotId: doc.nextSavedPlotId, activeSavedPlotId: doc.activeSavedPlotId, ...(doc.comboSet ? { comboSet: doc.comboSet } : {}) }),
+    directive('report', { savedPlots: doc.savedPlots, nextSavedPlotId: doc.nextSavedPlotId, activeSavedPlotId: doc.activeSavedPlotId, ...(doc.comboSet ? { comboSet: doc.comboSet } : {}), ...(doc.sectionCuts?.length ? { sectionCuts: doc.sectionCuts } : {}) }),
     directive('display', doc.display),
   ]
   return printScript([...header, ...scriptCalls(model, { commands, cursor: commands.length - 1 }, true)], 'py')

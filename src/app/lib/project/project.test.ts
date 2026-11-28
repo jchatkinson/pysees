@@ -81,6 +81,13 @@ describe('save then open restores the authored project', () => {
     expect(parseProject(text.replace('"caseTypes":{"static-load":"D"}', '"caseTypes":{"static-load":"Z"}')).project).toBeUndefined()
   })
 
+  it('keeps section cuts in the report directive, and rejects a malformed one', () => {
+    const sectionCuts = [{ id: 1, name: 'Base', kind: 'level' as const, at: 1.5 }, { id: 2, name: 'Line A', kind: 'line' as const, line: [[0, 0], [5, 1]] as [[number, number], [number, number]], elements: [1, 2] }]
+    const { project, text } = roundTrip(docOf(earthquakeFixture(), { sectionCuts }))
+    expect(project.sectionCuts).toEqual(sectionCuts)
+    expect(parseProject(text.replace('"kind":"level"', '"kind":"diagonal"')).project).toBeUndefined()
+  })
+
   it('keeps PDF underlays by reference, and rejects a malformed one', () => {
     const underlay = { id: 4, name: 'S-201', file: 'ab'.repeat(32), fileName: 'S-201.pdf', page: 2, pageSize: [2592, 1728] as [number, number], level: 2, origin: [-1.5, 3] as [number, number], scale: 0.0127, rotation: 0.1, opacity: 0.6, knockout: true, visible: false, crop: [100, 80, 2400, 1600] as [number, number, number, number] }
     const doc = docOf(earthquakeFixture(), { levels: [{ id: 2, label: 'L1', height: 3 }], nextLevelId: 3, underlays: [underlay], nextUnderlayId: 7 })

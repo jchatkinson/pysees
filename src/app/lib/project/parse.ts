@@ -1,4 +1,5 @@
 import { LOAD_TYPES, type ComboSet } from '@/app/types/combos'
+import type { SectionCut } from '@/app/lib/sectionCuts'
 import { emptyAnalysisHistory, type AnalysisCommand } from '@/app/types/analysisCommands'
 import { emptyModel, type LoadAssignment, type Model, type SectionTemplateMeta } from '@/app/types/model'
 import type { ModelWrite } from '@/app/lib/modelWrite'
@@ -186,6 +187,8 @@ export function parseProject(text: string): ImportResult {
   if (!savedPlots.every((p) => isRec(p) && p.kind === 'plot' && isInt(p.id) && typeof p.name === 'string' && isRec(p.config) && Array.isArray(p.config.series))) error('Invalid saved plot in the "report" annotation.', single.report?.line)
   const comboSet = report.comboSet === undefined ? undefined : parseComboSet(report.comboSet)
   if (comboSet === null) error('Invalid load combinations in the "report" annotation.', single.report?.line)
+  const sectionCuts = report.sectionCuts === undefined ? undefined : parseSectionCuts(report.sectionCuts)
+  if (sectionCuts === null) error('Invalid section cut in the "report" annotation.', single.report?.line)
   const display = (single.display?.data ?? {}) as Rec
   if (diagnostics.some((d) => d.severity === 'error')) return { ...fail(), ndm: built.ndm, ndf: built.ndf }
 
@@ -196,7 +199,7 @@ export function parseProject(text: string): ImportResult {
     underlays: underlays as never, nextUnderlayId: nextId(layout.nextUnderlayId, underlays),
     savedPlots: savedPlots as never, nextSavedPlotId: nextId(report.nextSavedPlotId, savedPlots),
     activeSavedPlotId: isInt(report.activeSavedPlotId) && savedPlots.some((p) => p.id === report.activeSavedPlotId) ? report.activeSavedPlotId : null,
-    ...(comboSet ? { comboSet } : {}),
+    ...(comboSet ? { comboSet } : {}), ...(sectionCuts?.length ? { sectionCuts } : {}),
     display: {
       viewSettings: isRec(display.viewSettings) ? Object.fromEntries(Object.entries(display.viewSettings).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean> : {},
       unitPrefs: parseUnitPrefs(display.unitPrefs), numberFormat: parseNumberFormat(display.numberFormat),
@@ -216,4 +219,12 @@ function parseComboSet(v: unknown): ComboSet | null {
   if (!v.envelopes.every((e) => isRec(e) && isInt(e.id) && typeof e.name === 'string' && Array.isArray(e.combos) && e.combos.every(isInt))) return null
   if (!Object.values(v.caseTypes).every((t) => typeof t === 'string' && LOAD_TYPES.some((x) => x.value === t))) return null
   return v as unknown as ComboSet
+}
+
+/** The `report` directive's section cuts, or null when malformed. */
+function parseSectionCuts(v: unknown): SectionCut[] | null {
+  const pt = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every(isNum)
+  const ok = Array.isArray(v) && v.every((c) => isRec(c) && isInt(c.id) && typeof c.name === 'string' && ['level', 'x', 'y', 'line'].includes(c.kind as string)
+    && (c.at === undefined || isNum(c.at)) && (c.line === undefined || (Array.isArray(c.line) && c.line.length === 2 && c.line.every(pt))) && (c.elements === undefined || (Array.isArray(c.elements) && c.elements.every(isInt))))
+  return ok ? (v as SectionCut[]) : null
 }
