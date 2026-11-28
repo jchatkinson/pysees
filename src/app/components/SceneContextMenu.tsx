@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from 'react'
+import { useAppStore } from '@/app/store/useAppStore'
+import { COMMANDS, runCommand, type CommandId, type RibbonCommand } from '@/app/components/ribbon/commands'
+import { similarElements } from '@/app/lib/editor/selectBy'
+import { takeMenuTarget, type MenuTarget } from './r3f/sceneMenu'
+import { cn } from '@/app/lib/utils'
+
+type Item = { label: string; run: () => void; disabled?: boolean; danger?: boolean } | 'sep' | { heading: string }
+
+/**
+ * Right-click menu in the viewport (select tool): on an element or node, its properties, select similar, isolate, assign and delete
+ * (and the member detail once a run exists); on empty space, the selection commands. The object right-clicked joins the selection
+ * if it isn't in it. A right-drag (panning) opens nothing.
+ */
+export function SceneContextMenu() {
+  const anchor = useRef<HTMLSpanElement>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; target: MenuTarget | null } | null>(null)
+
+  useEffect(() => {
+    const host = anchor.current?.parentElement
+    if (!host) return
+    let down: { x: number; y: number } | null = null
+    const onDown = (e: PointerEvent) => { if (e.button === 2) down = { x: e.clientX, y: e.clientY } }
+    const onContext = (e: MouseEvent) => {
+      const target = takeMenuTarget()
+      const s = useAppStore.getState()
+      const moved = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 : false
+      down = null
+      if (s.activeTool !== 'select' || s.flyMode || s.nodePickMode !== 'none' || !(e.target instanceof HTMLCanvasElement)) return
+      e.preventDefault()
+      if (moved) return
+      if (target) {
+        const sel = target.kind === 'element' ? s.selectedElementIds : s.selectedNodeIds
+        if (!sel.includes(target.id)) s.setSceneSelection(target.kind === 'element' ? { nodes: [], elements: [target.id] } : { nodes: [target.id], elements: [] })
+      }
+      const r = host.getBoundingClientRect()
+      setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, target })
+    }
+    host.addEventListener('pointerdown', onDown, true)
+    host.addEventListener('contextmenu', onContext)
+    return () => { host.removeEventListener('pointerdown', onDown, true); host.removeEventListener('contextmenu', onContext) }
+  }, [])
+
+  useEffect(() => {
+    if (!menu) return
+    const close = (e: Event) => { if (!(e.target instanceof Node && anchor.current?.parentElement?.querySelector('[data-scene-menu]')?.contains(e.target))) setMenu(null) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
+    window.addEventListener('pointerdown', close, true)
+    window.addEventListener('wheel', close, true)
+    window.addEventListener('keydown', key)
+    return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('wheel', close, true); window.removeEventListener('keydown', key) }
+  }, [menu])
+
+  const s = useAppStore.getState()
+  const cmd = (id: CommandId, label: string, danger = false): Item => ({ label, run: () => runCommand(id), disabled: !((COMMANDS[id] as RibbonCommand).enabled?.(s) ?? true), danger })
+  const items: Item[] = []
+  if (menu?.target) {
+    const { kind, id } = menu.target
+    const el = kind === 'element' ? s.model.elements.get(id) : undefined
+    items.push({ heading: kind === 'node' ? `Node ${id}` : el ? `${typeof el.args.label === 'string' ? el.args.label : el.eleType} · ${id}` : `Element ${id}` })
+    items.push({ label: 'Properties', run: () => { s.setActivePanel('model'); s.setActiveRightPanel('command'); s.setSceneSelection(kind === 'element' ? { nodes: [], elements: [id] } : { nodes: [id], elements: [] }) } })
+    if (kind === 'element') items.push({ label: 'Select similar', run: () => s.setSceneSelection({ nodes: [], elements: similarElements(s.model, id) }) })
+    if (kind === 'element' && s.resultsView.runId) items.push({ label: 'Member detail', run: () => s.setMemberDetailId(id) })
+    items.push(cmd('isolate', 'Isolate'), 'sep', { heading: 'Assign' })
+    items.push(kind === 'node' ? cmd('assignNodalLoad', 'Nodal load…') : cmd('assignMemberLoad', 'Member load…'))
+    items.push(cmd('editMove', 'Move…'), cmd('editCopy', 'Copy…'), 'sep', cmd('deleteSelection', 'Delete', true))
+  } else if (menu) {
+    items.push(cmd('selectAll', 'Select all'), cmd('selectInvert', 'Invert selection'), cmd('selectPrevious', 'Previous selection'), cmd('selectInView', 'Select in view'), cmd('clearSelection', 'Clear selection'), 'sep')
+    if (s.isolated) items.push(cmd('showAll', 'Show all'))
+    items.push(cmd('fit', 'Zoom to fit'))
+  }
+
+  return (<>
+    <span ref={anchor} hidden />
+    {menu && (
+      <div data-scene-menu className="absolute z-50 min-w-44 rounded-md border bg-popover p-1 text-xs text-popover-foreground shadow-md" style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
+        {items.map((it, i) => it === 'sep' ? <div key={i} className="-mx-1 my-1 h-px bg-border" />
+          : 'heading' in it ? <div key={i} className="px-2 py-1 text-[10px] font-medium text-muted-foreground truncate max-w-64">{it.heading}</div>
+          : <button key={i} type="button" disabled={it.disabled} onClick={() => { setMenu(null); it.run() }}
+            className={cn('flex w-full rounded-sm px-2 py-1 text-left hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50', it.danger && 'text-destructive')}>{it.label}</button>)}
+      </div>
+    )}
+  </>)
+}

@@ -8,6 +8,7 @@ import { ViewportScene, type ViewportSceneRef } from './r3f/ViewportScene'
 import { MaterialPreviewOverlay } from './MaterialPreviewOverlay'
 import { ResultExtremaOverlay } from './ResultExtremaOverlay'
 import { MemberDetailPanel } from './MemberDetailPanel'
+import { SceneContextMenu } from './SceneContextMenu'
 import { ResultsViewportOverlay } from './ResultsViewportOverlay'
 import { PlotOverlay } from './plot/PlotOverlay'
 import { viewLabel } from '@/app/lib/editor/viewSlice'
@@ -177,6 +178,7 @@ export function Viewport() {
       <ResultsViewportOverlay />
       <ResultExtremaOverlay />
       <MemberDetailPanel />
+      <SceneContextMenu />
       <PlotOverlay />
       <MaterialPreviewOverlay />
     </div>

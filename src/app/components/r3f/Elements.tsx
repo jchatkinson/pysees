@@ -9,6 +9,7 @@ import { fillSegmentPositions, isClosed, type SceneIndex } from './sceneIndex'
 import { ShellSurfaces } from './Shells'
 import { LABEL_LIMIT } from './utils'
 import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
+import { menuHandler } from './sceneMenu'
 import { hoverHandlers, useHoverable } from './resultHover'
 
 const ELEMENT_COLOR = 0x4b5563
@@ -57,7 +58,8 @@ function ElementLines({ index, ghost }: { index: SceneIndex; ghost: boolean }) {
   // While results are shown, hovering a member shows its forces (handlers only then: each one makes every pointer move raycast the lines).
   const hover = hoverable ? hoverHandlers((e) => { const s = e.index ?? e.faceIndex; return s == null ? null : elementAt(s) }) : {}
 
-  return <primitive object={lines} onClick={onClick} {...hover} />
+  const onContextMenu = ghost ? undefined : menuHandler<MouseEvent>('element', (e) => { const s = e.index ?? e.faceIndex; return s == null ? null : elementAt(s) })
+  return <primitive object={lines} onClick={onClick} onContextMenu={onContextMenu} {...hover} />
 }
 
 /** The selected elements (from the model list or the scene), drawn over the model lines as one batched line set. */

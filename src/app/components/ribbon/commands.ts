@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
-  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline } from 'lucide-react'
+  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -11,6 +11,7 @@ import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 import { isShell } from '@/app/lib/commands/tables'
 import type { EditDialogKind, ToolId } from '@/app/store/useAppStore'
 import { mergeNodes } from '@/app/lib/editor/edit'
+import { elementsInView, invertSelection } from '@/app/lib/editor/selectBy'
 
 /**
  * Every toolbar command in one table: the ribbon and the hotkeys read from here, so a command is defined once.
@@ -83,6 +84,12 @@ export const COMMANDS = {
   redo: { id: 'redo', label: 'Redo', icon: Redo2, hotkey: ['mod+y', 'mod+shift+z'], enabled: (s) => (modelUndoable(s) ? s.modelFuture.length > 0 : s.analysisHistory.cursor < s.analysisHistory.commands.length - 1), run: (s) => (modelUndoable(s) ? s.modelRedo() : s.analysisRedo()) },
   selectAll: { id: 'selectAll', label: 'Select all', icon: SquareDashedMousePointer, tip: 'Select every node and element', hotkey: ['mod+a'], enabled: (s) => hasModel(s) && s.nodePickMode === 'none', run: (s) => s.selectAll() },
   deleteSelection: { id: 'deleteSelection', label: 'Delete', icon: Trash2, tip: 'Delete the selected nodes and elements', hotkey: ['delete'], enabled: (s) => s.activePanel === 'model' && s.activeTool === 'select' && s.nodePickMode === 'none' && s.selectedNodeIds.length + s.selectedElementIds.length > 0, run: (s) => s.deleteSelection() },
+  selectInvert: { id: 'selectInvert', label: 'Invert', icon: FlipVertical2, tip: 'Select everything not selected', enabled: (s) => hasModel(s) && s.nodePickMode === 'none', run: (s) => { const inv = invertSelection(s.model, s.selectedNodeIds, s.selectedElementIds); s.setSceneSelection(inv) } },
+  selectPrevious: { id: 'selectPrevious', label: 'Previous', icon: History, tip: 'Bring back the selection before the last change', enabled: (s) => s.previousSelection !== null && s.nodePickMode === 'none', run: (s) => { if (s.previousSelection) s.setSceneSelection({ nodes: s.previousSelection.nodes.filter((id) => s.model.nodes.has(id)), elements: s.previousSelection.elements.filter((id) => s.model.elements.has(id)) }) } },
+  selectInView: {
+    id: 'selectInView', label: 'In view', icon: ScanLine, tip: 'Select everything in the current plan (the story) or elevation', enabled: (s) => currentView(s).kind !== '3d' && s.nodePickMode === 'none',
+    run: (s) => { const v = elementsInView(s.model, currentView(s), s.levels, s.gridlines); if (v) s.setSceneSelection(v) },
+  },
   isolate: { id: 'isolate', label: 'Isolate', icon: Focus, tip: 'Show only the selected objects', enabled: (s) => s.isolated !== null || hasSelection(s), isActive: (s) => s.isolated !== null, run: (s) => { if (s.isolated) s.setIsolated(null); else { s.setIsolated({ nodes: [...s.selectedNodeIds], elements: [...s.selectedElementIds] }); s.requestViewportAction('fit') } } },
   showAll: { id: 'showAll', label: 'Show all', icon: Eye, tip: 'Show every object again', enabled: (s) => s.isolated !== null, run: (s) => s.setIsolated(null) },
   palette: { id: 'palette', label: 'Commands', icon: Command, tip: 'Search all commands', hotkey: ['mod+k'], run: (s) => s.setPaletteOpen(true) },
@@ -185,7 +192,7 @@ export const COMMANDS = {
 export type CommandId = keyof typeof COMMANDS
 
 /** A group is a row of commands, or a custom control (see `Ribbon.tsx`) for things a button can't express (pickers, playback). */
-export interface RibbonGroupDef { label: string; commands?: CommandId[]; custom?: 'stories' | 'loadPatterns' | 'playback' | 'file' | 'case' }
+export interface RibbonGroupDef { label: string; commands?: CommandId[]; custom?: 'stories' | 'loadPatterns' | 'playback' | 'file' | 'case' | 'selectBy' }
 export interface RibbonTabDef { id: string; label: string; groups: RibbonGroupDef[] }
 
 export const RIBBON_TABS: RibbonTabDef[] = [
@@ -194,12 +201,12 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'History', commands: ['undo', 'redo'] },
     { label: 'Draw', commands: ['toolSelect', 'toolFrame', 'toolBeam', 'toolColumn', 'toolShell', 'toolStudWall', 'toolFloor', 'toolSupport', 'drawAllStories'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },
-    { label: 'Select', commands: ['selectAll', 'clearSelection', 'deleteSelection'] },
+    { label: 'Select', commands: ['selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection'], custom: 'selectBy' },
     { label: 'Define', commands: ['gridsLevels', 'underlays', 'units'] },
   ] },
   { id: 'edit', label: 'Edit', groups: [
     { label: 'History', commands: ['undo', 'redo'] },
-    { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'deleteSelection', 'isolate'] },
+    { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection', 'isolate'], custom: 'selectBy' },
     { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMerge'] },
     { label: 'Assign loads', commands: ['assignNodalLoad', 'assignMemberLoad'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },

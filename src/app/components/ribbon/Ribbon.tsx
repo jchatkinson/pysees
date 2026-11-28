@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Diff, House, Palette, Pause, Play } from 'lucide-react'
+import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Diff, House, ListFilter, Palette, Pause, Play } from 'lucide-react'
 import { Button, buttonVariants } from '@/app/components/ui/button'
 import { Separator } from '@/app/components/ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/app/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/app/components/ui/dropdown-menu'
+import { deriveProperties } from '@/app/lib/editor/properties'
+import { elementsInView, elementsOfType, elementsWithMaterial, similarElements } from '@/app/lib/editor/selectBy'
 import { PiscesLogo } from '@/app/components/icons/PiscesLogo'
 import { patternColor } from '@/app/components/r3f/utils'
 import { useAppStore } from '@/app/store/useAppStore'
@@ -153,7 +155,52 @@ function CaseControl({ compact }: { compact: boolean }) {
   )
 }
 
-const CUSTOM = { stories: StoriesControl, loadPatterns: LoadPatternsControl, playback: PlaybackControl, file: FileGroup, case: CaseControl }
+/** Select by element type, property, material or story (a story is what its plan shows), or like the selected element; shift adds to the selection. */
+function SelectByControl({ compact }: { compact: boolean }) {
+  const model = useAppStore((s) => s.model)
+  const levels = useAppStore((s) => s.levels)
+  const gridlines = useAppStore((s) => s.gridlines)
+  const selected = useAppStore((s) => s.selectedElementIds)
+  const [open, setOpen] = useState(false)
+  const groups = useMemo(() => {
+    if (!open) return null
+    const types = [...new Set([...model.elements.values()].map((e) => e.eleType))].sort()
+    const props = deriveProperties(model)
+    const mats = [...model.materials.values()].map((m) => ({ id: m.id, name: `${m.matType} ${m.id}`, ids: elementsWithMaterial(model, m.id) })).filter((m) => m.ids.length)
+    const ndm = model.config?.ndm === 3 ? 3 : 2
+    const stories = ndm === 3 ? levels.map((l, i) => ({ label: l.label, sel: elementsInView(model, { kind: 'plan', level: i }, levels, gridlines) })).reverse() : []
+    return { types, props, mats, stories }
+  }, [open, model, levels, gridlines])
+  const pick = (sel: { nodes?: number[]; elements: number[] }, e: { shiftKey?: boolean } | undefined) => useAppStore.getState().setSceneSelection({ nodes: sel.nodes ?? [], elements: sel.elements }, !!e?.shiftKey)
+  const sub = (label: string, items: { key: string | number; label: string; count: number; sel: { nodes?: number[]; elements: number[] } }[]) => (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger disabled={!items.length}>{label}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+        {items.map((it) => <DropdownMenuItem key={it.key} onClick={(e) => pick(it.sel, e)}>{it.label}<span className="ml-auto pl-3 text-muted-foreground">{it.count}</span></DropdownMenuItem>)}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  )
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <Tip text="Select by type, property, material or story (Shift adds)">
+        <DropdownMenuTrigger disabled={!model.elements.size} render={
+          <Button variant="ghost" aria-label="Select by" className={cn('rounded-none', compact ? 'size-7 p-0' : 'h-11 min-w-11 flex-col gap-1 px-1.5')}>
+            <ListFilter className="size-4" />{!compact && <span className="text-[10px] leading-none">Select by</span>}
+          </Button>
+        } />
+      </Tip>
+      {groups && <DropdownMenuContent>
+        <DropdownMenuItem disabled={selected.length !== 1} onClick={(e) => pick({ elements: similarElements(model, selected[0]) }, e)}>Similar to selected</DropdownMenuItem>
+        {sub('Element type', groups.types.map((t) => { const ids = elementsOfType(model, t); return { key: t, label: t, count: ids.length, sel: { elements: ids } } }))}
+        {sub('Property', groups.props.map((p) => ({ key: p.key, label: p.name, count: p.elementIds.length, sel: { elements: p.elementIds } })))}
+        {sub('Material', groups.mats.map((m) => ({ key: m.id, label: m.name, count: m.ids.length, sel: { elements: m.ids } })))}
+        {sub('Story', groups.stories.flatMap((st, i) => (st.sel ? [{ key: i, label: st.label, count: st.sel.elements.length, sel: st.sel }] : [])))}
+      </DropdownMenuContent>}
+    </DropdownMenu>
+  )
+}
+
+const CUSTOM = { stories: StoriesControl, loadPatterns: LoadPatternsControl, playback: PlaybackControl, file: FileGroup, case: CaseControl, selectBy: SelectByControl }
 
 function RibbonGroup({ group, compact, first }: { group: RibbonGroupDef; compact: boolean; first: boolean }) {
   const Custom = group.custom ? CUSTOM[group.custom] : null

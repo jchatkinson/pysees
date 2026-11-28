@@ -18,9 +18,11 @@
 - [ ] Joist floor inputs (`FloorCard`) should show units.
 
 ## ETABS-style UI (from `docs/etabs/ui-comparison.md`, in priority order)
-- [ ] Right-click context menu in the viewport (Properties, Select similar, Isolate, Delete, Assign ▸, Member detail after a run), plus a hover readout in `ActionBar` (id, type, section).
+- [x] Right-click context menu in the viewport (`SceneContextMenu`: Properties, Select similar, Member detail after a run, Isolate, Assign load / Move / Copy, Delete; selection commands on empty space; a right-drag pans and opens nothing).
+- [ ] Hover readout in `ActionBar` (id, type, section) outside results (hover handlers raycast on every move, so only while results show today).
 - [x] Load combinations (factor × static case) and envelopes (max/min), combined from stored results by superposition; NBC 2020 generator; the ribbon's case list picks a case, combination or envelope side. Not yet: envelope diagrams drawn as two curves at once, ASCE 7 generator, combinations in the plot.
-- [ ] Select by property, material, element type, story or current plane; previous selection; invert. Named groups saved in the project (`entity` directive).
+- [x] Select by property, material, element type or story (Select by menu; Shift adds), similar to the selected element, in view (the current plan or elevation), previous selection, invert (`lib/editor/selectBy.ts`).
+- [ ] Named groups saved in the project (`entity` directive).
 - [x] Member detail window (`MemberDetailPanel`, `lib/memberDetail.ts`): N/V/M (T, Vz/My in 3D) and deflection along a beam-column at the step or combination, draggable or typed station cursor, max/min. Deflection is exact for elastic members (Hermite + load bulge); fiber members get the Hermite cubic only.
 - [ ] Precise drawing: type a length or a dx,dy offset while drawing a frame; snap to intersections, perpendicular, element ends and nearest point; a snap toggle bar in `DrawOptions`; quick braces (X/V/Λ/diagonal) in elevations.
 - [ ] Warn before an edit deletes results ("Editing will delete results", with an option to stop warning). Run (F5) and Clear are in the Results tab.

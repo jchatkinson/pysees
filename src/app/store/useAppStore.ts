@@ -147,6 +147,8 @@ export interface AppStore {
   setSceneSelection: (sel: { nodes: number[]; elements: number[] }, additive?: boolean) => void
   /** Select every node and element. */
   selectAll: () => void
+  /** The selection before the last change (for "Previous selection"). */
+  previousSelection: { nodes: number[]; elements: number[] } | null
   setSelectedNodeIds: (ids: number[]) => void
   toggleNodeInSelection: (id: number, additive: boolean) => void
   /** Scene -> properties: after a node click or marquee, show the one selected node in the command panel (or drop a stale node view). Model panel only, and not while a form is picking nodes. */
@@ -492,6 +494,7 @@ export const useAppStore = create<AppStore>((set, get) => {
 
   selectedNodeIds: [],
   selectedElementIds: [],
+  previousSelection: null,
   setSelectedNodeIds: (ids) => set({ selectedNodeIds: ids }),
   setSceneSelection: (sel, additive) => set((s) => {
     if (s.activeTool !== 'select') return s
@@ -914,6 +917,13 @@ export const useAppStore = create<AppStore>((set, get) => {
     }))
   },
   })
+})
+
+// Remember the selection before each change, so "Previous selection" can bring it back (an empty one isn't worth remembering).
+useAppStore.subscribe((s, prev) => {
+  if (s.selectedNodeIds === prev.selectedNodeIds && s.selectedElementIds === prev.selectedElementIds) return
+  if (prev.selectedNodeIds.length + prev.selectedElementIds.length === 0) return
+  useAppStore.setState({ previousSelection: { nodes: prev.selectedNodeIds, elements: prev.selectedElementIds } })
 })
 
 // Stored results describe the model and analysis sequence they were run on, and runs aren't hashed

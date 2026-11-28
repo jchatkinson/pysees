@@ -6,6 +6,7 @@ import { useAppStore } from '@/app/store/useAppStore'
 import type { DisplayBuffers, NodeLabel } from './displayBuffers'
 import type { SceneIndex } from './sceneIndex'
 import { LABEL_LIMIT } from './utils'
+import { menuHandler } from './sceneMenu'
 import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
 
 /** Node marker (a small ✕) size in screen pixels, and when selected. */
@@ -117,6 +118,7 @@ function NodePoints({
       material={material}
       raycast={raycast}
       frustumCulled={false}
+      onContextMenu={menuHandler<MouseEvent>('node', (e) => (e.index === undefined ? null : index.nodeIds[e.index]))}
       onClick={(e) => {
         e.stopPropagation()
         if (e.index === undefined) return

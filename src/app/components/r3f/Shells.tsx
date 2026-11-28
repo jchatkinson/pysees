@@ -3,6 +3,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShapeUtils, Vector2 } from 'three'
 import { useAppStore } from '@/app/store/useAppStore'
 import type { DisplayBuffers } from './displayBuffers'
+import { menuHandler } from './sceneMenu'
 import { isClosed, type SceneIndex } from './sceneIndex'
 
 const SURFACE_COLOR = 0x93c5fd
@@ -99,7 +100,7 @@ export function ShellSurfaces({ index, buffers }: { index: SceneIndex; buffers: 
   if (owner.length === 0) return null
   return (
     <>
-      <mesh ref={ref} geometry={geometry} material={material} onClick={onClick} frustumCulled={false} renderOrder={-1} />
+      <mesh ref={ref} geometry={geometry} material={material} onClick={onClick} onContextMenu={menuHandler<MouseEvent>('element', (e) => (e.faceIndex == null ? null : index.elementIds[owner[e.faceIndex]]))} frustumCulled={false} renderOrder={-1} />
       {selectedGeometry && <mesh geometry={selectedGeometry} material={selectedMaterial} frustumCulled={false} renderOrder={-1} raycast={noRaycast} />}
     </>
   )

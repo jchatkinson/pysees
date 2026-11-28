@@ -13,6 +13,7 @@ import { floorFramingBoxes } from '@/app/lib/floors'
 import type { SceneIndex } from './sceneIndex'
 import type { DisplayBuffers } from './displayBuffers'
 import type { WallMemberForce } from '@/app/lib/studBuilding'
+import { menuHandler } from './sceneMenu'
 import { hoverHandlers, useHoverable } from './resultHover'
 
 const REAL = new Color('#94a3b8')
@@ -56,7 +57,7 @@ function MemberGroup({ group, material, selected, onPick }: { group: Group; mate
     onPick(group.ids[e.instanceId], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey)
   }
   const hover = useHoverable() ? hoverHandlers((e) => (e.instanceId == null ? null : group.ids[e.instanceId])) : {}
-  return <primitive ref={ref} object={mesh} onClick={onClick} {...hover} />
+  return <primitive ref={ref} object={mesh} onClick={onClick} onContextMenu={menuHandler<MouseEvent>('element', (e) => (e.instanceId == null ? null : group.ids[e.instanceId]))} {...hover} />
 }
 
 /** Shells as slabs of their section's thickness about the mid-surface (top, bottom and edge faces), one merged mesh. */
@@ -89,7 +90,7 @@ function ShellSlabs({ index, elements, model, selected, onPick }: { index: Scene
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => material.dispose(), [material])
   if (owner.length === 0) return null
-  return <mesh geometry={geometry} material={material} onClick={(e) => { if (e.faceIndex == null) return; e.stopPropagation(); onPick(owner[e.faceIndex], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) }} />
+  return <mesh geometry={geometry} material={material} onContextMenu={menuHandler<MouseEvent>('element', (e) => (e.faceIndex == null ? null : owner[e.faceIndex]))} onClick={(e) => { if (e.faceIndex == null) return; e.stopPropagation(); onPick(owner[e.faceIndex], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) }} />
 }
 
 const WOOD: Record<FramingPart, Color> = { stud: new Color('#d9bf91'), plate: new Color('#cfb07c'), header: new Color('#c49a5e'), rim: new Color('#c49a5e'), subfloor: new Color('#b98f55'), sheathing: new Color('#c8a463') }
@@ -179,7 +180,7 @@ function StudWalls({ index, elements, model, selected, onPick, buffers }: { inde
   return (
     <>
       {meshes.map(({ geometry, owner }, i) => owner.length > 0 && (
-        <mesh key={i} geometry={geometry} material={materials[i]} renderOrder={i} onClick={(e) => { if (e.faceIndex == null) return; e.stopPropagation(); onPick(owner[e.faceIndex], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) }} {...(hoverable ? hoverHandlers((e) => (e.faceIndex == null ? null : owner[e.faceIndex])) : {})} />
+        <mesh key={i} geometry={geometry} material={materials[i]} renderOrder={i} onContextMenu={menuHandler<MouseEvent>('element', (e) => (e.faceIndex == null ? null : owner[e.faceIndex]))} onClick={(e) => { if (e.faceIndex == null) return; e.stopPropagation(); onPick(owner[e.faceIndex], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) }} {...(hoverable ? hoverHandlers((e) => (e.faceIndex == null ? null : owner[e.faceIndex])) : {})} />
       ))}
     </>
   )
