@@ -1,7 +1,7 @@
 # TODO
 
 ## Results
-- [ ] Results tab: add a play/run button and a clear results button.
+- [x] Results tab: Run (F5, cancels while running) and Clear in an Analysis group.
 
 ## Joist floors
 - [x] Angled joists / skewed walls: a wall or beam that crosses the joists at any angle (not within 5° of them) now bears each strip where its centre line crosses it (`floorTransferRows`; test T15, trapezoid room). The rowhouse roof at 45° carries every strip.
@@ -23,7 +23,7 @@
 - [ ] Select by property, material, element type, story or current plane; previous selection; invert. Named groups saved in the project (`entity` directive).
 - [ ] Member detail window: N/V/M (T, Vz/My in 3D) and deflection along a member, with a draggable station cursor and max/min.
 - [ ] Precise drawing: type a length or a dx,dy offset while drawing a frame; snap to intersections, perpendicular, element ends and nearest point; a snap toggle bar in `DrawOptions`; quick braces (X/V/Λ/diagonal) in elevations.
-- [ ] Warn before an edit deletes results ("Editing will delete results", with an option to stop warning). Run (F5) and Clear results are already listed under Results.
+- [ ] Warn before an edit deletes results ("Editing will delete results", with an option to stop warning). Run (F5) and Clear are in the Results tab.
 - [ ] Editable model tables (nodes, elements, supports, loads, sections): sort, filter, edit in the cell, paste from Excel, CSV export; edits go through `applyModelWrite`.
 - [ ] Fuller Assign menu: shell area loads on selected shells, frame end releases (diagnostic where OpenSees/Carapace can't express them), local axis rotation (`vecxz`), diaphragms on selected nodes or a story.
 - [ ] Colour elements by section, material, type, story or group, with a legend; overlays for local axes, releases and diaphragms.

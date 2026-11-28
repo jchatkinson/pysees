@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
-  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket } from 'lucide-react'
+  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -149,6 +149,13 @@ export const COMMANDS = {
   showUnderlays: viewToggle('showUnderlays', 'Sheets', Image, 'PDF underlays in their level\'s plan'),
   showUnderlays3D: { ...viewToggle('showUnderlays3D', 'Sheets 3D', FileImage, 'PDF underlays in the 3D view too'), visible: only3d },
 
+  runAnalysis: {
+    id: 'runAnalysis', label: 'Run', icon: Play, tip: 'Run the analysis in Carapace (again while running: cancel)', hotkey: ['f5'],
+    isActive: (s) => s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running',
+    enabled: (s) => s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running' || s.analysisHistory.commands.length > 0,
+    run: (s) => { if (s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running') s.cancelCarapaceRun(); else void s.runCarapace() },
+  },
+  clearResults: { id: 'clearResults', label: 'Clear', icon: Eraser, tip: 'Delete the stored results', enabled: (s) => hasRun(s) || s.carapaceRun.status !== 'idle', run: (s) => s.clearResults() },
   resultNone: resultType('none', 'None', CircleOff, 'Show no results'),
   resultDeformed: resultType('deformed', 'Deformed', Spline, 'Deformed shape'),
   resultAxial: resultType('axial', 'N', MoveHorizontal, 'Axial force'),
@@ -202,6 +209,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'Reference', commands: ['showGrid', 'showGridlines', 'showLevels', 'showUnderlays', 'showUnderlays3D'] },
   ] },
   { id: 'results', label: 'Results', groups: [
+    { label: 'Analysis', commands: ['runAnalysis', 'clearResults'] },
     { label: 'Case', custom: 'case' },
     { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
     { label: 'Stud walls', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },

@@ -126,6 +126,8 @@ export interface AppStore {
   runCarapace: () => Promise<void>
   cancelCarapaceRun: () => void
   clearCarapaceRun: () => void
+  /** Drop the stored results (and the run's status), keeping the display preferences. */
+  clearResults: () => void
 
   // Model panel selection/editing
   selectedModelEntity: { kind: ModelDeletableKind; id: number } | null
@@ -427,6 +429,11 @@ export const useAppStore = create<AppStore>((set, get) => {
   carapaceRun: IDLE_CARAPACE_RUN,
   clearCarapaceRun: () => set({ carapaceRun: IDLE_CARAPACE_RUN }),
   cancelCarapaceRun: () => activeCarapaceCancel?.(),
+  clearResults: () => {
+    activeCarapaceCancel?.()
+    void clearAllRuns()
+    set((s) => ({ carapaceRun: IDLE_CARAPACE_RUN, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
+  },
   runCarapace: async () => {
     const { model, analysisHistory } = get()
     set({ carapaceRun: { status: 'compiling', diagnostics: [], result: null, error: null, progress: null, runId: null } })

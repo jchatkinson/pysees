@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Diff, House, Palette, Pause, Play, Square } from 'lucide-react'
+import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Diff, House, Palette, Pause, Play } from 'lucide-react'
 import { Button, buttonVariants } from '@/app/components/ui/button'
 import { Separator } from '@/app/components/ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
@@ -85,25 +85,16 @@ function LoadPatternsControl({ compact }: { compact: boolean }) {
   )
 }
 
-/** Step through the current case: first / previous / play / next / last. With no results, one button runs the analysis (or cancels the run). */
+/** Step through the current case: first / previous / play / next / last. */
 function PlaybackControl({ compact }: { compact: boolean }) {
   const rv = useAppStore((s) => s.resultsView)
   const set = useAppStore((s) => s.setResultsView)
-  const busy = useAppStore((s) => s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running')
-  const canRun = useAppStore((s) => s.analysisHistory.commands.length > 0)
   const { current, series } = useCurrentCase()
   const first = series?.first ?? 0
   const last = series ? series.first + series.count - 1 : 0
   const modal = current?.kind === 'modal'
   const disabled = !rv.runId || !series
   const goto = (step: number) => set({ step: Math.min(last, Math.max(first, step)), stepFrac: 0, playing: false })
-  if (!rv.runId) {
-    const st = useAppStore.getState()
-    return <div className={cn('flex items-center', !compact && 'h-11')}>
-      <RibbonAction label={busy ? 'Cancel' : 'Run'} tip={busy ? 'Cancel the Carapace run' : canRun ? 'Run the analysis in Carapace' : 'Add analysis steps to run'} icon={busy ? Square : Play} compact={compact}
-        disabled={!busy && !canRun} onClick={() => { if (busy) st.cancelCarapaceRun(); else void st.runCarapace() }} />
-    </div>
-  }
   const btn = (label: string, icon: React.ReactNode, onClick: () => void, off = false) => (
     <Tip text={label}><Button variant="ghost" aria-label={label} disabled={disabled || off} onClick={onClick} className="size-7 p-0 rounded-none">{icon}</Button></Tip>
   )
