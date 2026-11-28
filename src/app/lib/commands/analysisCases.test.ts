@@ -51,10 +51,8 @@ describe('each analysis is its own case', () => {
     const h = history(recorder, gravity, block('reset-model'), gravity)
     const carapace = runCarapace(frame.model, h)
     expect(carapace.error).toBeNull()
-    // The second gravity stage starts from the as-built state (zero displacement), not the first's end.
-    for (const plan of carapace.compile.recorderPlans.filter((p) => p.kind === 'disp')) {
-      for (let j = 0; j < plan.componentLayout.length; j++) expect(carapace.initial.get(2)![plan.columnOffset + j]).toBe(0)
-    }
+    // The second gravity stage starts from the as-built state, not the first's end: every column is zero (no held load acts yet).
+    carapace.initial.get(2)!.forEach((v, c) => expect(v, `column ${c}`).toBe(0))
     const opensees = runOpenSees(exportScript(frame.model, h, 'py'))
     expect(opensees.failures, opensees.stderr).toEqual([])
     const cmp = compareRuns(frame.model, carapace, opensees.files)
