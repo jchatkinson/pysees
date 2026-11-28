@@ -66,9 +66,11 @@ describe('load combinations', () => {
     const r = source(reset)
     const stages = (await r.cases()).map((c) => c.stageId)
     const [first, second] = await Promise.all(stages.map((id) => caseChange(r, id)))
-    // Displacements and reactions only: Carapace's initial row after a reset still carries the held loads' fixed-end forces in the beam force columns.
-    for (const p of reset.compile.recorderPlans.filter((q) => q.kind === 'disp' || q.kind === 'reaction'))
-      for (let k = 0; k < p.componentLayout.length; k++) expect(second![1 + p.columnOffset + k]).toBeCloseTo(first![1 + p.columnOffset + k], 9)
+    // Every column: the initial row after a reset is the reset state (no held element load's fixed-end forces at zero displacement).
+    expect(r.rows[(await r.cases())[1].first].slice(1).every((v) => v === 0)).toBe(true)
+    const peak = Math.max(...first!.slice(1).map(Math.abs))
+    expect(peak).toBeGreaterThan(0)
+    for (let i = 1; i < first!.length; i++) expect(Math.abs(second![i] - first![i])).toBeLessThan(1e-9 * peak)
   })
 })
 
