@@ -1,3 +1,4 @@
+import { LOAD_TYPES, type ComboSet } from '@/app/types/combos'
 import { emptyAnalysisHistory, type AnalysisCommand } from '@/app/types/analysisCommands'
 import { emptyModel, type LoadAssignment, type Model, type SectionTemplateMeta } from '@/app/types/model'
 import type { ModelWrite } from '@/app/lib/modelWrite'
@@ -183,6 +184,8 @@ export function parseProject(text: string): ImportResult {
   const report = single.report?.data ?? {}
   const savedPlots = (Array.isArray(report.savedPlots) ? report.savedPlots : []) as Rec[]
   if (!savedPlots.every((p) => isRec(p) && p.kind === 'plot' && isInt(p.id) && typeof p.name === 'string' && isRec(p.config) && Array.isArray(p.config.series))) error('Invalid saved plot in the "report" annotation.', single.report?.line)
+  const comboSet = report.comboSet === undefined ? undefined : parseComboSet(report.comboSet)
+  if (comboSet === null) error('Invalid load combinations in the "report" annotation.', single.report?.line)
   const display = (single.display?.data ?? {}) as Rec
   if (diagnostics.some((d) => d.severity === 'error')) return { ...fail(), ndm: built.ndm, ndf: built.ndf }
 
@@ -193,6 +196,7 @@ export function parseProject(text: string): ImportResult {
     underlays: underlays as never, nextUnderlayId: nextId(layout.nextUnderlayId, underlays),
     savedPlots: savedPlots as never, nextSavedPlotId: nextId(report.nextSavedPlotId, savedPlots),
     activeSavedPlotId: isInt(report.activeSavedPlotId) && savedPlots.some((p) => p.id === report.activeSavedPlotId) ? report.activeSavedPlotId : null,
+    ...(comboSet ? { comboSet } : {}),
     display: {
       viewSettings: isRec(display.viewSettings) ? Object.fromEntries(Object.entries(display.viewSettings).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean> : {},
       unitPrefs: parseUnitPrefs(display.unitPrefs), numberFormat: parseNumberFormat(display.numberFormat),
@@ -202,4 +206,14 @@ export function parseProject(text: string): ImportResult {
   }
   const counts = { ...built.counts, ...(commands.length ? { 'Analysis commands': commands.length } : {}), ...(gridlines.length ? { 'Grid lines': gridlines.length } : {}), ...(levels.length ? { Levels: levels.length } : {}), ...(underlays.length ? { Underlays: underlays.length } : {}), ...(savedPlots.length ? { 'Saved plots': savedPlots.length } : {}) }
   return { ...built, model, diagnostics, counts, writes: built.writes, project }
+}
+
+/** The `report` directive's load combinations, or null when malformed. */
+function parseComboSet(v: unknown): ComboSet | null {
+  if (!isRec(v) || !Array.isArray(v.combos) || !Array.isArray(v.envelopes) || !isRec(v.caseTypes) || !isInt(v.nextId)) return null
+  const factorsOk = (f: unknown) => isRec(f) && Object.values(f).every(isNum)
+  if (!v.combos.every((c) => isRec(c) && isInt(c.id) && typeof c.name === 'string' && factorsOk(c.factors))) return null
+  if (!v.envelopes.every((e) => isRec(e) && isInt(e.id) && typeof e.name === 'string' && Array.isArray(e.combos) && e.combos.every(isInt))) return null
+  if (!Object.values(v.caseTypes).every((t) => typeof t === 'string' && LOAD_TYPES.some((x) => x.value === t))) return null
+  return v as unknown as ComboSet
 }

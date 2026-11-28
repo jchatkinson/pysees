@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
+import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
+import { comboLabel } from '@/app/types/combos'
 import { caseResultExtrema, type ResultExtrema, type ResultExtreme } from '@/app/lib/resultsExtrema'
 import { buildSceneIndex } from './r3f/sceneIndex'
 import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
@@ -24,29 +26,31 @@ export function ResultExtremaOverlay() {
   const fmt = (v: number) => rf.value(v, 0, false)
   const source = useResultsSource(runId)
   const { current } = useCurrentCase()
-  const first = current?.first ?? 0, count = current?.count ?? 0
+  const query = useResultFrame()
+  // A combination is one row: scan it as a one-step case.
+  const first = query.pick ? 0 : current?.first ?? 0, count = query.pick ? 1 : current?.count ?? 0
   const index = useMemo(() => buildSceneIndex(model.nodes, model.elements, model.geomTransfs, model.config?.ndm ?? 2), [model])
   const cache = useMemo(() => ({ source, index, values: new Map<string, ResultExtrema | null>() }), [source, index])
-  const key = `${runId}:${first}:${count}:${type}:${contour}:${walls}`
+  const key = `${query.key}:${first}:${count}:${type}:${contour}:${walls}`
   const [loaded, setLoaded] = useState<{ cache: typeof cache; key: string; extrema: ResultExtrema | null; error?: boolean } | null>(null)
-  const visible = !!source && count > 0 && current?.kind !== 'modal' && type !== 'none' && type !== 'mode'
+  const visible = !!source && count > 0 && (!!query.pick || current?.kind !== 'modal') && type !== 'none' && type !== 'mode'
   useEffect(() => {
     if (!visible || !source) return
     const controller = new AbortController()
-    const calculation = cache.values.has(key) ? Promise.resolve(cache.values.get(key) ?? null) : caseResultExtrema(source, index, first, count, type, contour, controller.signal, walls)
+    const calculation = cache.values.has(key) ? Promise.resolve(cache.values.get(key) ?? null) : caseResultExtrema(query.pick ? { layout: source.layout, get: (step) => query.frame(source, step) } : source, index, first, count, type, contour, controller.signal, walls)
     calculation.then((extrema) => {
       if (!controller.signal.aborted) { cache.values.set(key, extrema); setLoaded({ cache, key, extrema }) }
     }).catch(() => { if (!controller.signal.aborted) setLoaded({ cache, key, extrema: null, error: true }) })
     return () => controller.abort()
-  }, [source, index, first, count, type, contour, visible, key, cache, walls])
+  }, [source, index, first, count, type, contour, visible, key, cache, walls, query])
   if (!visible) return null
   const result = loaded?.cache === cache && loaded.key === key ? loaded : null
   const title = type === 'axial' && walls === 'members' && index.studWalls.length ? 'Member axial force (N)' : type === 'contour' ? SHELL_RESULTANT_LABELS[contour] : model.config?.ndm === 2 && type === 'shear' ? 'Shear force (V)' : model.config?.ndm === 2 && type === 'moment' ? 'Bending moment (M)' : labels[type]
   const u = resultUnit(units, type, contour)
-  const detail = (r: ResultExtreme) => <><span className="font-medium tabular-nums">{withUnit(fmt(u.toDisplay(r.value)), u.symbol)}</span> · {r.target} #{r.id} · step {r.step - first} · t = {fmt(r.time)}</>
+  const detail = (r: ResultExtreme) => <><span className="font-medium tabular-nums">{withUnit(fmt(u.toDisplay(r.value)), u.symbol)}</span> · {r.target} #{r.id}{!query.pick && <> · step {r.step - first} · t = {fmt(r.time)}</>}</>
   return (
     <div className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] rounded-md bg-background/85 px-3 py-1.5 text-xs shadow">
-      <div className="font-medium">{title} · case extrema</div>
+      <div className="font-medium">{title} · {query.pick ? comboLabel(query.pick) : 'case extrema'}</div>
       {result?.extrema ? <div className="grid gap-0.5"><div>Max {detail(result.extrema.max)}</div><div>Min {detail(result.extrema.min)}</div></div>
         : <div className="text-muted-foreground">{!result ? 'Calculating…' : result.error ? 'Unable to load extrema.' : 'No recorded values.'}</div>}
     </div>

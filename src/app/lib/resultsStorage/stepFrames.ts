@@ -133,7 +133,7 @@ export class StepFrameSource {
 
   private descriptiveCache: number[] | null = null
   /** Row indices that describe rather than measure (a stud wall's member counts and positions), kept as they are in a difference. */
-  private descriptive(): number[] {
+  descriptive(): number[] {
     return (this.descriptiveCache ??= [...this.layout.columns.studWall.values()].flatMap(({ offset, labels }) => labels.flatMap((l, k) => (l.startsWith('members.') || l.endsWith('.x') ? [offset + k] : []))))
   }
 

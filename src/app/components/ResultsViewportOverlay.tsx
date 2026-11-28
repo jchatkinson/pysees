@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useModalResults } from '@/app/lib/resultsStorage/useModalResults'
+import { resolveComboPick } from '@/app/types/combos'
 import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
 import { usePlayback } from '@/app/lib/usePlayback'
 import { useModeAnimation } from '@/app/lib/useModeAnimation'
@@ -24,11 +25,14 @@ export function ResultsViewportOverlay() {
   const stage = current?.kind === 'modal' ? modal?.stages.find((s) => s.stageIndex === current.stageIndex) : undefined
   const mode = stage?.modes[modeIndex] ?? stage?.modes[0]
 
+  // A load combination is drawn from static cases whatever case is selected: never modes.
+  const combo = useAppStore((s) => resolveComboPick(s.resultsView.combo, s.comboSet) !== null)
   useEffect(() => {
     if (!current) return
+    if (combo) { if (type === 'mode') set({ type: 'deformed' }); return }
     if (current.kind === 'modal' && type !== 'mode' && type !== 'none') set({ type: 'mode' })
     else if (current.kind !== 'modal' && type === 'mode') set({ type: 'deformed' })
-  }, [current, type, set])
+  }, [current, type, set, combo])
 
   if (type !== 'mode' || !mode || !stage) return null
   return (

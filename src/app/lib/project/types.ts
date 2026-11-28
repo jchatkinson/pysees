@@ -6,6 +6,7 @@ import type { UnderlayEntity } from '@/app/types/underlays'
 import type { SavedPlot } from '@/app/types/savedPlot'
 import type { PlotView } from '@/app/types/plotView'
 import type { ResultsView } from '@/app/types/resultsView'
+import type { ComboSet } from '@/app/types/combos'
 import type { UnitPrefs } from '@/app/lib/units/units'
 import { DEFAULT_NUMBER_FORMAT, type NumberFormat } from '@/app/lib/formatResult'
 
@@ -36,6 +37,8 @@ export interface ProjectDocument {
   savedPlots: SavedPlot[]
   nextSavedPlotId: number
   activeSavedPlotId: number | null
+  /** Load combinations and envelopes (saved in the `report` directive when there are any). */
+  comboSet?: ComboSet
   display: ProjectDisplay
 }
 
@@ -52,6 +55,7 @@ export interface ProjectSource {
   savedPlots: SavedPlot[]
   nextSavedPlotId: number
   activeSavedPlotId: number | null
+  comboSet?: ComboSet
   viewSettings: Record<string, boolean>
   unitPrefs: UnitPrefs
   numberFormat?: NumberFormat
@@ -77,6 +81,7 @@ export function captureProject(s: ProjectSource): ProjectDocument {
     gridlines: s.gridlines, levels: s.levels, nextGridlineId: s.nextGridlineId, nextLevelId: s.nextLevelId,
     underlays: s.underlays ?? [], nextUnderlayId: s.nextUnderlayId ?? 1,
     savedPlots: s.savedPlots, nextSavedPlotId: s.nextSavedPlotId, activeSavedPlotId: s.activeSavedPlotId,
+    ...(s.comboSet && (s.comboSet.combos.length || s.comboSet.envelopes.length || Object.keys(s.comboSet.caseTypes).length) ? { comboSet: structuredClone(s.comboSet) } : {}),
     display: { viewSettings: { ...s.viewSettings }, unitPrefs: { ...s.unitPrefs }, numberFormat: { ...(s.numberFormat ?? DEFAULT_NUMBER_FORMAT) }, hiddenLoadPatterns: [...s.hiddenLoadPatterns], resultsView, plotView: { ...pick(s.plotView, PLOT_PREF_KEYS), open: false } },
   }
 }

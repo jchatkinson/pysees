@@ -10,6 +10,8 @@ import { patternColor } from '@/app/components/r3f/utils'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useHotkeyRegistry, type HotkeyBinding } from '@/app/lib/hotkeys'
 import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
+import { comboCases } from '@/app/lib/combos'
+import { resolveComboPick } from '@/app/types/combos'
 import type { CaseInfo } from '@/app/lib/resultsStorage/stepFrames'
 import { cn } from '@/app/lib/utils'
 import { COMMANDS, RIBBON_TABS, currentView, formatHotkey, parseHotkey, runCommand, type CommandId, type RibbonCommand, type RibbonGroupDef } from './commands'
@@ -93,7 +95,8 @@ function PlaybackControl({ compact }: { compact: boolean }) {
   const first = series?.first ?? 0
   const last = series ? series.first + series.count - 1 : 0
   const modal = current?.kind === 'modal'
-  const disabled = !rv.runId || !series
+  const combo = useAppStore((s) => resolveComboPick(s.resultsView.combo, s.comboSet) !== null)
+  const disabled = !rv.runId || !series || combo
   const goto = (step: number) => set({ step: Math.min(last, Math.max(first, step)), stepFrac: 0, playing: false })
   const btn = (label: string, icon: React.ReactNode, onClick: () => void, off = false) => (
     <Tip text={label}><Button variant="ghost" aria-label={label} disabled={disabled || off} onClick={onClick} className="size-7 p-0 rounded-none">{icon}</Button></Tip>
@@ -106,35 +109,46 @@ function PlaybackControl({ compact }: { compact: boolean }) {
       {!modal && btn('Next step', <ChevronRight className="size-4" />, () => goto(rv.step + 1), rv.step >= last)}
       {!modal && btn('Last step', <ChevronsRight className="size-4" />, () => goto(last), rv.step >= last)}
       <span className="px-1 text-[10px] tabular-nums text-muted-foreground w-14 text-center">
-        {disabled ? '—' : modal ? `mode ${rv.mode + 1}` : `${rv.step - first} / ${last - first}`}
+        {combo ? 'combo' : disabled ? '—' : modal ? `mode ${rv.mode + 1}` : `${rv.step - first} / ${last - first}`}
       </span>
     </div>
   )
 }
 
-const caseLabel = (c: CaseInfo) => `${c.stageId} · ${c.kind === 'modal' ? 'modal' : `${Math.max(0, c.count - 1)} steps`}`
+const caseLabel = (c: CaseInfo, names: Map<string, string>) => `${names.get(c.stageId) ?? c.stageId} · ${c.kind === 'modal' ? 'modal' : `${Math.max(0, c.count - 1)} steps`}`
 
-/** The case (analysis stage) shown, and whether to show it alone: each step's change since the end of the stage before it. */
+/** The case (analysis stage) shown, or a load combination / envelope side, and whether to show a case alone: each step's change since the end of the stage before it. */
 function CaseControl({ compact }: { compact: boolean }) {
   const rv = useAppStore((s) => s.resultsView)
   const set = useAppStore((s) => s.setResultsView)
+  const model = useAppStore((s) => s.model)
+  const history = useAppStore((s) => s.analysisHistory)
+  const comboSet = useAppStore((s) => s.comboSet)
   const { cases, current, series } = useCurrentCase()
-  const items = (cases ?? []).map((c) => ({ value: String(c.stageIndex), label: caseLabel(c) }))
+  const names = useMemo(() => new Map(comboCases(model, history).map((c) => [c.stageId, c.name])), [model, history])
+  const pickKey = resolveComboPick(rv.combo, comboSet) ? rv.combo : null
+  const items = [
+    ...(cases ?? []).map((c) => ({ value: `s${c.stageIndex}`, label: caseLabel(c, names) })),
+    ...(cases?.length ? comboSet.combos.map((c) => ({ value: `c${c.id}`, label: `Σ ${c.name}` })) : []),
+    ...(cases?.length ? comboSet.envelopes.flatMap((e) => (['max', 'min'] as const).map((side) => ({ value: `e${e.id}:${side}`, label: `⇕ ${e.name} (${side})` }))) : []),
+  ]
   const pick = (v: string | null) => {
-    const c = cases?.find((x) => String(x.stageIndex) === v)
+    if (v && !v.startsWith('s')) { set({ combo: v, playing: false, stepFrac: 0, type: rv.type === 'mode' || rv.type === 'none' ? 'deformed' : rv.type }); return }
+    const c = cases?.find((x) => `s${x.stageIndex}` === v)
     if (!c) return
     set(c.kind === 'modal'
-      ? { caseStage: c.stageIndex, playing: false, phase: 0, mode: 0, type: 'mode' }
-      : { caseStage: c.stageIndex, playing: false, phase: 0, step: c.first + c.count - 1, stepFrac: 0, type: rv.type === 'mode' || rv.type === 'none' ? 'deformed' : rv.type })
+      ? { combo: null, caseStage: c.stageIndex, playing: false, phase: 0, mode: 0, type: 'mode' }
+      : { combo: null, caseStage: c.stageIndex, playing: false, phase: 0, step: c.first + c.count - 1, stepFrac: 0, type: rv.type === 'mode' || rv.type === 'none' ? 'deformed' : rv.type })
   }
   return (
     <div className={cn('flex items-center gap-0.5', !compact && 'h-11')}>
-      <Select items={items} value={current ? String(current.stageIndex) : ''} onValueChange={pick} disabled={!items.length}>
-        <SelectTrigger size="sm" className="h-7 w-40 rounded-none text-xs"><SelectValue placeholder="No results" /></SelectTrigger>
+      <Select items={items} value={pickKey ?? (current ? `s${current.stageIndex}` : '')} onValueChange={pick} disabled={!items.length}>
+        <SelectTrigger size="sm" className="h-7 w-48 rounded-none text-xs"><SelectValue placeholder="No results" /></SelectTrigger>
         <SelectContent>{items.map((it) => <SelectItem key={it.value} value={it.value}>{it.label}</SelectItem>)}</SelectContent>
       </Select>
       <RibbonAction label="Case only" tip="This case only: each step's change since the end of the previous stage (its loads on what was held), not the total" icon={Diff} compact={compact}
-        disabled={!series || series.first === 0 || current?.kind === 'modal'} pressed={rv.caseOnly} onClick={() => set({ caseOnly: !rv.caseOnly })} />
+        disabled={!!pickKey || !series || series.first === 0 || current?.kind === 'modal'} pressed={rv.caseOnly && !pickKey} onClick={() => set({ caseOnly: !rv.caseOnly })} />
+      <RibbonButton id="combos" compact={compact} />
     </div>
   )
 }

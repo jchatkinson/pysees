@@ -29,6 +29,8 @@ export interface ResultsView {
   caseStage: number | null
   /** Show the selected case alone: each step's change since the end of the stage before it (its load case on what was held), not the total. */
   caseOnly: boolean
+  /** A load combination (`c<id>`) or envelope side (`e<id>:max|min`) shown in place of the case's steps; null = the case. */
+  combo: string | null
   /** Mode-shape view: the 0-based mode within the selected modal case. */
   mode: number
   /** Animation phase in radians: the shape is drawn scaled by cos(phase), so 0 is peak amplitude. Advances while `playing`. */
@@ -60,6 +62,7 @@ export const DEFAULT_RESULTS_VIEW: ResultsView = {
   scales: { deformed: null, axial: null, shear: null, shearZ: null, torsion: null, moment: null, momentY: null, mode: null },
   caseStage: null,
   caseOnly: false,
+  combo: null,
   mode: 0,
   phase: 0,
   modeSpeed: 0.5,

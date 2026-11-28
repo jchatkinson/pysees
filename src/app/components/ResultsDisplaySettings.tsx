@@ -8,7 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useModalResults } from '@/app/lib/resultsStorage/useModalResults'
-import { useCaseBase, useCurrentCase } from '@/app/lib/resultsStorage/useCases'
+import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
+import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
 import type { StepFrame } from '@/app/lib/resultsStorage/stepFrames'
 import { useResultFormat } from '@/app/lib/useResultFormat'
 import { modeFrequencyHz, modePeriod, modeTimingText, modeTranslationPeak } from '@/app/lib/modal'
@@ -55,15 +56,16 @@ export function ResultsDisplaySettings() {
   const modal = useModalResults(rv.runId)
   const stage = current?.kind === 'modal' ? modal?.stages.find((s) => s.stageIndex === current.stageIndex) : undefined
   const mode = stage?.modes[rv.mode] ?? stage?.modes[0]
-  const [extents, setExtents] = useState<{ runId: string; value: RunExtents } | null>(null)
+  const query = useResultFrame()
+  const [extents, setExtents] = useState<{ key: string; value: RunExtents } | null>(null)
   useEffect(() => {
     if (!source || !series) return
     let live = true
-    source.extents({ first: series.first, last: series.first + series.count - 1 }).then((value) => { if (live) setExtents({ runId: source.runId, value }) }).catch(() => {})
+    query.extents(source, { first: series.first, last: series.first + series.count - 1 }).then((value) => { if (live) setExtents({ key: query.key, value }) }).catch(() => {})
     return () => { live = false }
-  }, [source, series])
+  }, [source, series, query])
   const metrics = useMemo(() => modelMetrics(model), [model])
-  const runExtents = extents?.runId === rv.runId ? extents.value : null
+  const runExtents = extents?.key === query.key ? extents.value : null
   // A contour is drawn on the deformed shape, so it shares that scale.
   const scaleKey: ScaleKey | null = rv.type === 'none' ? null : rv.type === 'contour' ? 'deformed' : rv.type
   const auto = !scaleKey ? 1 : scaleKey === 'mode' ? autoModeScale(stage && mode ? modeTranslationPeak(stage, mode) : 0, metrics) : autoScale(scaleKey, runExtents, metrics, rv.wallResults)
@@ -124,16 +126,16 @@ export function ResultsDisplaySettings() {
 export function ResultsStudWalls() {
   const runId = useAppStore((s) => s.resultsView.runId)
   const step = useAppStore((s) => s.resultsView.step)
-  const base = useCaseBase()
+  const query = useResultFrame()
   const source = useResultsSource(runId)
   const [frame, setFrame] = useState<{ key: string; value: StepFrame } | null>(null)
-  const key = `${runId}|${step}|${base}`
+  const key = `${query.key}|${step}`
   useEffect(() => {
     if (!source) return
     let live = true
-    source.getSince(step, base).then((f) => { if (live && f) setFrame({ key, value: { ...f, row: f.row.slice() } }) }).catch(() => {})
+    query.frame(source, step).then((f) => { if (live && f) setFrame({ key, value: { ...f, row: f.row.slice() } }) }).catch(() => {})
     return () => { live = false }
-  }, [source, step, base, key])
+  }, [source, step, query, key])
   if (!source || !source.layout.columns.studWall.size || frame?.key !== key) return null
   return <ResultsSection title="Stud walls"><StudWallResults source={source} row={frame.value.row} /></ResultsSection>
 }

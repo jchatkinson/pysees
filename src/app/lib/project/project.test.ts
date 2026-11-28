@@ -72,6 +72,15 @@ describe('save then open restores the authored project', () => {
     expect(project.analysis.commands).toHaveLength(5)
   })
 
+  it('keeps load combinations and envelopes in the report directive, and rejects malformed ones', () => {
+    const comboSet = { combos: [{ id: 1, name: 'NBC 2: 1.25D + 1.5L', factors: { 'static-load': 1.25, 'static-load-2': 1.5 } }], envelopes: [{ id: 2, name: 'ULS', combos: [1] }], caseTypes: { 'static-load': 'D' as const }, nextId: 3 }
+    const doc = docOf(earthquakeFixture(), { comboSet })
+    const { project, text } = roundTrip(doc)
+    expect(project.comboSet).toEqual(comboSet)
+    expect(roundTrip(docOf(earthquakeFixture())).project.comboSet).toBeUndefined()
+    expect(parseProject(text.replace('"caseTypes":{"static-load":"D"}', '"caseTypes":{"static-load":"Z"}')).project).toBeUndefined()
+  })
+
   it('keeps PDF underlays by reference, and rejects a malformed one', () => {
     const underlay = { id: 4, name: 'S-201', file: 'ab'.repeat(32), fileName: 'S-201.pdf', page: 2, pageSize: [2592, 1728] as [number, number], level: 2, origin: [-1.5, 3] as [number, number], scale: 0.0127, rotation: 0.1, opacity: 0.6, knockout: true, visible: false, crop: [100, 80, 2400, 1600] as [number, number, number, number] }
     const doc = docOf(earthquakeFixture(), { levels: [{ id: 2, label: 'L1', height: 3 }], nextLevelId: 3, underlays: [underlay], nextUnderlayId: 7 })

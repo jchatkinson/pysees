@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Html } from '@react-three/drei'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
-import { useCaseBase } from '@/app/lib/resultsStorage/useCases'
+import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
 import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { useResultFormat } from '@/app/lib/useResultFormat'
@@ -20,18 +20,18 @@ export function ResultHoverTooltip() {
   const runId = useAppStore((s) => s.resultsView.runId)
   const step = useAppStore((s) => s.resultsView.step)
   const model = useResultsModel()
-  const base = useCaseBase()
+  const query = useResultFrame()
   const source = useResultsSource(runId)
   const units = useUnits()
   const rf = useResultFormat()
   const [frame, setFrame] = useState<{ key: string; row: Float64Array } | null>(null)
-  const key = `${runId}|${step}|${base}`
+  const key = `${query.key}|${step}`
   useEffect(() => {
     if (!source) return
     let live = true
-    source.getSince(step, base).then((f) => { if (live && f) setFrame({ key, row: f.row.slice() }) }).catch(() => {})
+    query.frame(source, step).then((f) => { if (live && f) setFrame({ key, row: f.row.slice() }) }).catch(() => {})
     return () => { live = false }
-  }, [source, step, base, key])
+  }, [source, step, query, key])
   useEffect(() => { if (!hoverable) useResultHover.setState({ hover: null }) }, [hoverable])
   if (!hover || !hoverable || !source || frame?.key !== key) return null
   const t = hoverTable(model, source.layout, frame.row, hover.id, hover.point, (cat, v) => rf.value(units.toDisplay(cat, v), 0, false), (cat) => (units.active ? units.symbol(cat) : ''))

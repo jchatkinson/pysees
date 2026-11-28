@@ -16,6 +16,7 @@ import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carap
 import { clearAllRuns } from '@/app/lib/resultsStorage/resultsStorageClient'
 import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
 import { DEFAULT_RESULTS_VIEW, type ResultsView } from '@/app/types/resultsView'
+import { EMPTY_COMBO_SET, type ComboSet } from '@/app/types/combos'
 import type { SavedPlot } from '@/app/types/savedPlot'
 import { plotNameFor, restorePlot, snapshotPlot, uniqueName } from '@/app/lib/plot/savedPlots'
 import { DEFAULT_PLOT_VIEW, SERIES_COLORS, type Channel, type PlotView, type SeriesSpec } from '@/app/types/plotView'
@@ -199,6 +200,11 @@ export interface AppStore {
   // report: saved plot configurations (config only; results are never stored). Cleared with the model.
   savedPlots: SavedPlot[]
   nextSavedPlotId: number
+  /** Load combinations and envelopes (combined from stored results; saved in the project, not part of the model). */
+  comboSet: ComboSet
+  setComboSet: (patch: Partial<ComboSet>) => void
+  combosDialogOpen: boolean
+  setCombosDialogOpen: (open: boolean) => void
   /** The entry the open plot was saved to / loaded from; "Update" overwrites it. */
   activeSavedPlotId: number | null
   /** Saves the open plot as a new entry (becomes the active one). */
@@ -558,6 +564,10 @@ export const useAppStore = create<AppStore>((set, get) => {
 
   savedPlots: [],
   nextSavedPlotId: 1,
+  comboSet: EMPTY_COMBO_SET,
+  setComboSet: (patch) => set((s) => ({ comboSet: { ...s.comboSet, ...patch } })),
+  combosDialogOpen: false,
+  setCombosDialogOpen: (open) => set({ combosDialogOpen: open }),
   activeSavedPlotId: null,
   savePlot: (name) => set((s) => {
     if (!s.plotView.series.length) return s
@@ -603,6 +613,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       savedPlots: [],
       nextSavedPlotId: 1,
       activeSavedPlotId: null,
+      comboSet: EMPTY_COMBO_SET,
     }
   }),
 
@@ -626,7 +637,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       analysisHistory: { commands: project.analysis.commands, cursor: project.analysis.commands.length - 1 },
       gridlines: project.gridlines, nextGridlineId: project.nextGridlineId, levels: project.levels, nextLevelId: project.nextLevelId,
       underlays: project.underlays, nextUnderlayId: project.nextUnderlayId,
-      savedPlots: project.savedPlots, nextSavedPlotId: project.nextSavedPlotId, activeSavedPlotId: project.activeSavedPlotId,
+      savedPlots: project.savedPlots, nextSavedPlotId: project.nextSavedPlotId, activeSavedPlotId: project.activeSavedPlotId, comboSet: project.comboSet ?? EMPTY_COMBO_SET,
       viewSettings: { ...s.viewSettings, ...Object.fromEntries(Object.entries(project.display.viewSettings).filter(([k]) => k in s.viewSettings)) },
       unitPrefs: project.display.unitPrefs, numberFormat: project.display.numberFormat,
       hiddenLoadPatterns: project.display.hiddenLoadPatterns,
@@ -662,6 +673,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       savedPlots: [],
       nextSavedPlotId: 1,
       activeSavedPlotId: null,
+      comboSet: EMPTY_COMBO_SET,
       projectFileName: 'model.py',
     })
   },

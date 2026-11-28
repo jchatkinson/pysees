@@ -13,6 +13,7 @@ import { OpenFromUrl } from '@/app/components/OpenFromUrl'
 import { GridlinesDialog } from '@/app/components/GridlinesDialog'
 import { UnderlaysDialog } from '@/app/components/UnderlaysDialog'
 import { UnitsDialog } from '@/app/components/UnitsDialog'
+import { CombosDialog } from '@/app/components/CombosDialog'
 import { EditDialog } from '@/app/components/EditDialog'
 import { CommandPalette } from '@/app/components/ribbon/CommandPalette'
 import { MaterialDialog } from '@/app/components/MaterialDialog'
@@ -81,6 +82,7 @@ export function AppShell() {
       <GridlinesDialog />
       <UnderlaysDialog />
       <ConnectedUnitsDialog />
+      <CombosDialog />
       <EditDialog />
       <CommandPalette />
       <MaterialDialog />

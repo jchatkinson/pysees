@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Line } from '@react-three/drei'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
-import { useCaseBase } from '@/app/lib/resultsStorage/useCases'
+import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
 import { useResultFormat } from '@/app/lib/useResultFormat'
 import { useUnits } from '@/app/lib/units/useUnits'
 import type { FixEntity } from '@/app/types/model'
@@ -47,13 +47,13 @@ export function ReactionsLayer({ index, fixes }: { index: SceneIndex; fixes: Fix
   const units = useUnits()
   const f = useResultFormat()
   const source = useResultsSource(runId)
-  const base = useCaseBase()
+  const query = useResultFrame()
   const [reactions, setReactions] = useState<Reaction[]>([])
 
   useEffect(() => {
     if (!source) return
     let live = true
-    source.getSince(step, base).then((frame) => {
+    query.frame(source, step).then((frame) => {
       if (!live) return
       if (!frame) { setReactions([]); return }
       const out: Reaction[] = []
@@ -67,7 +67,7 @@ export function ReactionsLayer({ index, fixes }: { index: SceneIndex; fixes: Fix
       setReactions(out)
     }).catch(() => { if (live) setReactions([]) })
     return () => { live = false }
-  }, [source, step, base, fixes, index])
+  }, [source, step, query, fixes, index])
 
   // One label per reaction, all in one layer: a row per non-zero component.
   const labels = useMemo(() => {
