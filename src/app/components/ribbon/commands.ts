@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
-  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus } from 'lucide-react'
+  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -174,6 +174,11 @@ export const COMMANDS = {
   wallWhole: wallResults('wall', 'Wall', Square, 'Stud walls as piers: P, V, M of the whole wall at its centroid'),
   wallSegments: wallResults('piers', 'Segments', Columns3, 'Stud walls as piers: each full-height segment between openings'),
   wallMembers: wallResults('members', 'Members', Barcode, 'Stud-wall framing: stud, post, jack and cripple forces in N; headers in Vz and My, like level beams'),
+  memberDetail: {
+    id: 'memberDetail', label: 'Member', icon: ChartSpline, tip: 'N, V, M and deflection along the selected beam-column, with a station cursor', isActive: (s) => s.memberDetailId !== null,
+    enabled: (s) => s.memberDetailId !== null || (hasRun(s) && s.selectedElementIds.length === 1),
+    run: (s) => s.setMemberDetailId(s.memberDetailId !== null ? null : s.selectedElementIds[0] ?? null),
+  },
   resultPlot: { id: 'resultPlot', label: 'Plot', icon: ChartLine, tip: 'Plot results', isActive: (s) => s.plotView.open, enabled: hasRun, run: (s) => s.setPlotView({ open: !s.plotView.open }) },
 } satisfies Record<string, RibbonCommand>
 
@@ -215,7 +220,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
     { label: 'Stud walls', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },
     { label: 'Step', custom: 'playback' },
-    { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultUndeformed', 'resultFill', 'resultPlot'] },
+    { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultUndeformed', 'resultFill', 'memberDetail', 'resultPlot'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation'], custom: 'stories' },
   ] },
 ]

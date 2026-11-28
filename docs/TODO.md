@@ -21,7 +21,7 @@
 - [ ] Right-click context menu in the viewport (Properties, Select similar, Isolate, Delete, Assign ▸, Member detail after a run), plus a hover readout in `ActionBar` (id, type, section).
 - [x] Load combinations (factor × static case) and envelopes (max/min), combined from stored results by superposition; NBC 2020 generator; the ribbon's case list picks a case, combination or envelope side. Not yet: envelope diagrams drawn as two curves at once, ASCE 7 generator, combinations in the plot.
 - [ ] Select by property, material, element type, story or current plane; previous selection; invert. Named groups saved in the project (`entity` directive).
-- [ ] Member detail window: N/V/M (T, Vz/My in 3D) and deflection along a member, with a draggable station cursor and max/min.
+- [x] Member detail window (`MemberDetailPanel`, `lib/memberDetail.ts`): N/V/M (T, Vz/My in 3D) and deflection along a beam-column at the step or combination, draggable or typed station cursor, max/min. Deflection is exact for elastic members (Hermite + load bulge); fiber members get the Hermite cubic only.
 - [ ] Precise drawing: type a length or a dx,dy offset while drawing a frame; snap to intersections, perpendicular, element ends and nearest point; a snap toggle bar in `DrawOptions`; quick braces (X/V/Λ/diagonal) in elevations.
 - [ ] Warn before an edit deletes results ("Editing will delete results", with an option to stop warning). Run (F5) and Clear are in the Results tab.
 - [ ] Editable model tables (nodes, elements, supports, loads, sections): sort, filter, edit in the cell, paste from Excel, CSV export; edits go through `applyModelWrite`.

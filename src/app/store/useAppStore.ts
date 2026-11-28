@@ -204,6 +204,9 @@ export interface AppStore {
   comboSet: ComboSet
   setComboSet: (patch: Partial<ComboSet>) => void
   combosDialogOpen: boolean
+  /** The beam-column whose results along its length the member detail panel shows. */
+  memberDetailId: number | null
+  setMemberDetailId: (id: number | null) => void
   setCombosDialogOpen: (open: boolean) => void
   /** The entry the open plot was saved to / loaded from; "Update" overwrites it. */
   activeSavedPlotId: number | null
@@ -567,6 +570,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   comboSet: EMPTY_COMBO_SET,
   setComboSet: (patch) => set((s) => ({ comboSet: { ...s.comboSet, ...patch } })),
   combosDialogOpen: false,
+  memberDetailId: null,
+  setMemberDetailId: (id) => set({ memberDetailId: id }),
   setCombosDialogOpen: (open) => set({ combosDialogOpen: open }),
   activeSavedPlotId: null,
   savePlot: (name) => set((s) => {
