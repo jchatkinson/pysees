@@ -119,6 +119,24 @@ export class StepFrameSource {
     return block && step >= block.firstSample && step < block.firstSample + block.sampleCount ? this.frameFrom(block, step) : null
   }
 
+  /** The step's frame, or with `base` its change since step `base` (every column but pseudo-time; a new row, safe to hold). */
+  async getSince(step: number, base: number | null): Promise<StepFrame | null> {
+    if (base === null) return this.get(step)
+    const [f, b] = await Promise.all([this.get(step), this.get(base)])
+    if (!f || !b) return f
+    const row = new Float64Array(f.row.length)
+    for (let i = 1; i < row.length; i++) row[i] = f.row[i] - b.row[i]
+    row[0] = f.pseudoTime
+    for (const i of this.descriptive()) row[i] = f.row[i]
+    return { step, pseudoTime: f.pseudoTime, row }
+  }
+
+  private descriptiveCache: number[] | null = null
+  /** Row indices that describe rather than measure (a stud wall's member counts and positions), kept as they are in a difference. */
+  private descriptive(): number[] {
+    return (this.descriptiveCache ??= [...this.layout.columns.studWall.values()].flatMap(({ offset, labels }) => labels.flatMap((l, k) => (l.startsWith('members.') || l.endsWith('.x') ? [offset + k] : []))))
+  }
+
   /** Warm the cache for `step` and the `ahead` steps after it. Sequential, so each block is fetched once. */
   prefetch(step: number, ahead = 0): void {
     void (async () => {

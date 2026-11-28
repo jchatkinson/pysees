@@ -10,6 +10,7 @@ import { DataTable } from '@/app/components/ui/data-table'
 import { columnFilterFn } from '@/app/components/ui/column-filter'
 import { modeFrequencyHz, modePeriod } from '@/app/lib/modal'
 import { getRunLayout, listRuns, queryJointDisplacements, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { ResultsDisplaySettings, ResultsStudWalls } from '@/app/components/ResultsDisplaySettings'
 import type { RecorderKind } from '@/app/types/resultsStorage'
 
 /** ETABS-style pooled results table: every stored run's joint displacements, flattened into one
@@ -202,6 +203,11 @@ export function ResultsPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {/* Display settings and the stud-wall tables scroll on their own above the result tables. */}
+      <div className="max-h-[55%] shrink-0 overflow-y-auto border-b">
+        <ResultsDisplaySettings />
+        <ResultsStudWalls />
+      </div>
       <div className="grid shrink-0 gap-1.5 border-b p-2">
         <div className="flex items-center gap-1.5">
           <Select value={resultType} onValueChange={(v) => { if (v) setResultType(v) }}>

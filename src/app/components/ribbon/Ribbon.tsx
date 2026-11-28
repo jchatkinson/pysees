@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, House, Palette, Pause, Play } from 'lucide-react'
+import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Diff, House, Palette, Pause, Play, Square } from 'lucide-react'
 import { Button, buttonVariants } from '@/app/components/ui/button'
 import { Separator } from '@/app/components/ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
@@ -10,6 +10,7 @@ import { patternColor } from '@/app/components/r3f/utils'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useHotkeyRegistry, type HotkeyBinding } from '@/app/lib/hotkeys'
 import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
+import type { CaseInfo } from '@/app/lib/resultsStorage/stepFrames'
 import { cn } from '@/app/lib/utils'
 import { COMMANDS, RIBBON_TABS, currentView, formatHotkey, parseHotkey, runCommand, type CommandId, type RibbonCommand, type RibbonGroupDef } from './commands'
 import { FileGroup } from './FileGroup'
@@ -84,16 +85,25 @@ function LoadPatternsControl({ compact }: { compact: boolean }) {
   )
 }
 
-/** Step through the current case: first / previous / play / next / last. */
+/** Step through the current case: first / previous / play / next / last. With no results, one button runs the analysis (or cancels the run). */
 function PlaybackControl({ compact }: { compact: boolean }) {
   const rv = useAppStore((s) => s.resultsView)
   const set = useAppStore((s) => s.setResultsView)
+  const busy = useAppStore((s) => s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running')
+  const canRun = useAppStore((s) => s.analysisHistory.commands.length > 0)
   const { current, series } = useCurrentCase()
   const first = series?.first ?? 0
   const last = series ? series.first + series.count - 1 : 0
   const modal = current?.kind === 'modal'
   const disabled = !rv.runId || !series
   const goto = (step: number) => set({ step: Math.min(last, Math.max(first, step)), stepFrac: 0, playing: false })
+  if (!rv.runId) {
+    const st = useAppStore.getState()
+    return <div className={cn('flex items-center', !compact && 'h-11')}>
+      <RibbonAction label={busy ? 'Cancel' : 'Run'} tip={busy ? 'Cancel the Carapace run' : canRun ? 'Run the analysis in Carapace' : 'Add analysis steps to run'} icon={busy ? Square : Play} compact={compact}
+        disabled={!busy && !canRun} onClick={() => { if (busy) st.cancelCarapaceRun(); else void st.runCarapace() }} />
+    </div>
+  }
   const btn = (label: string, icon: React.ReactNode, onClick: () => void, off = false) => (
     <Tip text={label}><Button variant="ghost" aria-label={label} disabled={disabled || off} onClick={onClick} className="size-7 p-0 rounded-none">{icon}</Button></Tip>
   )
@@ -111,11 +121,42 @@ function PlaybackControl({ compact }: { compact: boolean }) {
   )
 }
 
-const CUSTOM = { stories: StoriesControl, loadPatterns: LoadPatternsControl, playback: PlaybackControl, file: FileGroup }
+const caseLabel = (c: CaseInfo) => `${c.stageId} · ${c.kind === 'modal' ? 'modal' : `${Math.max(0, c.count - 1)} steps`}`
 
-function RibbonGroup({ group, compact }: { group: RibbonGroupDef; compact: boolean }) {
-  const Custom = group.custom ? CUSTOM[group.custom] : null
+/** The case (analysis stage) shown, and whether to show it alone: each step's change since the end of the stage before it. */
+function CaseControl({ compact }: { compact: boolean }) {
+  const rv = useAppStore((s) => s.resultsView)
+  const set = useAppStore((s) => s.setResultsView)
+  const { cases, current, series } = useCurrentCase()
+  const items = (cases ?? []).map((c) => ({ value: String(c.stageIndex), label: caseLabel(c) }))
+  const pick = (v: string | null) => {
+    const c = cases?.find((x) => String(x.stageIndex) === v)
+    if (!c) return
+    set(c.kind === 'modal'
+      ? { caseStage: c.stageIndex, playing: false, phase: 0, mode: 0, type: 'mode' }
+      : { caseStage: c.stageIndex, playing: false, phase: 0, step: c.first + c.count - 1, stepFrac: 0, type: rv.type === 'mode' || rv.type === 'none' ? 'deformed' : rv.type })
+  }
   return (
+    <div className={cn('flex items-center gap-0.5', !compact && 'h-11')}>
+      <Select items={items} value={current ? String(current.stageIndex) : ''} onValueChange={pick} disabled={!items.length}>
+        <SelectTrigger size="sm" className="h-7 w-40 rounded-none text-xs"><SelectValue placeholder="No results" /></SelectTrigger>
+        <SelectContent>{items.map((it) => <SelectItem key={it.value} value={it.value}>{it.label}</SelectItem>)}</SelectContent>
+      </Select>
+      <RibbonAction label="Case only" tip="This case only: each step's change since the end of the previous stage (its loads on what was held), not the total" icon={Diff} compact={compact}
+        disabled={!series || series.first === 0 || current?.kind === 'modal'} pressed={rv.caseOnly} onClick={() => set({ caseOnly: !rv.caseOnly })} />
+    </div>
+  )
+}
+
+const CUSTOM = { stories: StoriesControl, loadPatterns: LoadPatternsControl, playback: PlaybackControl, file: FileGroup, case: CaseControl }
+
+function RibbonGroup({ group, compact, first }: { group: RibbonGroupDef; compact: boolean; first: boolean }) {
+  const Custom = group.custom ? CUSTOM[group.custom] : null
+  // A group whose every command is hidden (Stud walls in a model without walls) goes with them.
+  const shown = useAppStore((s) => !!Custom || (group.commands ?? []).some((id) => (COMMANDS[id] as RibbonCommand).visible?.(s) ?? true))
+  if (!shown) return null
+  return (<>
+    {!first && <Separator orientation="vertical" className="self-stretch my-1" />}
     <div className="flex flex-col items-center px-1">
       <div className="flex items-center gap-0.5 py-0.5">
         {group.commands?.map((id) => <RibbonButton key={id} id={id} compact={compact} />)}
@@ -123,7 +164,7 @@ function RibbonGroup({ group, compact }: { group: RibbonGroupDef; compact: boole
       </div>
       {!compact && <span className="text-[10px] text-muted-foreground pb-0.5">{group.label}</span>}
     </div>
-  )
+  </>)
 }
 
 /** Hotkeys for every command that declares one (`mod` = Ctrl, or Cmd on macOS). */
@@ -177,12 +218,7 @@ export function Ribbon() {
         </div>
       </div>
       <div className="flex items-stretch px-1 overflow-x-auto">
-        {current.groups.map((g, i) => (
-          <Fragment key={g.label}>
-            {i > 0 && <Separator orientation="vertical" className="self-stretch my-1" />}
-            <RibbonGroup group={g} compact={collapsed} />
-          </Fragment>
-        ))}
+        {current.groups.map((g, i) => <RibbonGroup key={g.label} group={g} compact={collapsed} first={i === 0} />)}
       </div>
     </header>
   )

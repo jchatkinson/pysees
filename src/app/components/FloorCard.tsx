@@ -26,7 +26,7 @@ function initialText(model: Model, e: ElementEntity, u: UnitContext) {
   const d = (cat: Category, v: number | undefined) => (v === undefined ? '' : fmt(u.toDisplay(cat, v)))
   return {
     label: a.label ?? '', angle: String(a.angle), spacing: d('length', a.spacing), grade: a.joist.grade, e: d('stress', a.joist.e), size: a.joist.size, plies: String(a.joist.plies),
-    continuity: a.continuity, subfloor: d('length', a.subfloor),
+    continuity: a.continuity, joists: a.joists ?? 'static', subfloor: d('length', a.subfloor),
     ...Object.fromEntries([...model.patterns.keys()].map((p) => [`w${p}`, d('stress', areaLoad(model, p, e.id))])),
   } as Record<string, string>
 }
@@ -67,7 +67,7 @@ function FloorEditor({ element }: { element: ElementEntity }) {
   const args: JoistFloorArgs = {
     ...(text.label.trim() ? { label: text.label.trim() } : {}), angle, spacing,
     joist: { grade: text.grade, ...(text.grade === CUSTOM ? { e: num('e', 'stress', 'E', a.joist.e) } : {}), size: text.size, plies },
-    continuity: text.continuity === 'continuous' ? 'continuous' : 'simple', ...(subfloor !== undefined ? { subfloor } : {}),
+    continuity: text.continuity === 'continuous' ? 'continuous' : 'simple', ...(subfloor !== undefined ? { subfloor } : {}), ...(text.joists === 'elements' ? { joists: 'elements' as const } : {}),
   }
   const patterns = [...model.patterns.values()].sort((p, q) => p.id - q.id)
   const w = new Map(patterns.map((p) => [p.id, num(`w${p.id}`, 'stress', `${p.name ?? `Pattern ${p.id}`} load`, areaLoad(model, p.id, element.id), true)]))
@@ -139,6 +139,7 @@ function FloorEditor({ element }: { element: ElementEntity }) {
       <div className="grid grid-cols-2 gap-1">
         <label className="grid gap-0.5"><span className="text-muted-foreground">Spans</span>{pick('continuity', [{ value: 'simple', label: 'Simple' }, { value: 'continuous', label: 'Continuous' }])}</label>
         {field('subfloor', 'Subfloor', 'length', 'none')}
+        <label className="col-span-2 grid gap-0.5"><span className="text-muted-foreground">Joists</span>{pick('joists', [{ value: 'static', label: 'Static (strips on rigid supports)' }, { value: 'elements', label: 'Elements (beams tied to supports)' }])}</label>
       </div>
 
       <div className="font-medium pt-1">Area loads</div>

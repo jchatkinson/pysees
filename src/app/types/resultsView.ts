@@ -1,4 +1,5 @@
 import type { ShellResultant } from '@/app/lib/shellContour'
+import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 
 /** Force diagrams: in 2D `shear`/`moment` are V and M; in 3D Vy and Mz, with `shearZ`/`momentY` the x–z plane and `torsion` T. */
 export const DIAGRAM_TYPES = ['axial', 'shear', 'shearZ', 'torsion', 'moment', 'momentY'] as const
@@ -11,8 +12,6 @@ export const isDiagramType = (t: ResultType): t is DiagramType => (DIAGRAM_TYPES
 export type ScaleKey = Exclude<ResultType, 'none' | 'contour'>
 
 export interface ResultsView {
-  /** Display Results panel visible. */
-  open: boolean
   runId: string | null
   step: number
   /** 0..1 position between `step` and `step + 1` while smooth playback interpolates; otherwise 0. */
@@ -28,6 +27,8 @@ export interface ResultsView {
   scales: Record<ScaleKey, number | null>
   /** The case (analysis stage) shown, by stage index; null = the one holding `step`, else the run's last. `step` is always an absolute sample index within that case's range. */
   caseStage: number | null
+  /** Show the selected case alone: each step's change since the end of the stage before it (its load case on what was held), not the total. */
+  caseOnly: boolean
   /** Mode-shape view: the 0-based mode within the selected modal case. */
   mode: number
   /** Animation phase in radians: the shape is drawn scaled by cos(phase), so 0 is peak amplitude. Advances while `playing`. */
@@ -44,11 +45,10 @@ export interface ResultsView {
   showReactions: boolean
   fillDiagrams: boolean
   /** Stud walls in the axial view: pier resultants (chord forces), or every framing member's force (studs, posts, jacks, cripples). */
-  wallResults: 'piers' | 'members'
+  wallResults: WallResultsMode
 }
 
 export const DEFAULT_RESULTS_VIEW: ResultsView = {
-  open: false,
   runId: null,
   step: 0,
   stepFrac: 0,
@@ -59,6 +59,7 @@ export const DEFAULT_RESULTS_VIEW: ResultsView = {
   type: 'none',
   scales: { deformed: null, axial: null, shear: null, shearZ: null, torsion: null, moment: null, momentY: null, mode: null },
   caseStage: null,
+  caseOnly: false,
   mode: 0,
   phase: 0,
   modeSpeed: 0.5,
@@ -68,5 +69,5 @@ export const DEFAULT_RESULTS_VIEW: ResultsView = {
   showValues: false,
   showReactions: false,
   fillDiagrams: true,
-  wallResults: 'piers',
+  wallResults: 'wall',
 }

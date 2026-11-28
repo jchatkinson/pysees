@@ -95,9 +95,13 @@ export function studBuildingTemplate(params: Partial<StudBuildingParams> = {}): 
     }
   })
 
+  // Gravity first with the sheathing uninstalled (the stick takedown), then the sheathing, then the lateral pattern on it.
+  const gravity = used.filter((t) => t.slot + 1 !== lateral).map((t) => t.slot + 1)
   const analysisCommands: AnalysisCommand[] = [
     { type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: { directory: 'out' } },
-    { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: used.map((t) => t.slot + 1), steps: p.steps, holdLoads: 'Yes', algorithm: 'Newton', tol: 1e-7, maxIter: 100 } },
+    { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: gravity, steps: p.steps, holdLoads: 'Yes', algorithm: 'Newton', tol: 1e-7, maxIter: 100 } },
+    { type: 'ANALYSIS_BLOCK', blockId: 'install-sheathing', params: {} },
+    { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: [lateral], steps: p.steps, holdLoads: 'Yes', algorithm: 'Newton', tol: 1e-7, maxIter: 100 } },
   ]
   const levels: LevelEntity[] = heights.map((_, i) => ({ id: i + 1, label: i === p.storeys - 1 ? 'Roof' : `Floor ${i + 2}`, height: storey }))
   const gridlines: GridlineEntity[] = [

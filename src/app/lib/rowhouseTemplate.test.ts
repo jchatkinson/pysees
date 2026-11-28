@@ -7,6 +7,7 @@ import { runCarapace } from '@/app/lib/commands/carapaceRunner'
 import { rowhouseAreas, rowhouseTemplate, ROWHOUSE_LOADS } from '@/app/lib/rowhouseTemplate'
 import { studWallArgs, unanchoredPierEnds, wallBaseNodes } from '@/app/lib/studWalls'
 import { floorTakedown } from '@/app/lib/floors'
+import { withJoistElements } from '@/app/lib/joistElements'
 import { exportScript } from '@/app/lib/exportScript'
 import type { Model } from '@/app/types/model'
 import { buildSceneIndex, wallPoint } from '@/app/components/r3f/sceneIndex'
@@ -21,26 +22,34 @@ function make() {
 }
 
 describe('BC Rowhouse template', () => {
-  it('draws both units: 20 walls with their openings, 8 joist floors, beams and cantilevered joists, 2 diaphragms', () => {
+  it('draws both units: 20 walls with their openings, 8 joist floors (the cantilevers as joist elements), beams, 2 diaphragms', () => {
     const { model, t } = make()
     const walls = [...model.elements.values()].filter((e) => e.eleType === 'studWall')
     expect(walls).toHaveLength(20)
     expect(walls.reduce((n, e) => n + (studWallArgs(e.args).layout.openings?.length ?? 0), 0)).toBe(26)
     expect([...model.elements.values()].filter((e) => e.eleType === 'joistFloor')).toHaveLength(8)
-    // Beams (5) 2x12 and (3) 2x12 per unit, split where joists land, and the (2) 2x12 cantilevers: 6 per unit, two spans each.
-    const members = [...model.elements.values()].filter((e) => e.eleType === 'ElasticBeamColumn')
-    const y = (n: number) => model.nodes.get(n)!.coords[1], onTips = (n: number) => [-610, 1447].includes(y(n))
-    expect(members.filter((e) => e.nodes.some(onTips) && y(e.nodes[0]) !== y(e.nodes[1]))).toHaveLength(11)
-    // A 2x12 rim across the tips under each south wall, in pieces of at most 400 mm.
-    const rims = members.filter((e) => e.nodes.every(onTips))
-    expect(rims.length).toBeGreaterThan(20)
-    expect(Math.max(...rims.map((e) => Math.abs(model.nodes.get(e.nodes[1])!.coords[0] - model.nodes.get(e.nodes[0])!.coords[0])))).toBeLessThanOrEqual(400)
-    // The second-storey south walls stand on the joist tips.
+    // The cantilever zones are joist elements: every joist line (400 from each unit's west edge) runs tip → south wall → beam, and the
+    // second-storey south walls stand on the tips. The authored model has only the beams, split under each joist line.
+    const cantilevers = [...model.elements.values()].filter((e) => e.eleType === 'joistFloor' && e.args.joists === 'elements')
+    expect(cantilevers.map((e) => e.args.label)).toEqual(['U1 second floor, cantilever', 'U2 second floor, cantilever'])
+    const j = withJoistElements(model)
+    expect(j.problems).toEqual([])
+    const y = (n: number) => j.model.nodes.get(n)!.coords[1]
+    const tips = j.joists.flatMap((id) => j.model.elements.get(id)!.nodes).filter((n) => [-610, 1447].includes(y(n)))
+    const at = new Set(tips.map((n) => `${Math.round(j.model.nodes.get(n)!.coords[0])},${y(n)}`))
+    const lines = (x0: number) => [...Array.from({ length: 14 }, (_, k) => x0 + 400 * k), x0 + 5486] // 400 from the west edge, and the east edge
+    for (const [x0, tipY] of [[0, -610], [5486, 1447]]) for (const x of lines(x0)) expect(at.has(`${x},${tipY}`), `tip at ${x}, ${tipY}`).toBe(true)
     const s2south = walls.filter((e) => /S2 U\d south/.test(String(studWallArgs(e.args).label)))
     expect(s2south.map((e) => model.nodes.get(e.nodes[0])!.coords[1])).toEqual([-610, 1447])
+    for (const e of s2south) {
+      const base = wallBaseNodes(j.model, e)
+      expect(base.error, String(e.args.label)).toBeUndefined()
+      // On the tips along its length (unit 2's starts over the grid 3 wall below, which it also bears on).
+      expect(base.nodes.filter((b) => b.x > 1).every((b) => tips.includes(b.node)), String(e.args.label)).toBe(true)
+    }
     expect([...model.mpConstraints.values()].filter((c) => c.kind === 'rigidDiaphragm')).toHaveLength(2)
     // Every pier end is held down: to the ground on the main floor, to the wall below on the second.
-    for (const e of walls) expect(unanchoredPierEnds(model, e), studWallArgs(e.args).label).toEqual([])
+    for (const e of walls) expect(unanchoredPierEnds(j.model, e), studWallArgs(e.args).label).toEqual([])
     expect(t.underlays('hash').map((u) => u.page)).toEqual([1, 2, 3, 4, 5, 6])
     expect(t.levels.map((l) => l.height)).toEqual([2858, 2806])
   })

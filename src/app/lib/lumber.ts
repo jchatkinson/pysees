@@ -79,6 +79,13 @@ export function gradeE(grade: string, custom: number | undefined, s: LumberScale
   return g ? g.e * (g.unit === 'MPa' ? s.mpa : s.psi) : NaN
 }
 
+/**
+ * The fraction of the bottom plate's flat EI a wall gets by default. A sole plate bears continuously on the subfloor and rim (or the
+ * plates below), so its bending only bridges the model's discrete bearing springs, and at full EI it shares a post's or a heavy stud's load
+ * with its neighbours (up to ~8% in the load-path tests) where a hand takedown sends it straight down. The Bottom EI override sets any value.
+ */
+export const BOTTOM_EI_FACTOR = 0.01
+
 /** The computed (un-overridden) stiffness of every member. */
 export function framingStiffness(f: WallFraming, s: LumberScale, floorDepth?: number) {
   const E = gradeE(f.grade, f.e, s), Eh = gradeE(f.headerGrade, f.headerE, s)
@@ -86,7 +93,7 @@ export function framingStiffness(f: WallFraming, s: LumberScale, floorDepth?: nu
   const one = E * b * d, flat = E * d * b ** 3 / 12
   const rim = f.rim && sizeOf(f.rim.size)
   return {
-    studEa: one, endEa: f.endPlies * one, topEa: f.topPlies * one, topEi: f.topPlies * flat, bottomEa: f.bottomPlies * one, bottomEi: f.bottomPlies * flat,
+    studEa: one, endEa: f.endPlies * one, topEa: f.topPlies * one, topEi: f.topPlies * flat, bottomEa: f.bottomPlies * one, bottomEi: BOTTOM_EI_FACTOR * f.bottomPlies * flat,
     rimEa: f.rim && rim && floorDepth ? f.rim.plies * gradeE(f.rim.grade, f.rim.e, s) * rim.b * s.mm * floorDepth : undefined,
     openings: f.openings.map((o) => { const h = sizeOf(o.header); return { jackEa: o.jackPlies * one, headerEi: o.headerPlies * Eh * (h?.b ?? NaN) * s.mm * ((h?.d ?? NaN) * s.mm) ** 3 / 12 } }),
   }

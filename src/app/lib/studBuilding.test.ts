@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import * as wasm from '@/app/carapace/wasm/carapace_wasm.js'
 import { modelFromWrites } from '@/app/lib/commands/testkit'
 import { runCarapace, type CarapaceRun } from '@/app/lib/commands/carapaceRunner'
-import { readWallMembers, studWallMemberLabels, wallPiers } from '@/app/lib/studBuilding'
+import { readWallHeaders, readWallMembers, studWallMemberLabels, wallPiers } from '@/app/lib/studBuilding'
+import { wallPierForces } from '@/app/lib/studWallPierForces'
 import { studBuildingTemplate } from '@/app/lib/studBuildingTemplate'
 import { drawStudWall, rebuildStudWall, studWallArgs, studWallTemplateOf, unanchoredPierEnds } from '@/app/lib/studWalls'
 import { DrawBatch } from '@/app/lib/editor/draw'
@@ -306,7 +307,7 @@ describe('stud-wall building template', () => {
     // Every upper wall stands on the wall below (bearing base stations), not on links.
     expect([...model.mpConstraints.values()].some((c) => c.kind === 'equalDOF')).toBe(false)
     for (const row of run.compile.input!.studWalls!.slice(4)) expect(row.stations.filter((s) => s.chord === 'base').length).toBeGreaterThan(2)
-    // The axial diagram draws each pier's chord force on its wall, labelled with the recorded value.
+    // Pier views: P, V, M up the centroid of each wall (or each segment), labelled base then top.
     const index = buildSceneIndex(model.nodes, model.elements, model.geomTransfs, 3)
     expect(index.wallPiers.length).toBe([...model.elements.values()].filter((e) => e.eleType === 'studWall').reduce((n, e) => n + wallPiers(studWallArgs(e.args).layout).length, 0))
     const row = Float64Array.from(run.columns.map((col) => col.at(-1)!))
@@ -315,16 +316,18 @@ describe('stud-wall building template', () => {
     // Sized as DisplayBuffers does: the line segments plus room for 64 bars per wall.
     const extra = 64 * index.studWalls.length, n = (index.segmentCount + extra) * 18
     const out = { fill: new Float32Array(n), fillColor: new Float32Array(n), lines: new Float32Array((index.segmentCount + 2 * index.elementIds.length + 3 * extra) * 6) }
-    const w = index.wallPiers[0], plan = studWall.get(index.elementIds[w.e])!
-    const v = (q: string) => row[plan.offset + plan.labels.indexOf(`p${w.pier}.${q}`)]
-    const axial = fillDiagram(index, layout, row, 'axial', 1e-3, out)
-    expect(axial.fillVertices).toBe(2 * 6 * index.wallPiers.length)
-    expect(axial.labels.slice(0, 2).map((l) => l.value)).toEqual([v('chordLeft'), v('chordRight')])
-    // Shear: q × width per pier; moment: base to top.
-    const shear = fillDiagram(index, layout, row, 'shear', 1e-3, out)
-    expect(shear.labels[0].value).toBeCloseTo(v('q') * w.width, 6)
-    const moment = fillDiagram(index, layout, row, 'moment', 1e-6, out)
-    expect(moment.labels[0].value).toBe(v('momentBase'))
+    const w = index.wallPiers[0], plan = studWall.get(index.elementIds[w.e])!, wl = index.studWalls.find((s) => s.e === w.e)!.layout
+    const [whole] = wallPierForces(wl, plan.labels, (k) => row[plan.offset + k], 'wall'), seg = wallPierForces(wl, plan.labels, (k) => row[plan.offset + k], 'piers')[w.pier - 1]
+    const axial = fillDiagram(index, layout, row, 'axial', 1e-3, out, 'wall')
+    expect(axial.fillVertices).toBe(6 * index.studWalls.length)
+    expect(axial.labels.slice(0, 2).map((l) => l.value)).toEqual(whole.p)
+    expect(fillDiagram(index, layout, row, 'axial', 1e-3, out, 'piers').fillVertices).toBe(6 * index.wallPiers.length)
+    // Shear: the segment's q × width; moment: base to top.
+    const shear = fillDiagram(index, layout, row, 'shear', 1e-3, out, 'piers')
+    expect(shear.labels[0].value).toBeCloseTo(row[plan.offset + plan.labels.indexOf(`p${w.pier}.q`)] * w.width, 6)
+    expect(seg.v).toBeCloseTo(shear.labels[0].value, 6)
+    const moment = fillDiagram(index, layout, row, 'moment', 1e-6, out, 'piers')
+    expect(moment.labels[0].value).toBe(row[plan.offset + plan.labels.indexOf(`p${w.pier}.momentBase`)])
     expect(moment.fillVertices).toBeGreaterThan(0)
     expect(fillDiagram(index, layout, row, 'torsion', 1e-3, out).fillVertices).toBe(0)
     // Members view: one bar per member (six vertices), and each wall labels at most its largest tension and compression.
@@ -340,13 +343,13 @@ describe('stud-wall building template', () => {
     // The extrema box reads the same pier values.
     const acc = createExtremaAccumulator(index, layout, 'axial', 'mxx' as never)
     acc.add({ step: 9, pseudoTime: 1, row })
-    const chords = index.wallPiers.flatMap((p) => { const pl = studWall.get(index.elementIds[p.e])!; return ['chordLeft', 'chordRight'].map((q) => row[pl.offset + pl.labels.indexOf(`p${p.pier}.${q}`)]) })
-    expect(acc.result()!.max.value).toBe(Math.max(...chords))
+    const ps = index.studWalls.flatMap((w) => { const pl = studWall.get(index.elementIds[w.e])!; return wallPierForces(w.layout, pl.labels, (k) => row[pl.offset + k], 'wall').flatMap((p) => p.p) })
+    expect(acc.result()!.max.value).toBe(Math.max(...ps))
     // Member forces: every wall's studs (at their bottom) and jacks carry its base reaction (tension positive, base axial gravity positive).
     for (const p of run.compile.recorderPlans.filter((q) => q.kind === 'studWall')) {
       const members = readWallMembers(p.componentLayout, (k) => run.columns[p.columnOffset + k].at(-1)!)
       const layout = studWallArgs(model.elements.get(p.targetTag)!.args).layout
-      expect(members.length * 3 + 3).toBe(studWallMemberLabels(layout).length)
+      expect(members.length * 3 + 3 + 1 + 3 * readWallHeaders(p.componentLayout, (k) => run.columns[p.columnOffset + k].at(-1)!).length).toBe(studWallMemberLabels(layout).length)
       expect(members.filter((m) => m.kind === 'jack')).toHaveLength(2 * (layout.openings ?? []).length)
       const intoBase = members.filter((m) => m.kind !== 'cripple').reduce((sum, m) => sum + m.bottom, 0)
       const axial = run.columns[p.columnOffset + p.componentLayout.indexOf('axial')].at(-1)!

@@ -9,6 +9,7 @@ import { fillSegmentPositions, isClosed, type SceneIndex } from './sceneIndex'
 import { ShellSurfaces } from './Shells'
 import { LABEL_LIMIT } from './utils'
 import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
+import { hoverHandlers, useHoverable } from './resultHover'
 
 const ELEMENT_COLOR = 0x4b5563
 const ELEMENT_LINE_WIDTH_PX = 2
@@ -22,6 +23,7 @@ const SELECTED_LINE_WIDTH_PX = 4
 function ElementLines({ index, ghost }: { index: SceneIndex; ghost: boolean }) {
   const size = useThree((s) => s.size)
   const selectElementFromScene = useAppStore((s) => s.selectElementFromScene)
+  const hoverable = useHoverable() && !ghost
 
   const material = useMemo(() => new LineMaterial({ color: ghost ? GHOST_COLOR : ELEMENT_COLOR, linewidth: ghost ? GHOST_LINE_WIDTH_PX : ELEMENT_LINE_WIDTH_PX }), [ghost])
   const { lines, geometry } = useMemo(() => {
@@ -40,17 +42,22 @@ function ElementLines({ index, ghost }: { index: SceneIndex; ghost: boolean }) {
   useEffect(() => () => material.dispose(), [material])
 
   // Clicking a member selects it (the ghost reference under a deformed shape isn't pickable). The hit is a segment index; map it back to its element.
+  const elementAt = (segment: number) => {
+    const starts = index.elementSegmentStart
+    let lo = 0, hi = index.elementIds.length - 1
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= segment) lo = mid; else hi = mid - 1 }
+    return index.elementIds[lo]
+  }
   const onClick = ghost ? undefined : (e: ThreeEvent<MouseEvent>) => {
     const segment = e.index ?? e.faceIndex
     if (segment == null) return
     e.stopPropagation()
-    const starts = index.elementSegmentStart
-    let lo = 0, hi = index.elementIds.length - 1
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= segment) lo = mid; else hi = mid - 1 }
-    selectElementFromScene(index.elementIds[lo], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey)
+    selectElementFromScene(elementAt(segment), e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey)
   }
+  // While results are shown, hovering a member shows its forces (handlers only then: each one makes every pointer move raycast the lines).
+  const hover = hoverable ? hoverHandlers((e) => { const s = e.index ?? e.faceIndex; return s == null ? null : elementAt(s) }) : {}
 
-  return <primitive object={lines} onClick={onClick} />
+  return <primitive object={lines} onClick={onClick} {...hover} />
 }
 
 /** The selected elements (from the model list or the scene), drawn over the model lines as one batched line set. */

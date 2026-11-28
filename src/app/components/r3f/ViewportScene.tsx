@@ -20,6 +20,7 @@ import { LevelsLayer } from './Levels'
 import { UnderlaysLayer } from './Underlays'
 import { levelElevations } from '@/app/lib/levels'
 import { buildSceneIndex, isClosed } from './sceneIndex'
+import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
 import { DisplayBuffers } from './displayBuffers'
 import { ResultsDriver } from './ResultsDriver'
 import { DiagramLayer } from './Diagrams'
@@ -31,6 +32,8 @@ import { ReactionsLayer } from './Reactions'
 import { ToolLayer } from './ToolLayer'
 import { OpeningGrips } from './OpeningGrips'
 import { ExtrudedLayer } from './Extruded'
+import { modelMetrics } from '@/app/lib/resultsScale'
+import { ResultHoverTooltip } from './ResultHover'
 
 const NODE_HIT_RADIUS_PX = 12
 
@@ -50,6 +53,8 @@ export type ViewportSceneRef = {
 
 export const ViewportScene = forwardRef<ViewportSceneRef, object>(function ViewportScene(_props, ref) {
   const model = useAppStore((s) => s.model)
+  // Support glyphs at most 40% of the typical stud spacing (walls braced at every stud), whatever the zoom.
+  const supportCap = useMemo(() => { const g = modelMetrics(model).memberSpacing; return g > 0 ? 0.4 * g : Infinity }, [model])
   const gridlines = useAppStore((s) => s.gridlines)
   const levels = useAppStore((s) => s.levels)
   const underlays = useAppStore((s) => s.underlays)
@@ -73,18 +78,20 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
   const orthographic = useAppStore((s) => s.orthographic)
   const mode = useMemo(() => validViewMode(viewModeRaw, levels, gridlines, ndm), [viewModeRaw, levels, gridlines, ndm])
   // A plan or elevation shows a slice of the model: everything downstream (drawing, picking, results) sees only that slice.
-  const slice = useMemo(() => viewSlice(mode, model.nodes, model.elements, levels, gridlines, ndm), [mode, model.nodes, model.elements, levels, gridlines, ndm])
+  // Results draw on the analysed model (with generated joists); supports and constraints stay the authored ones.
+  const drawn = useResultsModel()
+  const slice = useMemo(() => viewSlice(mode, drawn.nodes, drawn.elements, levels, gridlines, ndm), [mode, drawn.nodes, drawn.elements, levels, gridlines, ndm])
   const isolated = useAppStore((s) => s.isolated)
   // "Show selection only" narrows the view further: the isolated elements and nodes (with the elements' nodes).
   const { nodes, elements } = useMemo(() => {
-    const n0 = slice?.nodes ?? model.nodes, e0 = slice?.elements ?? model.elements
+    const n0 = slice?.nodes ?? drawn.nodes, e0 = slice?.elements ?? drawn.elements
     if (!isolated) return { nodes: n0, elements: e0 }
     const keepE = new Set(isolated.elements), keepN = new Set(isolated.nodes)
     const elements = new Map([...e0].filter(([id]) => keepE.has(id)))
     for (const e of elements.values()) for (const n of e.nodes) keepN.add(n)
     return { nodes: new Map([...n0].filter(([id]) => keepN.has(id))), elements }
-  }, [slice, model.nodes, model.elements, isolated])
-  const sceneIndex = useMemo(() => buildSceneIndex(nodes, elements, model.geomTransfs, ndm), [nodes, elements, model.geomTransfs, ndm])
+  }, [slice, drawn.nodes, drawn.elements, isolated])
+  const sceneIndex = useMemo(() => buildSceneIndex(nodes, elements, drawn.geomTransfs, ndm), [nodes, elements, drawn.geomTransfs, ndm])
   const displayBuffers = useMemo(() => new DisplayBuffers(sceneIndex), [sceneIndex])
   useEffect(() => { displayBuffers.onChange = invalidate; return () => { displayBuffers.onChange = null } }, [displayBuffers, invalidate])
   // The canvas renders on demand: redraw after any store change.
@@ -278,10 +285,13 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
   }, [camera, radius])
 
 
+  // Each request acts once: the effect also re-runs when `fit` changes (a resize, new bounds), which must not move the camera.
+  const handledAction = useRef<number | null>(null)
   useEffect(() => {
-    if (!viewportAction) return
+    if (!viewportAction || handledAction.current === viewportAction.token) return
     const controls = controlsRef.current
     if (!controls) return
+    handledAction.current = viewportAction.token
     const currentOffset = camera.position.clone().sub(controls.target)
     const currentDistance = currentOffset.length() || 1
     if ((viewportAction.kind === 'zoomIn' || viewportAction.kind === 'zoomOut') && camera instanceof OrthographicCameraImpl) {
@@ -323,6 +333,7 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
       />
       {slice && mode.kind === 'plan' && viewSettings.showStoryAbove && viewSettings.showElements && <GhostElements elements={slice.ghostElements} nodes={model.nodes} />}
       <ResultsDriver index={sceneIndex} buffers={displayBuffers} />
+      <ResultHoverTooltip />
       <DiagramLayer buffers={displayBuffers} />
       <ElementsLayer
         index={sceneIndex}
@@ -348,7 +359,7 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
       {viewSettings.showElements && <OpeningGrips />}
       {showReactions && <ReactionsLayer index={sceneIndex} fixes={fixes} />}
       {viewSettings.showSupports && (
-        <SupportsLayer fixes={fixes} nodeMap={nodes} />
+        <SupportsLayer fixes={fixes} nodeMap={nodes} maxSize={supportCap} />
       )}
       {viewSettings.showSupports && <ConstraintsLayer constraints={model.mpConstraints} index={sceneIndex} buffers={displayBuffers} />}
       {!showingResults && <LoadsLayer

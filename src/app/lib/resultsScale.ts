@@ -1,6 +1,7 @@
 import type { Model } from '@/app/types/model'
 import type { RunExtents } from '@/app/types/resultsStorage'
 import type { ScaleKey } from '@/app/types/resultsView'
+import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 
 /** Peak component values that set each result's scale (component labels from compileInputV1). */
 const PEAK_LABELS: Record<2 | 3, Record<Exclude<ScaleKey, 'mode'>, { kind: 'disp' | 'force'; labels: string[] }>> = {
@@ -37,6 +38,9 @@ export interface ModelMetrics {
   trussOnly: boolean
   /** Typical gap between a stud wall's members (the median stud spacing), 0 without walls: the member view's bar size. */
   memberSpacing: number
+  /** Typical stud-wall height (the median), 0 without walls: bounds the diagram size, since a wall model's diagonal (a row of walls, a
+   * long building) says little about how big its members are. */
+  wallHeight?: number
 }
 
 export function modelMetrics(model: Model): ModelMetrics {
@@ -49,17 +53,24 @@ export function modelMetrics(model: Model): ModelMetrics {
   }
   const diagonal = model.nodes.size ? Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) : 0
   const trussOnly = model.elements.size > 0 && [...model.elements.values()].every((el) => /^truss$/i.test(el.eleType))
-  const gaps = [...model.elements.values()].filter((e) => e.eleType === 'studWall').flatMap((e) => {
+  const walls = [...model.elements.values()].filter((e) => e.eleType === 'studWall')
+  const heights = walls.map((e) => (e.args.layout as { height?: number } | undefined)?.height ?? 0).filter((h) => h > 0).sort((a, b) => a - b)
+  const gaps = walls.flatMap((e) => {
     const xs = ((e.args.layout as { studs?: { x: number }[] } | undefined)?.studs ?? []).map((s) => s.x).sort((a, b) => a - b)
     return xs.slice(1).map((x, i) => x - xs[i]).filter((g) => g > 0)
   }).sort((a, b) => a - b)
-  return { ndm: model.config?.ndm === 3 ? 3 : 2, diagonal, trussOnly, memberSpacing: gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0 }
+  return { ndm: model.config?.ndm === 3 ? 3 : 2, diagonal, trussOnly, memberSpacing: gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0, wallHeight: heights.length ? heights[Math.floor(heights.length / 2)] : 0 }
 }
 
-const WALL_PEAKS = { axial: /chord(Left|Right)$/, shear: /^shear$/, moment: /moment(Base|Top)$/ }
+/** In a stud-wall model, the largest diagram value is drawn at most this fraction of the typical wall height. */
+const WALL_DIAGRAM_FRACTION = 0.25
+/** A diagram's peak below this fraction of the case's largest force (or moment) is round-off. */
+const NOISE = 1e-6
+/** Stud-wall pier values bounding what each view draws: P by the wall's base axial force, V by its base shear, M by base and pier moments. */
+const WALL_PEAKS = { axial: /^axial$/, shear: /^shear$/, moment: /^moment$|moment(Base|Top)$/ }
 
 /** Scale (world units per result unit) that draws the run's peak value at a readable size. */
-export function autoScale(key: Exclude<ScaleKey, 'mode'>, extents: RunExtents | null, metrics: ModelMetrics, walls: 'piers' | 'members' = 'piers'): number {
+export function autoScale(key: Exclude<ScaleKey, 'mode'>, extents: RunExtents | null, metrics: ModelMetrics, walls: WallResultsMode = 'wall'): number {
   // Stud-wall members side by side: the largest member force spans just under half a stud spacing, so neighbours don't overlap.
   if (key === 'axial' && walls === 'members' && metrics.memberSpacing > 0) {
     const peak = Math.max(0, ...Object.entries(extents?.studWall ?? {}).filter(([l]) => /^m\d+\.(bottom|top)$/.test(l)).map(([, v]) => Math.abs(v)))
@@ -71,11 +82,22 @@ export function autoScale(key: Exclude<ScaleKey, 'mode'>, extents: RunExtents | 
     const globals = metrics.ndm === 3 ? ['Fxi', 'Fyi', 'Fzi'] : ['Vi', 'Vj']
     peak = Math.hypot(peak, ...globals.map((l) => extents?.force[l] ?? 0))
   }
-  // Stud-wall chord forces draw in the axial view too.
-  // Stud-wall piers draw in the axial (chord forces), shear (bounded by the wall's base shear) and moment views.
-  const wall = WALL_PEAKS[key as keyof typeof WALL_PEAKS]
+  // Stud-wall piers draw P, V and M in the axial, shear and moment views.
+  // Headers draw in Vz and My (members mode); piers in N, V and M.
+  const wall = walls === 'members' && (key === 'shearZ' || key === 'momentY') ? new RegExp(`^h\\d+\\.${key === 'shearZ' ? 'shear' : 'moment'}$`)
+    : walls === 'members' && key !== 'axial' ? null : WALL_PEAKS[key as keyof typeof WALL_PEAKS]
   if (wall) peak = Math.max(peak, ...Object.entries(extents?.studWall ?? {}).filter(([l]) => wall.test(l)).map(([, v]) => Math.abs(v)))
-  const reference = key === 'deformed' ? metrics.diagonal * DEFORMED_FRACTION : metrics.diagonal * DIAGRAM_FRACTION
+  // A result that is zero in this case (beams' Vy under gravity, walls' V without lateral load) is round-off: below 1e-6 of the case's
+  // largest force (or moment) it sets no scale, so its noise isn't drawn kilometres long.
+  if (key !== 'deformed') {
+    const moment = key === 'moment' || key === 'momentY' || key === 'torsion', isMoment = (l: string) => /^[MT]|moment/i.test(l)
+    const all = [...Object.entries(extents?.force ?? {}), ...Object.entries(extents?.studWall ?? {}).filter(([l]) => !/\.x$|^members\./.test(l))]
+    const largest = Math.max(0, ...all.filter(([l]) => isMoment(l) === moment).map(([, v]) => Math.abs(v)))
+    if (peak <= NOISE * largest) peak = 0
+  }
+  // Diagrams: a fraction of the model's size, but in a wall model at most a quarter of a wall's height, so piers, headers and beams stay
+  // within a storey however long the building is.
+  const reference = key === 'deformed' ? metrics.diagonal * DEFORMED_FRACTION : Math.min(metrics.diagonal * DIAGRAM_FRACTION, metrics.wallHeight ? WALL_DIAGRAM_FRACTION * metrics.wallHeight : Infinity)
   return peak > 0 && reference > 0 ? reference / peak : 1
 }
 

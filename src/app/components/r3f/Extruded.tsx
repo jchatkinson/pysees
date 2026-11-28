@@ -1,3 +1,4 @@
+import { isGeneratedJoist } from '@/app/lib/joistElements'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, ExtrudeGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Path, Shape, ShapeUtils, Vector2 } from 'three'
@@ -12,6 +13,7 @@ import { floorFramingBoxes } from '@/app/lib/floors'
 import type { SceneIndex } from './sceneIndex'
 import type { DisplayBuffers } from './displayBuffers'
 import type { WallMemberForce } from '@/app/lib/studBuilding'
+import { hoverHandlers, useHoverable } from './resultHover'
 
 const REAL = new Color('#94a3b8')
 const NOMINAL = new Color('#cbd5e1')
@@ -53,7 +55,8 @@ function MemberGroup({ group, material, selected, onPick }: { group: Group; mate
     e.stopPropagation()
     onPick(group.ids[e.instanceId], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey)
   }
-  return <primitive ref={ref} object={mesh} onClick={onClick} />
+  const hover = useHoverable() ? hoverHandlers((e) => (e.instanceId == null ? null : group.ids[e.instanceId])) : {}
+  return <primitive ref={ref} object={mesh} onClick={onClick} {...hover} />
 }
 
 /** Shells as slabs of their section's thickness about the mid-surface (top, bottom and edge faces), one merged mesh. */
@@ -94,7 +97,7 @@ const WOOD: Record<FramingPart, Color> = { stud: new Color('#d9bf91'), plate: ne
 /** The extruded light-frame layers, in buffer order: whether see-through, and a depth bias pushing it back. Coincident faces (joist tops
  * level with a wall's floor-zone rim, the subfloor slab with a wall's subfloor strip, joist ends against floor rims) then resolve the same
  * way every frame (walls, then floor rims, joists, subfloor) instead of flickering; lines on the floor plane stay over the subfloor. */
-const TENSION = new Color('#2563eb'), COMPRESSION = new Color('#dc2626'), NEUTRAL = new Color('#e7e5e4'), FRAME_GREY = new Color('#d6d3d1')
+const TENSION = new Color('#1d4ed8'), COMPRESSION = new Color('#dc2626'), NEUTRAL = new Color('#f5f5f4'), FRAME_GREY = new Color('#e7e5e4')
 
 const LAYERS = [{ see: false, bias: 0 }, { see: true, bias: 0 }, { see: false, bias: 1 }, { see: false, bias: 2 }, { see: true, bias: 3 }]
 
@@ -120,9 +123,10 @@ function StudWalls({ index, elements, model, selected, onPick, buffers }: { inde
         buf.owner.push(id, id)
       }
     }
-    // Members mode (axial results): framing members coloured by their force on a diverging scale, the rest neutral.
+    // Members mode (axial results): framing members coloured by their force on a diverging scale, the rest pale and the sheathing left out.
+    // The scale is the square root of |force| / peak, so ordinary studs still read beside the model's heaviest post.
     const peak = members ? Math.max(1e-30, ...[...members.values()].flat().flatMap((m) => [Math.abs(m.bottom), Math.abs(m.top)]).filter(Number.isFinite)) : 0
-    const heat = (v: number) => (Number.isFinite(v) ? NEUTRAL.clone().lerp(v >= 0 ? TENSION : COMPRESSION, Math.min(1, Math.abs(v) / peak)) : NEUTRAL)
+    const heat = (v: number) => (Number.isFinite(v) ? NEUTRAL.clone().lerp(v >= 0 ? TENSION : COMPRESSION, Math.min(1, Math.sqrt(Math.abs(v) / peak))) : NEUTRAL)
     const c = index.nodeCoords, at = (r: number) => [c[r * 3], c[r * 3 + 1], c[r * 3 + 2]]
     index.elementIds.forEach((id, e) => {
       if (index.elementKind[e] !== 'wall') return
@@ -140,7 +144,8 @@ function StudWalls({ index, elements, model, selected, onPick, buffers }: { inde
       for (const f of wallFraming(layout, L, H, framingUnit(units?.length, H), framing ?? guessFraming(layout, lumberScale(units, H), !units || !['in', 'ft'].includes(units.length)))) {
         const forces = members?.get(id)
         const m = forces && f.member && forces.find((x) => x.kind === f.member!.kind && Math.abs(x.x - f.member!.x) <= 1e-6 * L)
-        const col = !forces ? (pick ? SELECTED : WOOD[f.part]) : m ? (i: number) => heat(i & 2 ? m.top : m.bottom) : f.part === 'sheathing' ? WOOD.sheathing : FRAME_GREY
+        if (forces && f.part === 'sheathing') continue
+        const col = !forces ? (pick ? SELECTED : WOOD[f.part]) : m ? (i: number) => heat(i & 2 ? m.top : m.bottom) : FRAME_GREY
         box(f.part === 'sheathing' ? skin : solid, v, [f.x0, f.x1, f.y0, f.y1, f.z0, f.z1], col, id)
       }
     })
@@ -170,10 +175,11 @@ function StudWalls({ index, elements, model, selected, onPick, buffers }: { inde
   })), [])
   useEffect(() => () => { for (const m of meshes) m.geometry.dispose() }, [meshes])
   useEffect(() => () => { for (const m of materials) m.dispose() }, [materials])
+  const hoverable = useHoverable()
   return (
     <>
       {meshes.map(({ geometry, owner }, i) => owner.length > 0 && (
-        <mesh key={i} geometry={geometry} material={materials[i]} renderOrder={i} onClick={(e) => { if (e.faceIndex == null) return; e.stopPropagation(); onPick(owner[e.faceIndex], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) }} />
+        <mesh key={i} geometry={geometry} material={materials[i]} renderOrder={i} onClick={(e) => { if (e.faceIndex == null) return; e.stopPropagation(); onPick(owner[e.faceIndex], e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) }} {...(hoverable ? hoverHandlers((e) => (e.faceIndex == null ? null : owner[e.faceIndex])) : {})} />
       ))}
     </>
   )
@@ -196,6 +202,7 @@ export function ExtrudedLayer({ index, elements, buffers }: { index: SceneIndex;
       const kind = index.elementKind[e]
       if (kind !== 'beam' && kind !== 'truss') return
       const el = elements.get(id)
+      if (el && isGeneratedJoist(el)) return // drawn with its floor's framing
       const s = el && memberShape(model, el)
       if (!s) return
       const rows = index.elementNodes[e]

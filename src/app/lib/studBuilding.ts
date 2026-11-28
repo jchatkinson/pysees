@@ -38,12 +38,25 @@ export const WALL_BASE_COMPONENTS: StudWallBaseComponent[] = ['shear', 'axial', 
 export interface WallMemberForce { kind: 'stud' | 'jack' | 'cripple'; x: number; bottom: number; top: number }
 
 /** Columns of a wall's member forces (Carapace's `memberForce` bulk recorder): the counts of studs, jacks and cripples, then x / bottom / top
- * per member. The layout fixes how many: full-height studs (not strictly inside an opening), two jacks per opening, a cripple per stud inside one. */
+ * per member, then the count of header points and x / shear / moment at each. The layout fixes how many: full-height studs (not strictly
+ * inside an opening), two jacks per opening, a cripple per stud inside one; a header segment between each opening's edges and cripples,
+ * with a point at both of its ends. */
 export function studWallMemberLabels(layout: WallLayoutSpec): string[] {
   const tol = 1e-9 * layout.length, openings = layout.openings ?? []
   const inside = layout.studs.filter((s) => openings.some((o) => s.x > o.x0 + tol && s.x < o.x1 - tol)).length
-  const n = layout.studs.length - inside + 2 * openings.length + inside
-  return ['members.studs', 'members.jacks', 'members.cripples', ...Array.from({ length: n }, (_, k) => [`m${k + 1}.x`, `m${k + 1}.bottom`, `m${k + 1}.top`]).flat()]
+  const n = layout.studs.length - inside + 2 * openings.length + inside, h = 2 * (inside + openings.length)
+  return ['members.studs', 'members.jacks', 'members.cripples', ...Array.from({ length: n }, (_, k) => [`m${k + 1}.x`, `m${k + 1}.bottom`, `m${k + 1}.top`]).flat(),
+    'members.headers', ...Array.from({ length: h }, (_, k) => [`h${k + 1}.x`, `h${k + 1}.shear`, `h${k + 1}.moment`]).flat()]
+}
+
+/** A header point (an end of a header segment, wall-local x): shear (positive up on the left of the cut) and moment (sagging positive). */
+export interface WallHeaderForce { x: number; shear: number; moment: number }
+/** A wall's header points from its recorded row (pairs: the two ends of each segment, in x order per opening), or [] when not recorded. */
+export function readWallHeaders(labels: string[], at: (k: number) => number): WallHeaderForce[] {
+  const c = labels.indexOf('members.headers')
+  const n = c < 0 ? NaN : at(c)
+  if (!Number.isInteger(n) || n < 0 || c + 3 * n >= labels.length) return []
+  return Array.from({ length: n }, (_, k) => ({ x: at(c + 1 + 3 * k), shear: at(c + 2 + 3 * k), moment: at(c + 3 + 3 * k) }))
 }
 
 /** A wall's members from its recorded row (`labels` its studWall columns, `at(label)` the value), or [] when not recorded. */

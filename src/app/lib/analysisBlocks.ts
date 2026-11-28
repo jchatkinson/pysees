@@ -296,6 +296,14 @@ const resetModel: AnalysisBlockDef = {
   toStage: () => ({ kind: 'reset', id: 'reset' }),
 }
 
+const installSheathing: AnalysisBlockDef = {
+  id: 'install-sheathing',
+  label: 'Install Stud Wall Sheathing',
+  description: 'Carapace-only. With this block in the analysis, every stud wall starts with its sheathing and floor-zone shear uninstalled, so the analyses before it take gravity down the studs, posts, headers and jacks alone (the hand takedown); here the sheathing is installed, unstressed, and carries the loads applied after it (lateral). Put gravity before it and lateral after it. OpenSees has no equivalent: the export writes nothing for it.',
+  build: () => [],
+  toStage: () => ({ kind: 'installSheathing', id: 'install-sheathing' }),
+}
+
 const wipeAnalysis: AnalysisBlockDef = {
   id: 'wipe-analysis',
   label: 'Wipe Analysis',
@@ -303,7 +311,7 @@ const wipeAnalysis: AnalysisBlockDef = {
   build: () => [ops('wipeAnalysis', [])],
 }
 
-export const ANALYSIS_BLOCKS: AnalysisBlockDef[] = [wholeModelRecorder, runGravityAnalysis, runPushoverAnalysis, runEarthquakeAnalysis, runEigenAnalysis, resetModel, wipeAnalysis]
+export const ANALYSIS_BLOCKS: AnalysisBlockDef[] = [wholeModelRecorder, runGravityAnalysis, runPushoverAnalysis, runEarthquakeAnalysis, runEigenAnalysis, resetModel, installSheathing, wipeAnalysis]
 
 export function getAnalysisBlock(id: string): AnalysisBlockDef | null {
   return ANALYSIS_BLOCKS.find((b) => b.id === id) ?? null

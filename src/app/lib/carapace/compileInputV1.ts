@@ -6,6 +6,7 @@ import { SHELL_MODIFIER_KEYS } from '@/app/lib/shellModifiers'
 import { compileAnalysisSequence, type CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
 import { orientProblem, readOrient } from '@/app/lib/orient'
 import { withLumpedBeamMass } from '@/app/lib/beamMass'
+import { withJoistElements } from '@/app/lib/joistElements'
 import { pathSeries } from '@/app/lib/groundMotion'
 import { eleLoadKind, wallLoadSpec } from '@/app/lib/shells'
 import { diaphragmArgs, isDiaphragm } from '@/app/lib/diaphragms'
@@ -94,6 +95,10 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
 
   if (!model.config) return fail('Model is not initialized.')
   try { model = withLumpedBeamMass(model) } catch (e) { return fail(e instanceof Error ? e.message : String(e)) }
+  // Joist floors in elements mode: their joists as beam-columns tied to their supports, their area loads as beam loads.
+  const joisted = withJoistElements(model)
+  model = joisted.model
+  for (const p of joisted.problems) diagnostics.push({ severity: p.severity, message: p.message, commandIndex: -1 })
   const { ndm, ndf } = model.config!
   if (!((ndm === 2 && ndf === 3) || (ndm === 3 && ndf === 6))) {
     return fail(`Only 2D (ndm=2, ndf=3) and 3D (ndm=3, ndf=6) models are supported by Carapace — this model is ndm=${ndm}, ndf=${ndf}.`)
@@ -1148,6 +1153,7 @@ function compileStage(
 ): W.StageSpec | null {
   if (stage.kind === 'modal') return { kind: 'modal', id: stage.id, modes: stage.modes }
   if (stage.kind === 'reset') return { kind: 'reset', id: stage.id }
+  if (stage.kind === 'installSheathing') return { kind: 'installSheathing', id: stage.id }
   if (stage.kind === 'transient') {
     const c = stage.config
     const damping = c.damping ?? { alphaM: 0, betaK: 0 }

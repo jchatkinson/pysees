@@ -5,7 +5,7 @@ import { applyFraming, framingStiffness, guessFraming, lumberScale, type WallFra
 const E = 9500, ea = E * 38 * 140
 const template: WallLayoutSpec = {
   length: 3600, height: 2440, studs: [0, 400, 1200, 2400, 3600].map((x) => ({ x, ea: x === 0 || x === 3600 ? 3 * ea : ea })),
-  topEa: 2 * ea, topEi: 2 * E * 140 * 38 ** 3 / 12, topDistribution: 'beam', bottomEa: ea, bottomEi: E * 140 * 38 ** 3 / 12,
+  topEa: 2 * ea, topEi: 2 * E * 140 * 38 ** 3 / 12, topDistribution: 'beam', bottomEa: ea, bottomEi: 0.01 * E * 140 * 38 ** 3 / 12,
   openings: [{ x0: 1200, x1: 2400, headHeight: 2100, headerEi: 2 * E * 38 * 235 ** 3 / 12, jackEa: ea, door: false }],
   sheathing: { law: { kind: 'linear', ga: 11000 } }, floor: { depth: 254, ga: 5000, rimEa: 9000 * 32 * 254 },
 }

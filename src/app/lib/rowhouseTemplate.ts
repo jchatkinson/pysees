@@ -11,6 +11,7 @@ import { assignDiaphragms } from '@/app/lib/editor/edit'
 import { drawStudWall, studWallArgs, type DrawnOpening, type StudWallTemplate } from '@/app/lib/studWalls'
 import type { FloorAreaLoadArgs, JoistFloorArgs } from '@/app/lib/floors'
 import { gradeE, lumberScale, sizeOf, type WallFraming } from '@/app/lib/lumber'
+import { joistLineOffsets } from '@/app/lib/joistElements'
 
 /**
  * BC Rowhouse (CMHC Housing Design Catalogue, BC prototypical design; sheets A101–A103, A200–A300, S101–S103): two 2-storey units, each
@@ -21,7 +22,8 @@ import { gradeE, lumberScale, sizeOf, type WallFraming } from '@/app/lib/lumber'
  * Second floor framing (S102), unit 1 (unit 2 mirrored): joists cantilever 610 mm past the south wall and back-span to a (5) 2x12 beam
  * (west wall to the interior bearing wall) and to a (3) 2x12 header across the south end of the stair void (interior wall to party wall);
  * north of those the joists turn east–west, west wall to interior wall and interior wall to party wall north of the stair void. The
- * second-storey south walls stand on the cantilever: their pier ends sit on (2) 2x12 joists modelled as beams (wall, beam).
+ * second-storey south walls stand on the cantilever: its joist floor uses joist elements (`joists: 'elements'`), so every joist is a
+ * beam from the tip over the south wall to the beam, and the walls above bear on their tips.
  */
 
 export const ROWHOUSE_PDF = { url: '/templates/bc-rowhouse-plans.pdf', fileName: 'BC Rowhouse plans.pdf' }
@@ -78,10 +80,11 @@ const BEAMS_U1: { name: string; a: P; b: P; plies: number }[] = [
   { name: '(3) 2x12', a: [INTERIOR_U1[0], 2440], b: [X[2], 2440], plies: 3 },
 ]
 const VOID_NORTH_U1 = 5970
-/** Joist zones of unit 1's second floor (outline, joist angle): the cantilever (N–S), west of the interior wall and north of the stair
- * void (E–W). The stair void (interior wall to party wall, header to 5970) is left open. */
-const ZONES_U1: { name: string; pts: P[]; angle: number }[] = [
-  { name: 'cantilever', angle: 90, pts: [[X[0], Y.D - CANT], [X[2], Y.D - CANT], [X[2], 2440], [INTERIOR_U1[0], 2440], [INTERIOR_U1[0], 3140], [X[0], 3140]] },
+/** Joist zones of unit 1's second floor (outline, joist angle): the cantilever (N–S, as joist elements; 270° so the joist lines start at
+ * the unit's west wall and fall on the south wall's studs), west of the interior wall and north of the stair void (E–W). The stair void
+ * (interior wall to party wall, header to 5970) is left open. */
+const ZONES_U1: { name: string; pts: P[]; angle: number; elements?: boolean }[] = [
+  { name: 'cantilever', angle: 270, elements: true, pts: [[X[0], Y.D - CANT], [X[2], Y.D - CANT], [X[2], 2440], [INTERIOR_U1[0], 2440], [INTERIOR_U1[0], 3140], [X[0], 3140]] },
   { name: 'west', angle: 0, pts: [[X[0], 3140], [INTERIOR_U1[0], 3140], [INTERIOR_U1[0], Y.B], [X[0], Y.B]] },
   { name: 'stair side', angle: 0, pts: [[INTERIOR_U1[0], VOID_NORTH_U1], [X[2], VOID_NORTH_U1], [X[2], Y.B], [INTERIOR_U1[0], Y.B]] },
 ]
@@ -126,7 +129,6 @@ function along(w: { a: P; b: P }, p: P): number | null {
 const at = (w: { a: P; b: P }, x: number): P => { const L = len(w); return [w.a[0] + (w.b[0] - w.a[0]) * x / L, w.a[1] + (w.b[1] - w.a[1]) * x / L] }
 /** Plan points of a wall's pier ends: its ends and its opening edges. */
 const pierPoints = (w: WallDef): P[] => [0, len(w), ...w.openings.flatMap((o) => [o.x0, o.x1])].map((x) => at(w, x))
-const same = (p: P, q: P) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= 1
 
 /** Elastic properties of `plies` × a lumber size about its strong axis (vertical bending: local z is up for a level member). */
 function lumberMember(grade: string, size: string, plies: number) {
@@ -141,24 +143,16 @@ export function rowhouseTemplate(): RowhouseTemplate {
   const beams = units(BEAMS_U1, (x) => ({ ...x, a: mirror(x.a), b: mirror(x.b) }))
   const zones = units(ZONES_U1.map((z) => ({ ...z, unit: 1 })), (z) => ({ ...z, unit: 2, pts: z.pts.map(mirror).reverse() }))
 
-  // Cantilevered joists under every second-floor pier end that has no wall below: tip, the south wall below, back to a beam.
-  const onS1 = (p: P) => S1.some((w) => along(w, p) !== null)
-  const joists: P[][] = []
-  for (const w of S2) for (const tip of pierPoints(w)) {
-    if (onS1(tip) || joists.some((j) => same(j[0], tip))) continue
-    const south = S1.find((x) => x.name.endsWith('south') && Math.abs(x.a[1] - (tip[1] + CANT)) <= 1 && along(x, [tip[0], tip[1] + CANT]) !== null)
-    const beam = beams.find((m) => along(m, [tip[0], m.a[1]]) !== null && m.a[1] > tip[1])
-    if (!south || !beam) throw new Error(`rowhouse: no support for the cantilever at ${tip}`)
-    joists.push([tip, [tip[0], tip[1] + CANT], [tip[0], beam.a[1]]])
-  }
+  // The cantilever zones' joist lines (x across the zone, angle 270: from its west edge every 400, as `withJoistElements` lays them).
+  const joistXs = zones.filter((z) => z.elements).flatMap((z) => { const xs = z.pts.map((p) => p[0]); return joistLineOffsets(Math.min(...xs), Math.max(...xs), 400) })
 
-  // Main floor walls, with studs wherever something lands on them (a pier end above, a beam or joist, a floor corner).
-  const landing: P[] = [...S2.flatMap(pierPoints), ...beams.flatMap((m) => [m.a, m.b]), ...joists.flat(), ...zones.flatMap((z) => z.pts)]
+  // Main floor walls, with studs wherever something lands on them (a pier end above, a beam, a joist, a floor corner).
+  const landing: P[] = [...S2.flatMap(pierPoints), ...beams.flatMap((m) => [m.a, m.b]), ...joistXs.map((x): P => [x, Y.D]), ...joistXs.map((x): P => [x, Y.C]), ...zones.flatMap((z) => z.pts)]
   for (const w of S1) {
     const studs = landing.map((p) => along(w, p)).filter((x): x is number => x !== null && x > 1 && x < len(w) - 1)
     drawStudWall(b, w.a, w.b, 0, FLOOR, w.interior ? INTERIOR : WALL, `S1 ${w.name}`, { openings: w.openings, studs })
   }
-  // Beams and cantilevered joists as elastic members at the floor (nodes merge with the walls' top stations).
+  // Beams as elastic members at the floor (nodes merge with the walls' top stations), with a node under every joist line.
   const frame = (pts: P[], member: ReturnType<typeof lumberMember>) => {
     for (let i = 0; i + 1 < pts.length; i++) {
       const n0 = b.node([pts[i][0], pts[i][1], FLOOR]), n1 = b.node([pts[i + 1][0], pts[i + 1][1], FLOOR])
@@ -167,22 +161,10 @@ export function rowhouseTemplate(): RowhouseTemplate {
     }
   }
   for (const m of beams) {
-    const xs = [0, len(m), ...joists.map((j) => along(m, j[2])).filter((x): x is number => x !== null)]
+    const xs = [0, len(m), ...joistXs.map((x) => along(m, [x, m.a[1]])).filter((x): x is number => x !== null)]
     frame([...new Set(xs.map(Math.round))].sort((p, q) => p - q).map((x) => at(m, x)), lumberMember('o86-dfl', '2x12', m.plies))
   }
-  const joist = lumberMember('o86-spf', '2x12', 2)
-  for (const j of joists) frame(j, joist)
-  // A 2x12 rim across the cantilever tips under each wall that stands on them, with nodes at most 400 apart, so the wall bears along
-  // the rim (which spreads its studs' load to the cantilevers by bending) rather than only at the tips.
-  const rim = lumberMember('o86-spf', '2x12', 1)
-  for (const w of S2) {
-    const tips = [...new Set(joists.map((j) => along(w, j[0])).filter((x): x is number => x !== null).map(Math.round))].sort((p, q) => p - q)
-    if (tips.length < 2) continue
-    const xs = tips.flatMap((x, i) => { if (i === 0) return [x]; const n = Math.ceil((x - tips[i - 1]) / 400); return Array.from({ length: n }, (_, k) => Math.round(tips[i - 1] + (x - tips[i - 1]) * (k + 1) / n)) })
-    frame(xs.map((x) => at(w, x)), rim)
-  }
-
-  // Second floor walls: pier ends held down to the wall below or to a cantilevered joist.
+  // Second floor walls: pier ends held down to the wall below or to a cantilevered joist (the compiler finds the joist tips under them).
   for (const w of S2) drawStudWall(b, w.a, w.b, FLOOR, ROOF, WALL, `S2 ${w.name}`, { openings: w.openings })
 
   // Rigid diaphragms at the second floor and roof over every wall's top nodes and the floor members.
@@ -192,14 +174,14 @@ export function rowhouseTemplate(): RowhouseTemplate {
   const d = new DrawBatch(withDiaphragms)
 
   // Joist floors: the second-floor zones and each unit's roof (E–W between grids 1/3/5, over the cantilever too).
-  const floor = (label: string, pts: P[], z: number, angle: number) => {
+  const floor = (label: string, pts: P[], z: number, angle: number, elements = false) => {
     const nodes = pts.map((p) => d.node([p[0], p[1], z]))
     const id = d.model.nextIds.element
-    const args: JoistFloorArgs = { label, angle, spacing: 400, joist: { grade: 'o86-spf', size: '2x12', plies: 1 }, continuity: 'continuous', subfloor: 16 }
+    const args: JoistFloorArgs = { label, angle, spacing: 400, joist: { grade: 'o86-spf', size: '2x12', plies: 1 }, continuity: 'continuous', subfloor: 16, ...(elements ? { joists: 'elements' as const } : {}) }
     d.writeRaw({ kind: 'element', entity: { id, eleType: 'joistFloor', nodes, args: args as unknown as Record<string, unknown> } })
     return id
   }
-  const floors = zones.map((z) => floor(`U${z.unit} second floor, ${z.name}`, z.pts, FLOOR, z.angle))
+  const floors = zones.map((z) => floor(`U${z.unit} second floor, ${z.name}`, z.pts, FLOOR, z.angle, z.elements))
   const roofs = [floor('U1 roof', [[X[0], Y.D - CANT], [X[2], Y.D - CANT], [X[2], Y.B], [X[0], Y.B]], ROOF, 0), floor('U2 roof', [[X[2], Y.C - CANT], [X[4], Y.C - CANT], [X[4], Y.A], [X[2], Y.A]], ROOF, 0)]
 
   // Patterns: dead, live, snow on the floors; earthquake X and Y at the diaphragm masters. Both lateral patterns ramp in the second stage
@@ -222,6 +204,7 @@ export function rowhouseTemplate(): RowhouseTemplate {
   const analysisCommands: AnalysisCommand[] = [
     { type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: { directory: 'out' } },
     { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: [1, 2, 3], steps: 5, holdLoads: 'Yes', algorithm: 'Newton', tol: 1e-7, maxIter: 100 } },
+    { type: 'ANALYSIS_BLOCK', blockId: 'install-sheathing', params: {} },
     { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: [4, 5], steps: 10, holdLoads: 'Yes', algorithm: 'Newton', tol: 1e-7, maxIter: 100 } },
   ]
   const over = 1500

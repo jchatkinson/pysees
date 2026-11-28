@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useModalResults } from '@/app/lib/resultsStorage/useModalResults'
-import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
+import { useCaseBase, useCurrentCase } from '@/app/lib/resultsStorage/useCases'
 import { modeTranslationPeak, nodeRows, readModeShape } from '@/app/lib/modal'
 import { autoModeScale, autoScale, modelMetrics } from '@/app/lib/resultsScale'
 import type { DisplayBuffers } from './displayBuffers'
@@ -44,6 +44,7 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
   const source = useResultsSource(runId)
   const modal = useModalResults(type === 'mode' ? runId : null)
   const { current, series } = useCurrentCase()
+  const base = useCaseBase()
   // Autoscale from the selected case alone: a gravity case and a pushover case differ by orders of magnitude.
   const first = series?.first
   const last = series ? series.first + series.count - 1 : undefined
@@ -61,8 +62,8 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
     if (type === 'none' || !source) { buffers.reset(); buffers.resetDiagram(); buffers.publishWallMembers(null); return }
     let live = true
     // Smooth playback sits between two steps: blend their rows (linear in every recorded column).
-    const next = stepFrac > 0 && blendedRow ? source.get(step + 1) : Promise.resolve(null)
-    Promise.all([source.get(step), next, source.extents(first === undefined || last === undefined ? undefined : { first, last })]).then(([frame, nextFrame, extents]) => {
+    const next = stepFrac > 0 && blendedRow ? source.getSince(step + 1, base) : Promise.resolve(null)
+    Promise.all([source.getSince(step, base), next, source.extents(first === undefined || last === undefined ? undefined : { first, last })]).then(([frame, nextFrame, extents]) => {
       if (!live) return
       if (!frame) { buffers.reset(); buffers.resetDiagram(); return }
       const row = nextFrame && blendedRow ? blendRows(frame.row, nextFrame.row, stepFrac, blendedRow) : frame.row
@@ -93,7 +94,7 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
         : null)
     }).catch(() => { if (live) { buffers.reset(); buffers.resetDiagram(); buffers.publishWallMembers(null) } })
     return () => { live = false }
-  }, [index, buffers, source, type, step, stepFrac, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, first, last, contour, contourDeformed, contourValues, setContourRange, walls])
+  }, [index, buffers, source, type, step, stepFrac, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, first, last, contour, contourDeformed, contourValues, setContourRange, walls, base])
 
   // Mode shapes: the stored shape scaled by cos(phase), through the same deformed-shape drawing as a step's displacements.
   useEffect(() => {

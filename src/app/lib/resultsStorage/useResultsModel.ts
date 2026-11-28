@@ -1,0 +1,11 @@
+import { useAppStore } from '@/app/store/useAppStore'
+import { withJoistElements } from '@/app/lib/joistElements'
+import type { Model } from '@/app/types/model'
+
+/** The model results are drawn on: while a run is shown, the authored model plus what the compiler generated for it (joist elements),
+ * so their recorded forces have elements to draw on. Cached per model, so every caller shares one. */
+export function useResultsModel(): Model {
+  const model = useAppStore((s) => s.model)
+  const shown = useAppStore((s) => s.resultsView.runId !== null)
+  return shown ? withJoistElements(model).model : model
+}

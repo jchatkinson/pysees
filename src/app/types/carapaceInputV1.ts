@@ -106,6 +106,7 @@ export type StageSpec =
     }
   | { kind: 'modal'; id: string; modes: number }
   | { kind: 'reset'; id: string }
+  | { kind: 'installSheathing'; id: string }
   | { kind: 'transient'; id: string; steps: number; dt: number; damping: { alphaM: number; betaK: number; modalAnchors?: ModalDampingAnchors }; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec }
 /** Recorder channels stored by the browser results worker. Acceleration and velocity are relative to the ground. */
 export type RecorderSpecWire =

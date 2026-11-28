@@ -5,7 +5,7 @@ import { Input } from '@/app/components/ui/input'
 import { Label } from '@/app/components/ui/label'
 import { Button } from '@/app/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
-import { ArrowLeft, FilePlus, FolderOpen } from 'lucide-react'
+import { ArrowLeft, ClipboardCheck, FilePlus, FolderOpen } from 'lucide-react'
 import { useAppStore } from '@/app/store/useAppStore'
 import { UNIT_PRESETS, type BaseUnits, type UnitPrefs } from '@/app/lib/units/units'
 import { canImport, readScriptFile } from '@/app/lib/project/open'
@@ -42,12 +42,13 @@ import { StudBuildingForm } from '@/app/components/StudBuildingForm'
 import { GridTemplateForm } from '@/app/components/GridTemplateForm'
 import { studBuildingTemplate } from '@/app/lib/studBuildingTemplate'
 import { rowhouseTemplate, ROWHOUSE_PDF } from '@/app/lib/rowhouseTemplate'
+import { loadPathTemplate } from '@/app/lib/studWallTestTemplate'
 import { putPdf } from '@/app/lib/underlays/fileStore'
 import type { StudBuildingParams } from '@/app/types/model'
 
 const NO_UNITS = 'none'
 
-type Choice = 'new' | 'load' | 'grid' | 'momentCurvature' | 'cantilever' | 'frame' | 'frame3d' | 'plate' | 'precastWall' | 'tower' | 'studBuilding' | 'rowhouse'
+type Choice = 'new' | 'load' | 'grid' | 'momentCurvature' | 'cantilever' | 'frame' | 'frame3d' | 'plate' | 'precastWall' | 'tower' | 'studBuilding' | 'rowhouse' | 'studTests'
 
 interface CardProps {
   title: string
@@ -220,6 +221,9 @@ function InitDialog() {
       initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels })
     } else if (choice === 'rowhouse') {
       void createRowhouse()
+    } else if (choice === 'studTests') {
+      const t = loadPathTemplate()
+      initModel(t.ndm, t.ndf, { units: t.units, unitPrefs: { force: 'kN', stress: 'MPa' }, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels, gridlines: t.gridlines })
     } else if (choice === 'tower') {
       const t = towerTemplate(tower)
       initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels })
@@ -246,6 +250,7 @@ function InitDialog() {
     tower: 'Tower',
     studBuilding: 'Stud-wall building',
     rowhouse: 'BC Rowhouse',
+    studTests: 'Stud-wall load paths',
   }
 
   return (
@@ -310,6 +315,7 @@ function InitDialog() {
               <Card title="Tower" description="Large flat-slab building: frame plus meshed shell slabs at every level. A stress test." image={towerImg} onClick={() => select('tower')} />
               <Card title="Stud-wall building" description="Multistorey light-frame box with floors, openings, anchorage and lateral loads." image={studBuildingImg} onClick={() => select('studBuilding')} />
               <Card title="BC Rowhouse" description="Two-unit, two-storey wood-frame rowhouse from a real drawing set, with its plans as underlays." image={rowhouseImg} onClick={() => select('rowhouse')} />
+              <Card title="Stud-wall load paths" description="Twenty-one framing scenarios side by side (posts, headers, girders, transfers, waterfalls, a skewed room, a wall on cantilevered joists, a four-wall junction) to check against hand takedowns." icon={<ClipboardCheck />} onClick={() => select('studTests')} />
             </div>
             </div>
           </>
@@ -654,6 +660,17 @@ function InitDialog() {
                   <li>Not modelled yet: two-sided shear walls (SW2-B), the gable roof and wall self-weight.</li>
                 </ul>
                 {studError && <p className="text-xs text-destructive">{studError}</p>}
+              </div>
+            )}
+
+            {choice === 'studTests' && (
+              <div className="grid gap-2 py-1 text-sm">
+                <p>A test rig of common light-frame conditions, side by side along X on grid A (grid lines T1–T21 mark each scenario), in N, mm.</p>
+                <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-1">
+                  <li>T1 three-storey wall, T2 window and door, T3 post under a beam, T4 post onto a header, T5 misaligned studs, T6 point load between studs (direct and beam top plate), T7 girder on an end post, T8 interior bearing wall under a continuous floor, T9 wall on a transfer beam, T10 offset openings, T11 gravity and wind, T12–T14 waterfalls (two point loads down a stack of headers: even, uneven, between studs), T15 trapezoid room with a skewed bearing wall, T16 wall on cantilevered joists (joist elements), T17 wall partly on a beam, T18 transfer beam with a point load, T19 shorter wall in the stack with wind (uplift onto a header), T20 opening mid-stack, T21 four walls at a common post.</li>
+                  <li>2x6 S-P-F at 400, direct top plates, O86 bearing; walls braced out of plane at their tops.</li>
+                  <li>Dead and Live run with the sheathing uninstalled (gravity down the framing, as a hand takedown), then the sheathing is installed and Wind runs. View stud and post forces in the axial view's Members mode.</li>
+                </ul>
               </div>
             )}
 

@@ -4,5 +4,32 @@
 - [ ] Results tab: add a play/run button and a clear results button.
 
 ## Joist floors
-- [ ] Angled joists give a false warning. Example: set the BC Rowhouse roof to 45° and you get "32 joist strips of floor 93 bear on fewer than two walls or beams and carry no load." Every joist still spans to a wall, so the strip-to-bearing check (`floorTransferRows`, `lib/floors.ts`) is probably wrong for angled joists. If strips really do drop load, it should be an error, not a warning.
+- [x] Angled joists / skewed walls: a wall or beam that crosses the joists at any angle (not within 5° of them) now bears each strip where its centre line crosses it (`floorTransferRows`; test T15, trapezoid room). The rowhouse roof at 45° carries every strip.
+- [ ] Strips that end at an edge with no wall (e.g. the rowhouse stair side at 45°, against the void) still drop their load with a warning; should that be an error?
+- [ ] Skewed-support strips are solved in PySees and sent as wall top-line loads, not Carapace floor rows (Carapace rows take square supports only). Fine for statics; move into Carapace if its floor transfer grows (e.g. flexible supports).
+- [x] Joist floors: Static (default) or Elements (`joists` arg, `FloorCard`). Elements generates beam-columns per joist line at compile time (`lib/joistElements.ts`), tied in Z to the wall tops / beam nodes; walls can stand on them (T16, wall on cantilevered joists).
+- [ ] Elements mode, first pass limits: joists along X or Y only; a joist between studs is tied to the nearest top-plate node (warning) — needs Carapace attach points on the top plate between stations; a beam crossed away from its nodes is an error (split it); joist nodes are held in plan, so a wall standing on joists sends its lateral load to ground there (warning) until the floor's diaphragm holds them; OpenSees export still uses the static transfer; the FloorCard takedown table is the static estimate.
+- [ ] Joist floor as its own diaphragm (rigid / flexible, Ga from sheathing and nailing, chords from the rim); separate setting from Static/Elements.
+
+## Stud-wall scenarios (from the Discord list)
+- [x] "X" walls with a common post: four walls radiating from the junction, their top corners tied in Z by `equalDOF` (T21). Not tried yet: a storey above, where an upper wall's corner bears on two coincident lower corners.
+- [x] Full-height opening and double-height void: modelled as separate walls, not needed.
+- [x] Wall partly on a beam (T17), transfer beam with a point load (T18), shorter wall in the stack with wind (T19), opening mid-stack (T20); a wall drawn off the edge gives the "stands on nothing" error (test only, `studWallTakedown.test.ts`).
 - [ ] Joist floor inputs (`FloorCard`) should show units.
+
+## ETABS-style UI (from `docs/etabs/ui-comparison.md`, in priority order)
+- [ ] Right-click context menu in the viewport (Properties, Select similar, Isolate, Delete, Assign ▸, Member detail after a run), plus a hover readout in `ActionBar` (id, type, section).
+- [ ] Load combinations (factor × pattern/stage) and envelopes (max/min), combined from stored results; result views pick a case, combination or envelope.
+- [ ] Select by property, material, element type, story or current plane; previous selection; invert. Named groups saved in the project (`entity` directive).
+- [ ] Member detail window: N/V/M (T, Vz/My in 3D) and deflection along a member, with a draggable station cursor and max/min.
+- [ ] Precise drawing: type a length or a dx,dy offset while drawing a frame; snap to intersections, perpendicular, element ends and nearest point; a snap toggle bar in `DrawOptions`; quick braces (X/V/Λ/diagonal) in elevations.
+- [ ] Warn before an edit deletes results ("Editing will delete results", with an option to stop warning). Run (F5) and Clear results are already listed under Results.
+- [ ] Editable model tables (nodes, elements, supports, loads, sections): sort, filter, edit in the cell, paste from Excel, CSV export; edits go through `applyModelWrite`.
+- [ ] Fuller Assign menu: shell area loads on selected shells, frame end releases (diagnostic where OpenSees/Carapace can't express them), local axis rotation (`vecxz`), diaphragms on selected nodes or a story.
+- [ ] Colour elements by section, material, type, story or group, with a legend; overlays for local axes, releases and diaphragms.
+
+## Shell design and reporting
+- [ ] Pier and spandrel assignment (label the selected shells/frames) and reporting: integrated forces (P, V2, V3, T, M2, M3) at the top and bottom of each pier and at the ends of each spandrel, per step/case.
+- [ ] Section cuts: a cut defined by a plane or a polyline through the model, with forces integrated across the cut (shells and frames), reported in local or global axes.
+- [ ] Slab strips (SAFE style): drawn strips with a width in layer A/B directions; the moments and shears in each strip are integrated from shell results and shown as strip diagrams.
+- [ ] Shell area springs (subgrade modulus): linear, compression-only, and nonlinear (a user-defined force–deflection curve), assigned to selected shells.

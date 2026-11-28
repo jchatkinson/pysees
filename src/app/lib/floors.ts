@@ -8,7 +8,7 @@ import { gradeE, lumberScale, sizeOf } from '@/app/lib/lumber'
  * direction at a fixed spacing. It has no stiffness; it carries gravity one way to the stud walls it bears on (Carapace's floor transfer,
  * hand-calculation reactions). The joists run in their direction over the whole outline whatever its shape: each joist line is a strip
  * of tributary width `spacing`, spanning from edge to edge of the polygon (several pieces where the outline is concave), bearing on every
- * stud wall below that crosses it at right angles.
+ * stud wall or beam below that its centre line crosses (square to the joists or skewed; not one running along them).
  */
 export interface JoistFloorArgs {
   label?: string
@@ -21,6 +21,9 @@ export interface JoistFloorArgs {
   continuity: 'simple' | 'continuous'
   /** Subfloor thickness (model length), drawn over the joists and counted in the floor depth. */
   subfloor?: number
+  /** `static` (default): strips on rigid supports, solved by statics. `elements`: each joist line becomes elastic beam-columns at compile
+   * time (`lib/joistElements.ts`), tied vertically to what it bears on, so supports settle and walls can stand on the joists. */
+  joists?: 'static' | 'elements'
 }
 /** A `floorLoad` pattern child on a joist floor: loads per unit area over the whole floor (downward positive). */
 export interface FloorAreaLoadArgs { floor: number; loads: { kind: 'area'; w: number }[] }
@@ -36,7 +39,7 @@ export function floorFrame(model: Model, e: ElementEntity): { d: P2; n: P2; st: 
   const a = joistFloorArgs(e.args)
   const pts = e.nodes.map((id) => model.nodes.get(id)?.coords)
   if (pts.length < 3 || pts.some((p) => !p)) return null
-  const r = (a.angle * Math.PI) / 180, d: P2 = [Math.cos(r), Math.sin(r)], n: P2 = [-d[1], d[0]]
+  const r = (a.angle * Math.PI) / 180, clean = (v: number) => (Math.abs(v) < 1e-12 ? 0 : v), d: P2 = [clean(Math.cos(r)), clean(Math.sin(r))], n: P2 = [-d[1], d[0]] // 90° gives exact axes
   const st = pts.map((p): P2 => [p![0] * d[0] + (p![1] ?? 0) * d[1], p![0] * n[0] + (p![1] ?? 0) * n[1]])
   return { d, n, st, z: pts.reduce((s, p) => s + (p![2] ?? 0), 0) / pts.length }
 }
@@ -71,10 +74,15 @@ export function floorStrips(st: P2[], spacing: number): { t0: number; t1: number
 /** Frame elements a floor can bear on: beam-columns (two nodes). */
 export const isFloorBeam = (e: ElementEntity) => /BeamColumn$/i.test(e.eleType) && e.nodes.length === 2
 
-/** A stud wall's top line or a beam the floor can bear on: perpendicular to the joists, at the floor's level. `wall` or `beam` (its
- * element and end nodes) says which. */
-interface Bearing { wall?: number; beam?: { element: number; i: number; j: number }; s: number; ta: number; tb: number; L: number; sign: 1 | -1 }
-function bearings(model: Model, f: NonNullable<ReturnType<typeof floorFrame>>, tol: number): Bearing[] {
+/** A stud wall's top line or a beam the floor can bear on: crossing the joists (square or skewed), at the floor's level. `wall` or `beam`
+ * (its element and end nodes) says which. `s` is where it crosses the joist line `ta` (its start), `k` = ds/dt along it (0 when square to
+ * the joists), `across` the t it gains per unit length (±1 when square). */
+export interface Bearing { wall?: number; beam?: { element: number; i: number; j: number }; s: number; k: number; ta: number; tb: number; L: number; across: number }
+/** A wall within this angle of the joists runs along them, not across: it carries none of them. */
+const MIN_ACROSS = Math.sin((5 * Math.PI) / 180)
+/** Where the bearing crosses the joist line `t`. */
+export const sAt = (b: Bearing, t: number) => b.s + (t - b.ta) * b.k
+export function bearings(model: Model, f: NonNullable<ReturnType<typeof floorFrame>>, tol: number): Bearing[] {
   const out: Bearing[] = []
   for (const w of model.elements.values()) {
     const wall = isStudWall(w.eleType), beam = !wall && isFloorBeam(w)
@@ -85,9 +93,9 @@ function bearings(model: Model, f: NonNullable<ReturnType<typeof floorFrame>>, t
     const dx = b[0] - a[0], dy = (b[1] ?? 0) - (a[1] ?? 0), L = Math.hypot(dx, dy)
     if (!(L > 0)) continue
     const along = (dx * f.d[0] + dy * f.d[1]) / L, across = (dx * f.n[0] + dy * f.n[1]) / L
-    if (Math.abs(along) > 1e-3) continue // parallel (or skew) to the joists: carries none of them
+    if (Math.abs(across) < MIN_ACROSS) continue // along the joists: carries none of them
     const s = a[0] * f.d[0] + (a[1] ?? 0) * f.d[1], ta = a[0] * f.n[0] + (a[1] ?? 0) * f.n[1]
-    out.push({ ...(wall ? { wall: w.id } : { beam: { element: w.id, i: na, j: nb } }), s, ta, tb: ta + across * L, L, sign: across > 0 ? 1 : -1 })
+    out.push({ ...(wall ? { wall: w.id } : { beam: { element: w.id, i: na, j: nb } }), s, k: Math.abs(along) <= 1e-3 ? 0 : along / across, ta, tb: ta + across * L, L, across })
   }
   return out
 }
@@ -103,7 +111,9 @@ export interface FloorTransfer { rows: FloorLoadArgs[]; problems: string[]; wall
 /**
  * A floor load as one row per joist strip piece: its bounds the strip, its supports the bearings the strip's centre line crosses inside
  * the piece (a wall loaded over the strip's width, kept within the wall), its loads the floor's. Strips with fewer than two bearing lines
- * can't span and are reported (a cantilever past the last support is fine: it bears on two).
+ * can't span and are reported (a cantilever past the last support is fine: it bears on two). A skewed wall or beam supports the strip
+ * where its centre line crosses it; the strip's width lands on the wall over width / |across| of its length. Strips on a skewed
+ * support or a beam are solved here (Carapace's rows take square walls only).
  */
 export function floorTransferRows(model: Model, floorId: number, loads: FloorAreaLoadArgs['loads']): FloorTransfer {
   const e = model.elements.get(floorId)
@@ -121,30 +131,31 @@ export function floorTransferRows(model: Model, floorId: number, loads: FloorAre
   for (const strip of floorStrips(f.st, a.spacing)) {
     const tc = (strip.t0 + strip.t1) / 2, w = strip.t1 - strip.t0
     for (const [s0, s1] of strip.chords) {
-      const crossing = all.filter((b) => b.s >= s0 - tol && b.s <= s1 + tol && tc >= Math.min(b.ta, b.tb) - tol && tc <= Math.max(b.ta, b.tb) + tol)
+      const crossing = all.filter((b) => { const s = sAt(b, tc); return s >= s0 - tol && s <= s1 + tol && tc >= Math.min(b.ta, b.tb) - tol && tc <= Math.max(b.ta, b.tb) + tol })
       // A wall shorter than the strip can't take its full width (Carapace splits strips where supports end); it is left out and reported.
       // A beam takes the strip's reaction as a point load, so any piece of it the centre line crosses will do (one per line).
-      const walls = crossing.filter((b) => b.wall !== undefined && b.L >= w - tol)
+      const walls = crossing.filter((b) => b.wall !== undefined && b.L * Math.abs(b.across) >= w - tol)
       short += crossing.filter((b) => b.wall !== undefined).length - walls.length
-      const beams = crossing.filter((b, i, list) => b.beam && !walls.some((x) => Math.abs(x.s - b.s) <= tol) && list.findIndex((x) => x.beam && Math.abs(x.s - b.s) <= tol) === i)
+      const near = (x: Bearing, b: Bearing) => Math.abs(sAt(x, tc) - sAt(b, tc)) <= tol
+      const beams = crossing.filter((b, i, list) => b.beam && !walls.some((x) => near(x, b)) && list.findIndex((x) => x.beam && near(x, b)) === i)
       const on = [...walls, ...beams]
-      const levels = [...new Set(on.map((b) => b.s))].sort((p, q) => p - q).filter((x, i, l) => i === 0 || x - l[i - 1] > tol)
+      const levels = [...new Set(on.map((b) => sAt(b, tc)))].sort((p, q) => p - q).filter((x, i, l) => i === 0 || x - l[i - 1] > tol)
       if (levels.length < 2) { unsupported++; continue }
       strips++
-      // Wall-local x of the strip's start, shifted so the strip's width stays on the wall.
-      const startOn = (b: Bearing) => Math.min(Math.max((tc - b.ta) * b.sign - w / 2, 0), b.L - w)
-      if (!beams.length) {
-        const supports = walls.map((b) => { const x0 = startOn(b); return { s: Math.min(Math.max(b.s, s0), s1), t0: strip.t0, t1: strip.t1, wall: b.wall!, xAtT0: b.sign > 0 ? x0 : x0 + w, reversed: b.sign < 0 } })
+      // Wall-local x of the strip's start and the length its width covers (width / |across|), shifted so it stays on the wall.
+      const onWall = (b: Bearing) => { const len = w / Math.abs(b.across), x0 = Math.min(Math.max((tc - b.ta) / b.across - len / 2, 0), b.L - len); return { x0, len } }
+      if (!beams.length && walls.every((b) => b.k === 0)) {
+        const supports = walls.map((b) => { const { x0 } = onWall(b); return { s: Math.min(Math.max(b.s, s0), s1), t0: strip.t0, t1: strip.t1, wall: b.wall!, xAtT0: b.across > 0 ? x0 : x0 + w, reversed: b.across < 0 } })
         rows.push({ bounds: [s0, s1, strip.t0, strip.t1], continuity: a.continuity, loads: loads.map((l) => ({ kind: 'area' as const, w: l.w, region: undefined })), supports })
         continue
       }
       const R = stripReactions(levels.map((l) => Math.min(Math.max(l, s0), s1)), s0, s1, total, a.continuity === 'continuous')
       levels.forEach((lv, i) => {
-        const at = on.filter((b) => Math.abs(b.s - lv) <= tol)
+        const at = on.filter((b) => Math.abs(sAt(b, tc) - lv) <= tol)
         for (const b of at) {
           const share = R[i] / at.length
-          if (b.wall !== undefined) { const x0 = startOn(b); wallLines.push({ wall: b.wall, x0, x1: x0 + w, q: share }); continue }
-          const xi = Math.min(Math.max(((tc - b.ta) * b.sign) / b.L, 0), 1), F = share * w
+          if (b.wall !== undefined) { const { x0, len } = onWall(b); wallLines.push({ wall: b.wall, x0, x1: x0 + len, q: (share * w) / len }); continue }
+          const xi = Math.min(Math.max((tc - b.ta) / b.across / b.L, 0), 1), F = share * w
           for (const [node, part] of [[b.beam!.i, 1 - xi], [b.beam!.j, xi]] as const) {
             const prev = nodal.get(node)
             nodal.set(node, { beam: b.beam!.element, fz: (prev?.fz ?? 0) + F * part })

@@ -5,6 +5,7 @@ import { isShell } from '@/app/lib/commands/tables'
 import { toVec3 } from './utils'
 import { isStudWall, studWallArgs, wallBaseNodes } from '@/app/lib/studWalls'
 import { wallPiers } from '@/app/lib/studBuilding'
+import type { WallLayoutSpec } from '@/app/carapace/wasm/carapace_wasm'
 import { diaphragmArgs, diaphragmOutline, isDiaphragm } from '@/app/lib/diaphragms'
 import { isJoistFloor } from '@/app/lib/floors'
 
@@ -103,7 +104,7 @@ export interface SceneIndex {
   wallPiers: { e: number; chords: WallChords; u0: number; u1: number; width: number; pier: number }[]
   /** Stud walls, for member results: element row, chords, length, framing top as a fraction of the corner height (below a floor
    * zone), and each opening's edges and head (wall-local length). */
-  studWalls: { e: number; chords: WallChords; length: number; framing: number; height: number; openings: { x0: number; x1: number; head: number }[] }[]
+  studWalls: { e: number; chords: WallChords; length: number; framing: number; height: number; openings: { x0: number; x1: number; head: number }[]; layout: WallLayoutSpec }[]
 }
 
 /** Line spans of an element: a chain of `n - 1`, or for a shell the closed outline of `n`. */
@@ -167,7 +168,7 @@ export function buildSceneIndex(
         const wc: WallChords = { bottom: rowsOf(chords.bottom), top: rowsOf(chords.top) }
         const c = (r: number) => [nodeCoords[r * 3], nodeCoords[r * 3 + 1], nodeCoords[r * 3 + 2]]
         const H = Math.hypot(...c(corners[3]).map((v, k) => v - c(corners[0])[k])) || layout.height
-        studWallList.push({ e: elementIds.length - 1, chords: wc, length: layout.length, framing: Math.min(1, layout.height / H), height: H, openings: (layout.openings ?? []).map((o) => ({ x0: o.x0, x1: o.x1, head: o.headHeight })) })
+        studWallList.push({ e: elementIds.length - 1, chords: wc, length: layout.length, framing: Math.min(1, layout.height / H), height: H, openings: (layout.openings ?? []).map((o) => ({ x0: o.x0, x1: o.x1, head: o.headHeight })), layout })
         wallPiers(layout).forEach((p, i) => wallPierList.push({ e: elementIds.length - 1, chords: wc, u0: p.start / layout.length, u1: p.end / layout.length, width: p.width, pier: i + 1 }))
       }
     }

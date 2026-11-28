@@ -30,6 +30,13 @@ export interface CurrentCase {
   series: CaseInfo | null
 }
 
+/** The step results are measured from: with `caseOnly`, the last step before the selected case (null for the first case, or when off). */
+export function useCaseBase(): number | null {
+  const caseOnly = useAppStore((s) => s.resultsView.caseOnly)
+  const { series } = useCurrentCase()
+  return caseOnly && series && series.first > 0 ? series.first - 1 : null
+}
+
 export function useCurrentCase(): CurrentCase {
   const runId = useAppStore((s) => s.resultsView.runId)
   const caseStage = useAppStore((s) => s.resultsView.caseStage)

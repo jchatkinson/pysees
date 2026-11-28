@@ -4,6 +4,7 @@ import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
 import { caseResultExtrema, type ResultExtrema, type ResultExtreme } from '@/app/lib/resultsExtrema'
 import { buildSceneIndex } from './r3f/sceneIndex'
+import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
 import { SHELL_RESULTANT_LABELS } from '@/app/lib/shellContour'
 import type { ResultType } from '@/app/types/resultsView'
 import { useResultFormat } from '@/app/lib/useResultFormat'
@@ -17,7 +18,7 @@ export function ResultExtremaOverlay() {
   const type = useAppStore((s) => s.resultsView.type)
   const contour = useAppStore((s) => s.resultsView.contour)
   const walls = useAppStore((s) => s.resultsView.wallResults)
-  const model = useAppStore((s) => s.model)
+  const model = useResultsModel()
   const rf = useResultFormat()
   const units = useUnits()
   const fmt = (v: number) => rf.value(v, 0, false)

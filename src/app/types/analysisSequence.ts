@@ -41,6 +41,8 @@ export type AnalysisStage =
   | { kind: 'modal'; id: string; modes: number }
   /** Reverts the model to its initial state (OpenSees `reset`): zero displacements and history, loads un-frozen. */
   | { kind: 'reset'; id: string }
+  /** Installs the stud walls' sheathing (Carapace-only): stages before it take gravity down the framing alone. */
+  | { kind: 'installSheathing'; id: string }
   | { kind: 'transient'; id: string; config: TransientSpec }
 
 export type RecorderTargetKind = 'node' | 'element'

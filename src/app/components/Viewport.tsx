@@ -7,7 +7,7 @@ import { useAppStore } from '@/app/store/useAppStore'
 import { ViewportScene, type ViewportSceneRef } from './r3f/ViewportScene'
 import { MaterialPreviewOverlay } from './MaterialPreviewOverlay'
 import { ResultExtremaOverlay } from './ResultExtremaOverlay'
-import { ResultsDisplayPanel } from './ResultsDisplayPanel'
+import { ResultsViewportOverlay } from './ResultsViewportOverlay'
 import { PlotOverlay } from './plot/PlotOverlay'
 import { viewLabel } from '@/app/lib/editor/viewSlice'
 import { currentView } from './ribbon/commands'
@@ -173,7 +173,7 @@ export function Viewport() {
           </span>
         </div>
       )}
-      <ResultsDisplayPanel />
+      <ResultsViewportOverlay />
       <ResultExtremaOverlay />
       <PlotOverlay />
       <MaterialPreviewOverlay />

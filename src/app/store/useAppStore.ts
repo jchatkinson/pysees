@@ -182,7 +182,7 @@ export interface AppStore {
   toggleLoadPatternVisible: (id: number) => void
   viewportAction: { kind: 'zoomIn' | 'zoomOut' | 'fit'; token: number } | null
 
-  // results display (Display Results panel + scene)
+  // results display (Results ribbon tab, the right panel's Results tab, the scene)
   resultsView: ResultsView
   setResultsView: (patch: Partial<ResultsView>) => void
 
@@ -445,11 +445,12 @@ export const useAppStore = create<AppStore>((set, get) => {
       const result = await promise
       set((s) => ({
         carapaceRun: { status: result.error ? 'error' : 'done', diagnostics, result, error: result.error ? JSON.stringify(result.error) : null, progress: null, runId },
-        // Show the finished run at its last step; first successful run also opens the panel on the deformed shape.
+        // Show the finished run at its last step on the deformed shape (or the result shown before), with the right panel on its Results tab.
         // A run with only modal stages has no steps: it opens on the first mode shape instead.
         resultsView: result.sampleCount > 0
-          ? { ...s.resultsView, runId, caseStage: null, step: result.sampleCount - 1, stepFrac: 0, open: true, type: s.resultsView.type === 'none' || s.resultsView.type === 'mode' ? 'deformed' : s.resultsView.type }
-          : result.modalStageCount > 0 ? { ...s.resultsView, runId, step: 0, stepFrac: 0, mode: 0, caseStage: null, open: true, type: 'mode' } : s.resultsView,
+          ? { ...s.resultsView, runId, caseStage: null, step: result.sampleCount - 1, stepFrac: 0, type: s.resultsView.type === 'none' || s.resultsView.type === 'mode' ? 'deformed' : s.resultsView.type }
+          : result.modalStageCount > 0 ? { ...s.resultsView, runId, step: 0, stepFrac: 0, mode: 0, caseStage: null, type: 'mode' } : s.resultsView,
+        ...(result.sampleCount > 0 || result.modalStageCount > 0 ? { activeRightPanel: 'results' as const } : {}),
       }))
     } catch (error) {
       const cancelled = error instanceof Error && error.message === 'cancelled'
@@ -901,6 +902,6 @@ useAppStore.subscribe((s, prev) => {
   void clearAllRuns()
   useAppStore.setState({
     carapaceRun: s.carapaceRun.status === 'done' ? IDLE_CARAPACE_RUN : s.carapaceRun,
-    resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false, open: false },
+    resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false },
   })
 })

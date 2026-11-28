@@ -14,7 +14,6 @@ import { PlotChart, type ChartSeries } from './PlotChart'
 import { SeriesEditor } from './SeriesEditor'
 
 const MARGIN = 12
-const RESULTS_PANEL_WIDTH = 300 // keep clear of the Display Results panel when defaulting to top-right
 const MIN_W = 320
 const MIN_H = 240
 
@@ -33,7 +32,6 @@ export function PlotOverlay() {
   const selectedNodeIds = useAppStore((s) => s.selectedNodeIds)
   const runId = useAppStore((s) => s.resultsView.runId)
   const step = useAppStore((s) => s.resultsView.step)
-  const resultsOpen = useAppStore((s) => s.resultsView.open)
   const setResultsView = useAppStore((s) => s.setResultsView)
   const savePlot = useAppStore((s) => s.savePlot)
   const updateSavedPlot = useAppStore((s) => s.updateSavedPlot)
@@ -101,7 +99,7 @@ export function PlotOverlay() {
 
   const base: Geometry = pv.maximized
     ? { x: MARGIN, y: MARGIN, w: Math.max(MIN_W, parent.w - 2 * MARGIN), h: Math.max(MIN_H, parent.h - 2 * MARGIN) }
-    : { x: pv.pos?.x ?? corner.right - pv.size.w - MARGIN - (resultsOpen ? RESULTS_PANEL_WIDTH : 0), y: pv.pos?.y ?? corner.top + MARGIN, w: pv.size.w, h: pv.size.h }
+    : { x: pv.pos?.x ?? corner.right - pv.size.w - MARGIN, y: pv.pos?.y ?? corner.top + MARGIN, w: pv.size.w, h: pv.size.h }
   const g = live ?? base
   const clamp = (v: Geometry): Geometry => ({
     ...v,

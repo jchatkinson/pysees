@@ -1,7 +1,8 @@
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 import type { DiagramLabel, DiagramResult } from './displayBuffers'
 import { wallPoint, type SceneIndex, type WallChords } from './sceneIndex'
-import { readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
+import { readWallHeaders, readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
+import { wallPierForces, type WallResultsMode } from '@/app/lib/studWallPierForces'
 
 /** In 2D `shear` and `moment` are V and M in the plane; in 3D they are Vy and Mz (bending in the local x–y plane), with `shearZ`/`momentY` the x–z plane and `torsion` T. */
 export type DiagramKind = 'axial' | 'shear' | 'shearZ' | 'torsion' | 'moment' | 'momentY'
@@ -46,7 +47,7 @@ const FORCE_LABELS = {
  * A loaded member's recorded load (`wx`/`wy`/`wz` columns, see `elementLoadLabels`) shapes the diagram between the ends,
  * and a moment diagram also labels its interior extremum (where shear crosses zero).
  */
-export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Array, kind: DiagramKind, scale: number, out: DiagramArrays, walls: 'piers' | 'members' = 'piers'): DiagramResult {
+export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Array, kind: DiagramKind, scale: number, out: DiagramArrays, walls: WallResultsMode = 'wall'): DiagramResult {
   const n = index.segmentsPerSpan
   const c = index.nodeCoords
   const names = FORCE_LABELS[index.ndm]
@@ -165,7 +166,43 @@ export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Ar
     if (label === 'both' && topValue !== bottomValue) labels.push({ position: ot as [number, number, number], value: topValue })
   }
 
-  if (kind === 'axial' && walls === 'members') {
+  // A header segment from u0 to u1 (fractions of the wall's length) at height v, offset up the wall by value × `flip` (−1 draws a sagging
+  // moment below the header, on its tension side); labels carry the value itself.
+  const wallSpan = (w: WallChords, u0: number, u1: number, v: number, a: number, b: number, flip: 1 | -1, label: boolean) => {
+    if (!Number.isFinite(a) || !Number.isFinite(b) || fv + 36 > out.fill.length || lv + 18 > out.lines.length) return
+    const p0 = wallPoint(c, w, u0, v) as number[], p1 = wallPoint(c, w, u1, v) as number[]
+    const lo = wallPoint(c, w, u0, 0) as number[], hi = wallPoint(c, w, u0, 1) as number[]
+    const h = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1, up = [0, 1, 2].map((i) => (hi[i] - lo[i]) / h)
+    const off = (p: number[], val: number) => p.map((x, i) => x + up[i] * flip * val * scale)
+    const oa = off(p0, a), ob = off(p1, b), rgb = (val: number) => (val >= 0 ? POSITIVE_RGB : NEGATIVE_RGB)
+    if (a * b >= 0) {
+      const col = rgb(a + b)
+      vertex(p0, col); vertex(oa, col); vertex(p1, col)
+      vertex(oa, col); vertex(ob, col); vertex(p1, col)
+    } else {
+      const t = a / (a - b), cz = p0.map((x, i) => x + t * (p1[i] - x))
+      vertex(p0, rgb(a)); vertex(oa, rgb(a)); vertex(cz, rgb(a))
+      vertex(cz, rgb(b)); vertex(ob, rgb(b)); vertex(p1, rgb(b))
+    }
+    segment(p0, oa); segment(oa, ob); segment(ob, p1)
+    if (label) { labels.push({ position: oa as [number, number, number], value: a }); if (b !== a) labels.push({ position: ob as [number, number, number], value: b }) }
+  }
+
+  if ((kind === 'shearZ' || kind === 'momentY') && walls === 'members') {
+    // Headers: shear or moment (sagging below) along each header segment, between the opening's edges and its cripples. A header bends
+    // under gravity like a level beam drawn with vecxz = Z, whose vertical shear and moment are Vz and My, so it shows in those views.
+    for (const w of index.studWalls) {
+      const entry = layout.columns.studWall.get(index.elementIds[w.e])
+      if (!entry) continue
+      const hs = readWallHeaders(entry.labels, (k) => row[entry.offset + k]), tol = 1e-6 * w.length
+      for (let i = 0; i + 1 < hs.length; i += 2) {
+        const a = hs[i], b = hs[i + 1], o = w.openings.find((op) => a.x >= op.x0 - tol && b.x <= op.x1 + tol)
+        if (!o) continue
+        const [va, vb] = kind === 'shearZ' ? [a.shear, b.shear] : [a.moment, b.moment]
+        wallSpan(w.chords, a.x / w.length, b.x / w.length, o.head / w.height, va, vb, kind === 'momentY' ? -1 : 1, true)
+      }
+    }
+  } else if (kind === 'axial' && walls === 'members') {
     // Every framing member's axial force (tension positive) along its own line: full-height studs and posts bottom to top (they differ
     // by the sheathing's shear lag), jacks from the base to the head, cripples from the head to the framing top. Each wall labels only its
     // largest tension and compression.
@@ -184,21 +221,14 @@ export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Ar
         wallBar(w.chords, m.x / w.length, v0, v1, m.bottom, m.top, 1, false, m === hi || m === lo ? 'bottom' : 'none')
       }
     }
-  } else if (kind === 'axial' || kind === 'shear' || kind === 'moment') for (const w of index.wallPiers) {
-    // Piers: the chord (end-post) forces as bars up each end post into the pier (Carapace records them at the base, so constant), the pier
-    // shear q × width up its centre line, and the in-plane pier moment from its base to its top value. Out-of-plane kinds don't apply.
+  } else if (kind === 'axial' || ((kind === 'shear' || kind === 'moment') && walls !== 'members')) for (const w of index.studWalls) {
+    // Piers, as ETABS draws them (V and M in the wall's own plane, its V2 and M3): P, V or M up the pier's centroid line from its base to the framing top (the whole wall, or each
+    // full-height segment between openings). Out-of-plane kinds don't apply.
     const entry = layout.columns.studWall.get(index.elementIds[w.e])
     if (!entry) continue
-    const get = (q: string) => { const k = entry.labels.indexOf(`p${w.pier}.${q}`); return k < 0 ? NaN : row[entry.offset + k] }
-    const mid = (w.u0 + w.u1) / 2
-    if (kind === 'axial') {
-      wallBar(w.chords, w.u0, 0, 1, get('chordLeft'), get('chordLeft'), 1, true, 'both')
-      wallBar(w.chords, w.u1, 0, 1, get('chordRight'), get('chordRight'), -1, true, 'both')
-    } else if (kind === 'shear') {
-      const v = get('q') * w.width
-      wallBar(w.chords, mid, 0, 1, v, v, 1, false, 'both')
-    } else {
-      wallBar(w.chords, mid, 0, 1, get('momentBase'), get('momentTop'), 1, false, 'both')
+    for (const p of wallPierForces(w.layout, entry.labels, (k) => row[entry.offset + k], walls === 'piers' ? 'piers' : 'wall')) {
+      const [b, t] = kind === 'axial' ? p.p : kind === 'shear' ? [p.v, p.v] : p.m
+      wallBar(w.chords, p.xc / w.length, 0, w.framing, b, t, 1, false, 'both')
     }
   }
 

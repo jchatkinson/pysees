@@ -2,11 +2,12 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
-  BarChart3, ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane } from 'lucide-react'
+  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
 import type { ResultType } from '@/app/types/resultsView'
+import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 import { isShell } from '@/app/lib/commands/tables'
 import type { EditDialogKind, ToolId } from '@/app/store/useAppStore'
 import { mergeNodes } from '@/app/lib/editor/edit'
@@ -53,6 +54,14 @@ const resultType = (type: ResultType, label: string, icon: LucideIcon, tip: stri
   ...extra,
 })
 const only3d = (s: AppStore) => ndmOf(s) === 3
+const hasStudWalls = (s: AppStore) => [...s.model.elements.values()].some((e) => e.eleType === 'studWall')
+/** How stud walls draw in the N, V and M views. */
+const wallResults = (mode: WallResultsMode, label: string, icon: LucideIcon, tip: string): RibbonCommand => ({
+  id: `wallResults.${mode}`, label, icon, tip, visible: hasStudWalls,
+  isActive: (s) => s.resultsView.wallResults === mode,
+  enabled: (s) => hasRun(s) && ['axial', 'shear', 'moment', 'shearZ', 'momentY'].includes(s.resultsView.type),
+  run: (s) => s.setResultsView({ wallResults: mode }),
+})
 
 /** Quick beams need a plan, a grid elevation or a 2D model; quick columns the same but a plan above the base. */
 const quickOk = (s: AppStore, tool: 'quickBeam' | 'quickColumn') => {
@@ -152,14 +161,18 @@ export const COMMANDS = {
   resultMode: resultType('mode', 'Modes', Waves, 'Mode shapes (modal case)'),
   resultReactions: { id: 'resultReactions', label: 'Reactions', icon: Anchor, tip: 'Support reactions at the current step', isActive: (s) => s.resultsView.showReactions, enabled: (s) => hasRun(s), run: (s) => s.setResultsView({ showReactions: !s.resultsView.showReactions }) },
   resultValues: { id: 'resultValues', label: 'Values', icon: Hash, tip: 'Value labels on results', isActive: (s) => s.resultsView.showValues, enabled: hasRun, run: (s) => s.setResultsView({ showValues: !s.resultsView.showValues }) },
-  resultPanel: { id: 'resultPanel', label: 'Display', icon: BarChart3, tip: 'Display Results panel (case, scale, details)', isActive: (s) => s.resultsView.open, enabled: hasRun, run: (s) => s.setResultsView({ open: !s.resultsView.open }) },
+  resultUndeformed: { id: 'resultUndeformed', label: 'Undeformed', icon: Frame, tip: 'Undeformed wireframe under the deformed shape', isActive: (s) => s.resultsView.showUndeformed, enabled: hasRun, run: (s) => s.setResultsView({ showUndeformed: !s.resultsView.showUndeformed }) },
+  resultFill: { id: 'resultFill', label: 'Fill', icon: PaintBucket, tip: 'Fill force diagrams', isActive: (s) => s.resultsView.fillDiagrams, enabled: hasRun, run: (s) => s.setResultsView({ fillDiagrams: !s.resultsView.fillDiagrams }) },
+  wallWhole: wallResults('wall', 'Wall', Square, 'Stud walls as piers: P, V, M of the whole wall at its centroid'),
+  wallSegments: wallResults('piers', 'Segments', Columns3, 'Stud walls as piers: each full-height segment between openings'),
+  wallMembers: wallResults('members', 'Members', Barcode, 'Stud-wall framing: stud, post, jack and cripple forces in N; headers in Vz and My, like level beams'),
   resultPlot: { id: 'resultPlot', label: 'Plot', icon: ChartLine, tip: 'Plot results', isActive: (s) => s.plotView.open, enabled: hasRun, run: (s) => s.setPlotView({ open: !s.plotView.open }) },
 } satisfies Record<string, RibbonCommand>
 
 export type CommandId = keyof typeof COMMANDS
 
 /** A group is a row of commands, or a custom control (see `Ribbon.tsx`) for things a button can't express (pickers, playback). */
-export interface RibbonGroupDef { label: string; commands?: CommandId[]; custom?: 'stories' | 'loadPatterns' | 'playback' | 'file' }
+export interface RibbonGroupDef { label: string; commands?: CommandId[]; custom?: 'stories' | 'loadPatterns' | 'playback' | 'file' | 'case' }
 export interface RibbonTabDef { id: string; label: string; groups: RibbonGroupDef[] }
 
 export const RIBBON_TABS: RibbonTabDef[] = [
@@ -189,9 +202,11 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'Reference', commands: ['showGrid', 'showGridlines', 'showLevels', 'showUnderlays', 'showUnderlays3D'] },
   ] },
   { id: 'results', label: 'Results', groups: [
+    { label: 'Case', custom: 'case' },
     { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
+    { label: 'Stud walls', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },
     { label: 'Step', custom: 'playback' },
-    { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultPanel', 'resultPlot'] },
+    { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultUndeformed', 'resultFill', 'resultPlot'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation'], custom: 'stories' },
   ] },
 ]

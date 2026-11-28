@@ -118,3 +118,54 @@ describe('floor framing for drawing', () => {
     expect(td.get(2)!.get(1)).toBeCloseTo(beam, 6)
   })
 })
+
+describe('skewed bearing walls', () => {
+  // Joists along X from a wall at x = 0 to a wall skewed from (4000, 0) to (6000, 6000): each strip spans 4000 + y/3 and bears half on each.
+  it('bears each strip where its centre line crosses the skewed wall, spread over the wall length its width covers', () => {
+    const writes: ModelWrite[] = []
+    let n = 0
+    const node = (x: number, y: number, z: number) => { writes.push({ kind: 'node', entity: { id: ++n, coords: [x, y, z] } }); return n }
+    const wall = (id: number, a: [number, number], b: [number, number]) => writes.push({ kind: 'element', entity: { id, eleType: 'studWall', nodes: [node(...a, 0), node(...b, 0), node(...b, 2440), node(...a, 2440)], args: {} } })
+    wall(1, [0, 0], [0, 6000]); wall(2, [4000, 0], [6000, 6000])
+    const outline = [[0, 0], [4000, 0], [6000, 6000], [0, 6000]].map(([x, y]) => node(x, y, 2440))
+    const args: JoistFloorArgs = { angle: 0, spacing: 400, joist: { grade: 'o86-spf', size: '2x10', plies: 1 }, continuity: 'simple' }
+    writes.push({ kind: 'element', entity: { id: 10, eleType: 'joistFloor', nodes: outline, args: args as unknown as Record<string, unknown> } })
+    const model = modelFromWrites(3, 6, writes)
+    const t = floorTransferRows(model, 10, [{ kind: 'area', w: 0.002 }])
+    expect(t.problems).toEqual([])
+    expect(t.rows).toEqual([]) // a skewed support is solved in PySees
+    expect(t.strips).toBe(15)
+    const each = 0.002 * (4000 + 6000) / 2 * 6000 / 2
+    const on = (id: number) => t.wallLines.filter((l) => l.wall === id)
+    for (const id of [1, 2]) expect(on(id).reduce((sum, l) => sum + l.q * (l.x1 - l.x0), 0)).toBeCloseTo(each, 6)
+    // On the skewed wall a 400 strip covers 400 / cos θ of its length; the pieces tile the wall end to end.
+    const L = Math.hypot(2000, 6000), pieces = on(2).sort((a, b) => a.x0 - b.x0)
+    expect(pieces[0].x1 - pieces[0].x0).toBeCloseTo(400 * L / 6000, 9)
+    expect(pieces.at(-1)!.x1).toBeCloseTo(L, 6)
+    // A wall along the joists still carries nothing.
+    expect(floorTakedown(model, 10, new Map([[1, 0.002]])).get(2)!.get(1)).toBeCloseTo(each, 6)
+  })
+})
+
+describe('joist elements', () => {
+  // The L floor with joists as elements: one beam-column chain per joist line, tied vertically to the wall tops, loaded w × tributary width.
+  it('makes each joist line a chain of beam-columns tied to its walls, carrying the floor load', async () => {
+    const { withJoistElements } = await import('./joistElements')
+    const base = lFloor(0, 375)
+    const e = base.elements.get(10)!
+    base.elements.set(10, { ...e, args: { ...e.args, joists: 'elements' } })
+    base.patterns.set(1, { id: 1, patternType: 'Plain', args: {}, children: [{ kind: 'floorLoad', args: { floor: 10, loads: [{ kind: 'area', w: 0.002 }] } }] })
+    const j = withJoistElements(base)
+    expect(j.problems.filter((p) => p.severity === 'error')).toEqual([])
+    const total = j.model.patterns.get(1)!.children.reduce((sum, c) => {
+      const a = c.args as { eleTags: number[]; wz: number }
+      return sum - a.wz * a.eleTags.reduce((l, id) => { const [p, q] = j.model.elements.get(id)!.nodes.map((n) => j.model.nodes.get(n)!.coords); return l + Math.hypot(q[0] - p[0], q[1] - p[1]) }, 0)
+    }, 0)
+    expect(total).toBeCloseTo(0.002 * (8000 * 3000 + 4000 * 3000), 3)
+    expect(j.model.patterns.get(1)!.children.some((c) => c.kind === 'floorLoad')).toBe(false)
+    // Joist lines every 375 from y = 0 to 6000 (17), simple: hinged over the middle wall where the line crosses all three walls.
+    const ties = [...j.model.mpConstraints.values()].filter((m) => m.kind === 'equalDOF')
+    expect(ties.every((m) => (m.args.dofs as number[]).join() === '3')).toBe(true)
+    expect(withJoistElements(base)).toBe(j) // cached per model
+  })
+})

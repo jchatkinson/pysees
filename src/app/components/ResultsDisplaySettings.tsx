@@ -1,0 +1,139 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Pause, Play } from 'lucide-react'
+import { Button } from '@/app/components/ui/button'
+import { Checkbox } from '@/app/components/ui/checkbox'
+import { Input } from '@/app/components/ui/input'
+import { Label } from '@/app/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
+import { useAppStore } from '@/app/store/useAppStore'
+import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
+import { useModalResults } from '@/app/lib/resultsStorage/useModalResults'
+import { useCaseBase, useCurrentCase } from '@/app/lib/resultsStorage/useCases'
+import type { StepFrame } from '@/app/lib/resultsStorage/stepFrames'
+import { useResultFormat } from '@/app/lib/useResultFormat'
+import { modeFrequencyHz, modePeriod, modeTimingText, modeTranslationPeak } from '@/app/lib/modal'
+import { autoModeScale, autoScale, modelMetrics } from '@/app/lib/resultsScale'
+import type { RunExtents } from '@/app/types/resultsStorage'
+import type { ScaleKey } from '@/app/types/resultsView'
+import { RAMP_CSS, SHELL_RESULTANTS, SHELL_RESULTANT_LABELS, type ShellResultant } from '@/app/lib/shellContour'
+import { StudWallResults } from '@/app/components/StudWallResults'
+
+const DIRECTIONS = ['UX', 'UY', 'UZ']
+/** The scale field: an input, not a result, so it keeps a fixed 4 figures. */
+const fmtScale = (v: number) => (v === 0 ? '0' : Number(v.toPrecision(4)).toString())
+
+/** A number field that commits on blur or Enter (`ok` accepts a parsed value). */
+function NumberField({ value, onCommit, disabled, ok = (v) => v > 0 }: { value: number; onCommit: (v: number) => void; disabled?: boolean; ok?: (v: number) => boolean }) {
+  return <Input key={value} defaultValue={fmtScale(value)} disabled={disabled} className="h-7 flex-1 text-xs"
+    onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && ok(v) && v !== value) onCommit(v) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+}
+
+const Check = ({ checked, onChange, children, disabled }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode; disabled?: boolean }) =>
+  <Label className="flex items-center gap-2 text-[11px] font-normal"><Checkbox checked={checked} disabled={disabled} onCheckedChange={(c) => onChange(Boolean(c))} /> {children}</Label>
+
+/** A titled section of the Results tab that folds away. */
+export function ResultsSection({ title, children, defaultOpen = true }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
+  return (
+    <details open={defaultOpen} className="group border-b">
+      <summary className="cursor-pointer select-none px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground">{title}</summary>
+      <div className="grid gap-2 px-2 pb-2 text-xs">{children}</div>
+    </details>
+  )
+}
+
+/** Display settings for the shown result: its scale, the contour's resultant and legend, the mode picker, playback speed and smoothing. */
+export function ResultsDisplaySettings() {
+  const rv = useAppStore((s) => s.resultsView)
+  const set = useAppStore((s) => s.setResultsView)
+  const model = useAppStore((s) => s.model)
+  const contourRange = useAppStore((s) => s.contourRange)
+  const digits = useAppStore((s) => s.numberFormat.digits)
+  const rf = useResultFormat()
+  const fmt = (v: number) => rf.value(v, 0, false)
+  const source = useResultsSource(rv.runId)
+  const { current, series } = useCurrentCase()
+  const modal = useModalResults(rv.runId)
+  const stage = current?.kind === 'modal' ? modal?.stages.find((s) => s.stageIndex === current.stageIndex) : undefined
+  const mode = stage?.modes[rv.mode] ?? stage?.modes[0]
+  const [extents, setExtents] = useState<{ runId: string; value: RunExtents } | null>(null)
+  useEffect(() => {
+    if (!source || !series) return
+    let live = true
+    source.extents({ first: series.first, last: series.first + series.count - 1 }).then((value) => { if (live) setExtents({ runId: source.runId, value }) }).catch(() => {})
+    return () => { live = false }
+  }, [source, series])
+  const metrics = useMemo(() => modelMetrics(model), [model])
+  const runExtents = extents?.runId === rv.runId ? extents.value : null
+  // A contour is drawn on the deformed shape, so it shares that scale.
+  const scaleKey: ScaleKey | null = rv.type === 'none' ? null : rv.type === 'contour' ? 'deformed' : rv.type
+  const auto = !scaleKey ? 1 : scaleKey === 'mode' ? autoModeScale(stage && mode ? modeTranslationPeak(stage, mode) : 0, metrics) : autoScale(scaleKey, runExtents, metrics, rv.wallResults)
+  const manual = scaleKey ? rv.scales[scaleKey] : null
+  const scale = manual ?? auto
+  const setScale = (value: number | null) => scaleKey && set({ scales: { ...rv.scales, [scaleKey]: value } })
+  if (!rv.runId) return <p className="px-2 py-2 text-[11px] text-muted-foreground">Run an analysis to see results.</p>
+
+  return (
+    <ResultsSection title="Display settings">
+      <div className="flex items-center gap-2">
+        <Label className="w-12 shrink-0 text-[11px]">Scale</Label>
+        <NumberField value={scale} disabled={!scaleKey || (rv.type === 'contour' && !rv.contourDeformed)} onCommit={setScale} />
+        <Check checked={manual === null} disabled={!scaleKey} onChange={(c) => setScale(c ? null : auto)}>Auto</Check>
+      </div>
+
+      {rv.type === 'contour' && <>
+        <Select items={SHELL_RESULTANTS.map((r) => ({ value: r, label: SHELL_RESULTANT_LABELS[r] }))} value={rv.contour} onValueChange={(v) => set({ contour: v as ShellResultant })}>
+          <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent>{SHELL_RESULTANTS.map((r) => <SelectItem key={r} value={r}>{SHELL_RESULTANT_LABELS[r]}</SelectItem>)}</SelectContent>
+        </Select>
+        <Check checked={rv.contourDeformed} onChange={(c) => set({ contourDeformed: c })}>Plot on deformed shape</Check>
+        <div className="h-2.5 w-full rounded-sm" style={{ background: RAMP_CSS }} />
+        <div className="flex justify-between text-[10px] text-muted-foreground"><span>{contourRange ? fmt(contourRange.min) : '–'}</span><span>local axes, per unit length</span><span>{contourRange ? fmt(contourRange.max) : '–'}</span></div>
+      </>}
+
+      {rv.type === 'mode' && stage && <>
+        <Select items={stage.modes.map((m, i) => ({ value: String(i), label: `${i + 1} · T = ${fmt(modePeriod(m.frequency))} s · f = ${fmt(modeFrequencyHz(m.frequency))} Hz` }))} value={String(rv.mode)} onValueChange={(v) => set({ mode: Number(v), phase: 0 })}>
+          <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent>{stage.modes.map((m, i) => <SelectItem key={i} value={String(i)}>{i + 1} · T = {fmt(modePeriod(m.frequency))} s · f = {fmt(modeFrequencyHz(m.frequency))} Hz</SelectItem>)}</SelectContent>
+        </Select>
+        {mode && <div className="grid gap-0.5 rounded-md bg-muted/50 px-2 py-1.5 text-[11px]">
+          <span className="font-medium">Mode {Math.min(rv.mode, stage.modes.length - 1) + 1}: {modeTimingText(mode, digits)}</span>
+          <span className="text-muted-foreground">ω = {fmt(mode.frequency)} rad/s · mass ratio {mode.massRatio.map((r, d) => `${DIRECTIONS[d]} ${(r * 100).toFixed(1)}%`).join(' · ')}</span>
+        </div>}
+        <div className="flex items-center gap-2">
+          <Button size="icon" variant="outline" className="size-7" onClick={() => set({ playing: !rv.playing })}>{rv.playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}</Button>
+          <Label className="w-12 shrink-0 text-[11px]">Speed</Label>
+          <NumberField value={rv.modeSpeed} onCommit={(v) => set({ modeSpeed: Math.min(v, 10) })} />
+          <span className="text-[10px] text-muted-foreground">cycles/s</span>
+        </div>
+      </>}
+
+      {rv.type !== 'mode' && <>
+        <div className="flex items-center gap-2">
+          <Label className="w-12 shrink-0 text-[11px]">Speed</Label>
+          <NumberField value={rv.fps} onCommit={(v) => set({ fps: Math.min(v, 120) })} />
+          <span className="text-[10px] text-muted-foreground">steps/s</span>
+        </div>
+        <Check checked={rv.loop} onChange={(c) => set({ loop: c })}>Loop playback</Check>
+        <Check checked={rv.smooth} onChange={(c) => set({ smooth: c, stepFrac: 0 })}>Smooth (interpolate between steps)</Check>
+      </>}
+    </ResultsSection>
+  )
+}
+
+/** The stud walls' result tables at the shown step (or its change over the case), when the model has walls. */
+export function ResultsStudWalls() {
+  const runId = useAppStore((s) => s.resultsView.runId)
+  const step = useAppStore((s) => s.resultsView.step)
+  const base = useCaseBase()
+  const source = useResultsSource(runId)
+  const [frame, setFrame] = useState<{ key: string; value: StepFrame } | null>(null)
+  const key = `${runId}|${step}|${base}`
+  useEffect(() => {
+    if (!source) return
+    let live = true
+    source.getSince(step, base).then((f) => { if (live && f) setFrame({ key, value: { ...f, row: f.row.slice() } }) }).catch(() => {})
+    return () => { live = false }
+  }, [source, step, base, key])
+  if (!source || !source.layout.columns.studWall.size || frame?.key !== key) return null
+  return <ResultsSection title="Stud walls"><StudWallResults source={source} row={frame.value.row} /></ResultsSection>
+}
