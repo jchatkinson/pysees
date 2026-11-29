@@ -65,7 +65,7 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
 - `workers/carapaceWorker.ts` decodes the input, advances in chunks (cooperative cancel), and streams
   step rows to `workers/resultsStorageWorker.ts` over a `MessageChannel`. Client side:
   `lib/carapace/carapaceWorkerClient.ts`. Store state: `carapaceRun`.
-- Large-model timings: `PERF=1 npx vitest run src/app/lib/perf` (`towerTemplate`, a 20-story flat-slab tower; `TOWER=stories,baysX,baysY,mesh`, `DUMP=file.json` for the native CLI).
+- Large-model timings: `PERF=1 npx vitest run src/app/lib/perf` (`towerTemplate`, a 20-story flat-slab tower with a core of two C-shaped shell walls and coupling beams (`core`); `TOWER=stories,baysX,baysY,mesh`, `DUMP=file.json` for the native CLI).
 - Rebuild the bundled wasm after Carapace changes: `scripts/build-carapace.sh` (needs the `../carapace` checkout,
   `wasm-bindgen`; records the commit in `wasm/build-info.json`), then regenerate the verification page.
 - Stage semantics follow OpenSees: a gravity block that holds loads freezes its patterns (`loadConst -time 0`); a pushover holds nothing, so consecutive pushovers on one pattern form a cyclic protocol (Carapace continues the load factor). `ModifiedNewton` reuses the tangent from the start of each step. A 2D fiber member honours `Corotational`; `PDelta` on fiber members, `-jntOffset` and `sp` are warnings.
@@ -120,7 +120,7 @@ Views (`viewMode` in the store, `lib/editor/viewSlice.ts` / `viewCamera.ts`): 3D
 pickable and results draw on the slice. A plan shows the story above as dashed ghosts (`GhostElements`).
 
 Extruded view (`viewSettings.extruded`, `components/r3f/Extruded.tsx`, `lib/editor/memberShape.ts`): members swept at their section outline
-(fiber sections, via `sectionOutline`) or a nominal one (an elastic member's equivalent rectangle from A, Iy, Iz; a square of area A for elastic sections and trusses), one `InstancedMesh` per
+(fiber sections, via `sectionOutline`) or a nominal one (an elastic member's equivalent rectangle from A, Iy, Iz; a square of area A for elastic sections and trusses; an elastic member deeper than it is long, a stiff arm, as a thin bar; point-fiber sections with no patches as the box around their fibers), one `InstancedMesh` per
 outline, oriented by the scene index's member frames, level members drawn hanging from their axis (top face on the node line; drawing only); shells as slabs of thickness `h`; stud walls as their framing (`lib/editor/wallFraming.ts`: studs, built-up posts, plates, jacks, headers, sills, rim, subfloor, see-through sheathing; sized from the wall's lumber framing). Displaced results stay as lines.
 
 Drawing (`activeTool` in the store; `components/r3f/ToolLayer.tsx`, `components/DrawOptions.tsx`, `lib/editor/draw.ts`, `snap.ts`,

@@ -245,4 +245,4 @@ export function plain(m: Model) {
 
 /** A small `towerTemplate` (2 stories, 2×1 bays, 2×2 slab mesh): beams sharing slab nodes, shell self-weight and pressure. Shell element forces
  * are left out of the OpenSees comparison for the same reason as `shell-patch-with-triangle`'s: OpenSees has no shell pressure. */
-export const towerFixture = (): Fixture => ({ ...fromTemplate('tower', towerTemplate({ stories: 2, storyH: 3, baysX: 2, bayX: 6, baysY: 1, bayY: 6, mesh: 2 })), skip: ['force'] })
+export const towerFixture = (): Fixture => ({ ...fromTemplate('tower', towerTemplate({ stories: 2, storyH: 3, baysX: 2, bayX: 6, baysY: 1, bayY: 6, mesh: 2, core: false })), skip: ['force'] })

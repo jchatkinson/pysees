@@ -4,7 +4,7 @@ import { modelFromWrites } from '@/app/lib/commands/testkit'
 import { alongTotal, loadDirection, shellAreaLoads } from '@/app/lib/shellLoads'
 
 describe('shell area loads', () => {
-  const t = towerTemplate({ stories: 1, storyH: 3, baysX: 1, bayX: 4, baysY: 1, bayY: 4, mesh: 2 })
+  const t = towerTemplate({ stories: 1, storyH: 3, baysX: 1, bayX: 4, baysY: 1, bayY: 4, mesh: 2, core: false })
   const m = modelFromWrites(t.ndm, t.ndf, t.writes)
   const patterns = [...m.patterns.values()]
   it('sums self-weight (rho h g) and pressure along the normal into one downward area load', () => {

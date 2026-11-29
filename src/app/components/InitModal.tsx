@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/app/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 import { Input } from '@/app/components/ui/input'
 import { Label } from '@/app/components/ui/label'
+import { Checkbox } from '@/app/components/ui/checkbox'
 import { Button } from '@/app/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
 import { ArrowLeft, ClipboardCheck, FilePlus, FolderOpen } from 'lucide-react'
@@ -181,11 +182,11 @@ function InitDialog() {
 
   // Tower (the stress-test model)
   const [tower, setTower] = useState<TowerParams>(TOWER_DEFAULTS)
-  const towerFields: [keyof TowerParams, string, number, number][] = [
+  const towerFields: [Exclude<keyof TowerParams, 'core'>, string, number, number][] = [
     ['stories', 'Stories', 1, 1], ['storyH', 'Story height (m)', 0.1, 0.5], ['baysX', 'Bays in X', 1, 1], ['bayX', 'Bay width in X (m)', 0.1, 0.5],
     ['baysY', 'Bays in Y', 1, 1], ['bayY', 'Bay width in Y (m)', 0.1, 0.5], ['mesh', 'Slab elements per bay side', 1, 1],
   ]
-  const towerCount = towerSize(tower)
+  const towerCount = useMemo(() => towerSize(tower), [tower])
 
   function select(c: Choice) {
     setChoice(c)
@@ -541,9 +542,11 @@ function InitDialog() {
                     </div>
                   ))}
                 </div>
+                <Label className="flex items-center gap-2 font-normal"><Checkbox checked={tower.core !== false} onCheckedChange={(c) => setTower((t) => ({ ...t, core: !!c }))} />Concrete core: two C-shaped shear walls with coupling beams</Label>
                 <p className="text-xs text-muted-foreground">
                   3D model (ndm=3, ndf=6), Z up: 600×600 columns, 400×700 beams on every gridline, a 200 mm ShellMITC4 slab per level under self-weight
-                  and 3.5 kPa. Eigen (6 modes) then gravity. {towerCount.nodes.toLocaleString()} nodes, {towerCount.elements.toLocaleString()} elements,
+                  and 3.5 kPa. The core (when the plan has a bay to spare on every side of it) sits at the plan centre: 300 mm elastic shell walls, a shaft
+                  with no slab, and 400×800 coupling beams across the opening between the Cs at every floor. Eigen (6 modes) then gravity. {towerCount.nodes.toLocaleString()} nodes, {towerCount.elements.toLocaleString()} elements,
                   {' '}{towerCount.dofs.toLocaleString()} DOFs.
                 </p>
               </div>

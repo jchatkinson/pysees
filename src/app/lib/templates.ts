@@ -442,33 +442,65 @@ export { precastWallTemplate, PRECAST_WALL_DEFAULTS, type PrecastWallParams } fr
 // ---------------------------------------------------------------------------
 // Tower
 // ndm=3, ndf=6: a concrete flat-slab tower. Columns at every grid intersection, drop beams on every gridline and a ShellMITC4 slab meshed
-// `mesh`×`mesh` per bay at every level. Beams are split at the slab mesh so they share its nodes. Sized to stress the app and Carapace.
+// `mesh`×`mesh` per bay at every level. Beams are split at the slab mesh so they share its nodes. With `core`, two C-shaped elastic shell walls
+// around the plan centre, facing each other across an opening spanned by coupling beams at every floor. Sized to stress the app and Carapace.
 // ---------------------------------------------------------------------------
-export interface TowerParams { stories: number; storyH: number; baysX: number; bayX: number; baysY: number; bayY: number; mesh: number }
-export const TOWER_DEFAULTS: TowerParams = { stories: 20, storyH: 4, baysX: 6, bayX: 8, baysY: 4, bayY: 8, mesh: 4 }
+export interface TowerParams { stories: number; storyH: number; baysX: number; bayX: number; baysY: number; bayY: number; mesh: number; core?: boolean }
+export const TOWER_DEFAULTS: TowerParams = { stories: 20, storyH: 4, baysX: 6, bayX: 8, baysY: 4, bayY: 8, mesh: 4, core: true }
 
 /** Node, element and free-DOF counts of `towerTemplate`, for showing the size before building it. */
-export function towerSize({ stories, baysX, baysY, mesh }: TowerParams) {
-  const grid = (baysX + 1) * (baysY + 1), perLevel = (baysX * mesh + 1) * (baysY * mesh + 1)
-  const beams = (baysY + 1) * baysX * mesh + (baysX + 1) * baysY * mesh
-  return { nodes: grid + stories * perLevel, elements: stories * (grid + beams + baysX * baysY * mesh * mesh), dofs: 6 * stories * perLevel }
+export function towerSize(p: TowerParams) {
+  const t = towerTemplate(p)
+  let nodes = 0, elements = 0, fixed = 0
+  for (const w of t.writes) { if (w.kind === 'node') nodes++; else if (w.kind === 'element') elements++; else if (w.kind === 'fix') fixed++ }
+  return { nodes, elements, dofs: 6 * (nodes - fixed) }
 }
 
 const TOWER_COLUMN = { A: 0.36, E: 30e9, G: 12.5e9, J: 1.8e-2, Iy: 1.08e-2, Iz: 1.08e-2 } // 600×600
 const TOWER_BEAM = { A: 0.28, E: 30e9, G: 12.5e9, J: 7.5e-3, Iy: 3.7e-3, Iz: 1.14e-2 } // 400 wide × 700 deep, strong axis vertical
+// 400 wide × 800 deep; along X with vecxz = Z, local z is vertical, so bending in the wall plane is about local y (Iy strong).
+const TOWER_COUPLING_BEAM = { A: 0.32, E: 30e9, G: 12.5e9, J: 1.17e-2, Iy: 1.707e-2, Iz: 4.27e-3 }
+const TOWER_WALL_H = 0.3
+const TOWER_WALL_ROWS = 2 // wall elements per storey height
 const TOWER_SDL = -3.5e3 // superimposed dead + partitions, Pa
 
-export function towerTemplate({ stories, storyH, baysX, bayX, baysY, bayY, mesh }: TowerParams): TemplateResult {
+/**
+ * The core in slab-mesh indices: the box [x0, x1] × [y0, y1] around the plan centre (one bay either side in X, half a bay
+ * either side in Y), the C webs on x = x0 and x = x1, flanges along y = y0 and y1 to the opening [xa, xb] in the middle. Null when the box would
+ * reach the building's edge or the mesh is too coarse for flanges and an opening.
+ */
+function towerCore({ baysX, baysY, mesh, core = true }: TowerParams) {
+  const nx = baysX * mesh, ny = baysY * mesh, cx = Math.round(nx / 2), cy = Math.round(ny / 2), hy = Math.max(1, Math.round(mesh / 2)), g = Math.max(1, Math.round(mesh / 4))
+  const c = { x0: cx - mesh, x1: cx + mesh, y0: cy - hy, y1: cy + hy, xa: cx - g, xb: cx + g }
+  return core && mesh >= 2 && c.x0 >= 1 && c.x1 <= nx - 1 && c.y0 >= 1 && c.y1 <= ny - 1 ? c : null
+}
+
+/** Integers from `a` to `b` inclusive, stepping by `step` (±1). */
+const range = (a: number, b: number, step: 1 | -1) => Array.from({ length: Math.abs(b - a) + 1 }, (_, n) => a + n * step)
+
+export function towerTemplate(params: TowerParams): TemplateResult {
+  const { stories, storyH, baysX, bayX, baysY, bayY, mesh } = params
   const writes: ModelWrite[] = []
   const nx = baysX * mesh, ny = baysY * mesh
   const perLevel = (nx + 1) * (ny + 1)
   const nodeId = (i: number, k: number, j: number) => j * perLevel + k * (nx + 1) + i + 1 // mesh indices; level 0 holds only column bases
   const onGrid = (i: number, k: number) => i % mesh === 0 && k % mesh === 0
+  const core = towerCore(params)
+  // Inside the core box (shaft: no slab, columns or drop beams), and strictly inside it (no slab nodes either).
+  const inCore = (i: number, k: number) => !!core && i >= core.x0 && i <= core.x1 && k >= core.y0 && k <= core.y1
+  const inShaft = (i: number, k: number) => !!core && i > core.x0 && i < core.x1 && k > core.y0 && k < core.y1
+  // The two Cs as plan polylines (flange tip → web → flange tip).
+  const walls = core ? [
+    [...range(core.xa, core.x0, -1).map((i) => [i, core.y0]), ...range(core.y0 + 1, core.y1, 1).map((k) => [core.x0, k]), ...range(core.x0 + 1, core.xa, 1).map((i) => [i, core.y1])],
+    [...range(core.xb, core.x1, 1).map((i) => [i, core.y0]), ...range(core.y0 + 1, core.y1, 1).map((k) => [core.x1, k]), ...range(core.x1 - 1, core.xb, -1).map((i) => [i, core.y1])],
+  ] : []
+  const onWall = new Set(walls.flat().map(([i, k]) => `${i},${k}`))
+  const pos = (i: number, k: number, z: number): [number, number, number] => [(i * bayX) / mesh, (k * bayY) / mesh, z]
   for (let j = 0; j <= stories; j++) for (let k = 0; k <= ny; k++) for (let i = 0; i <= nx; i++) {
-    if (j === 0 && !onGrid(i, k)) continue
-    writes.push({ kind: 'node', entity: { id: nodeId(i, k, j), coords: [(i * bayX) / mesh, (k * bayY) / mesh, j * storyH] } })
+    if (j === 0 ? !(onGrid(i, k) && !inCore(i, k)) && !onWall.has(`${i},${k}`) : inShaft(i, k)) continue
+    writes.push({ kind: 'node', entity: { id: nodeId(i, k, j), coords: pos(i, k, j * storyH) } })
   }
-  for (let k = 0; k <= ny; k += mesh) for (let i = 0; i <= nx; i += mesh) writes.push({ kind: 'fix', entity: { nodeId: nodeId(i, k, 0), dofs: [1, 2, 3, 4, 5, 6] } })
+  for (let k = 0; k <= ny; k++) for (let i = 0; i <= nx; i++) if ((onGrid(i, k) && !inCore(i, k)) || onWall.has(`${i},${k}`)) writes.push({ kind: 'fix', entity: { nodeId: nodeId(i, k, 0), dofs: [1, 2, 3, 4, 5, 6] } })
   writes.push(
     { kind: 'geomTransf', entity: { id: 1, transfType: 'Linear', args: { type: 'Linear', transfTag: 1, vecxz: [1, 0, 0] } } },
     { kind: 'geomTransf', entity: { id: 2, transfType: 'Linear', args: { type: 'Linear', transfTag: 2, vecxz: [0, 0, 1] } } },
@@ -476,22 +508,48 @@ export function towerTemplate({ stories, storyH, baysX, bayX, baysY, bayY, mesh 
   )
   let eleId = 1
   for (let k = 0; k <= ny; k += mesh) for (let i = 0; i <= nx; i += mesh) for (let j = 0; j < stories; j++) {
+    if (inCore(i, k)) continue
     writes.push({ kind: 'element', entity: { id: eleId++, eleType: 'ElasticBeamColumn', nodes: [nodeId(i, k, j), nodeId(i, k, j + 1)], args: { ...TOWER_COLUMN, transfTag: 1 } } })
   }
   for (let j = 1; j <= stories; j++) {
-    for (let k = 0; k <= ny; k += mesh) for (let i = 0; i < nx; i++) writes.push({ kind: 'element', entity: { id: eleId++, eleType: 'ElasticBeamColumn', nodes: [nodeId(i, k, j), nodeId(i + 1, k, j)], args: { ...TOWER_BEAM, transfTag: 2 } } })
-    for (let i = 0; i <= nx; i += mesh) for (let k = 0; k < ny; k++) writes.push({ kind: 'element', entity: { id: eleId++, eleType: 'ElasticBeamColumn', nodes: [nodeId(i, k, j), nodeId(i, k + 1, j)], args: { ...TOWER_BEAM, transfTag: 2 } } })
+    for (let k = 0; k <= ny; k += mesh) for (let i = 0; i < nx; i++) if (!(inCore(i, k) && inCore(i + 1, k))) writes.push({ kind: 'element', entity: { id: eleId++, eleType: 'ElasticBeamColumn', nodes: [nodeId(i, k, j), nodeId(i + 1, k, j)], args: { ...TOWER_BEAM, transfTag: 2 } } })
+    for (let i = 0; i <= nx; i += mesh) for (let k = 0; k < ny; k++) if (!(inCore(i, k) && inCore(i, k + 1))) writes.push({ kind: 'element', entity: { id: eleId++, eleType: 'ElasticBeamColumn', nodes: [nodeId(i, k, j), nodeId(i, k + 1, j)], args: { ...TOWER_BEAM, transfTag: 2 } } })
   }
   const shellTags: number[] = []
   for (let j = 1; j <= stories; j++) for (let k = 0; k < ny; k++) for (let i = 0; i < nx; i++) {
+    if (inCore(i, k) && inCore(i + 1, k + 1)) continue
     shellTags.push(eleId)
     writes.push({ kind: 'element', entity: { id: eleId++, eleType: 'ShellMITC4', nodes: [nodeId(i, k, j), nodeId(i + 1, k, j), nodeId(i + 1, k + 1, j), nodeId(i, k + 1, j)], args: { secTag: 1 } } })
+  }
+  // Core walls: shells between consecutive plan points, TOWER_WALL_ROWS per storey (the floor rows are the slab's nodes), and coupling
+  // beams across the opening on both flange lines at every floor.
+  const wallTags: number[] = []
+  if (core) {
+    writes.push({ kind: 'section', entity: { id: 2, secType: 'ElasticMembranePlateSection', args: { type: 'ElasticMembranePlateSection', secTag: 2, eMod: PLATE_E, nu: PLATE_NU, h: TOWER_WALL_H, rho: PLATE_DENSITY }, children: [] } })
+    let next = (stories + 1) * perLevel + 1
+    const mid = new Map<string, number>()
+    const at = (i: number, k: number, row: number) => {
+      if (row % TOWER_WALL_ROWS === 0) return nodeId(i, k, row / TOWER_WALL_ROWS)
+      const key = `${i},${k},${row}`
+      let id = mid.get(key)
+      if (id === undefined) { id = next++; mid.set(key, id); writes.push({ kind: 'node', entity: { id, coords: pos(i, k, (row * storyH) / TOWER_WALL_ROWS) } }) }
+      return id
+    }
+    for (const line of walls) for (let s = 0; s + 1 < line.length; s++) for (let row = 0; row < stories * TOWER_WALL_ROWS; row++) {
+      const [a, b] = [line[s], line[s + 1]]
+      wallTags.push(eleId)
+      writes.push({ kind: 'element', entity: { id: eleId++, eleType: 'ShellMITC4', nodes: [at(a[0], a[1], row), at(b[0], b[1], row), at(b[0], b[1], row + 1), at(a[0], a[1], row + 1)], args: { secTag: 2 } } })
+    }
+    for (let j = 1; j <= stories; j++) for (const k of [core.y0, core.y1]) for (let i = core.xa; i < core.xb; i++) {
+      writes.push({ kind: 'element', entity: { id: eleId++, eleType: 'ElasticBeamColumn', nodes: [nodeId(i, k, j), nodeId(i + 1, k, j)], args: { ...TOWER_COUPLING_BEAM, transfTag: 2 } } })
+    }
   }
   const pattern = (id: number, name: string, children: LoadAssignment[]): ModelWrite =>
     ({ kind: 'pattern', entity: { id, name, patternType: 'Plain', args: { type: 'Plain', patternTag: id, tsTag: 1, fact: 1 }, children } })
   writes.push(
     { kind: 'timeSeries', entity: { id: 1, tsType: 'Linear', args: { type: 'Linear', tag: 1, factor: 1 } } },
-    pattern(1, 'Dead', [{ kind: 'eleLoad', args: { eleTags: shellTags, loadType: 'Shell self-weight', bx: 0, by: 0, bz: -GRAVITY } }, { kind: 'eleLoad', args: { eleTags: shellTags, loadType: 'Shell pressure', pressure: TOWER_SDL } }]),
+    pattern(1, 'Dead', [{ kind: 'eleLoad', args: { eleTags: shellTags, loadType: 'Shell self-weight', bx: 0, by: 0, bz: -GRAVITY } }, { kind: 'eleLoad', args: { eleTags: shellTags, loadType: 'Shell pressure', pressure: TOWER_SDL } },
+      ...(wallTags.length ? [{ kind: 'eleLoad' as const, args: { eleTags: wallTags, loadType: 'Shell self-weight', bx: 0, by: 0, bz: -GRAVITY } }] : [])]),
   )
   const levels: LevelEntity[] = [{ id: 1, label: 'A', height: 0 }]
   for (let j = 1; j <= stories; j++) levels.push({ id: j + 1, label: alphaLabel(j), height: storyH })
