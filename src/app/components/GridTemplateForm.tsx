@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp } from '@/app/store/useAppStore'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 import { Input } from '@/app/components/ui/input'
 import { Label } from '@/app/components/ui/label'
 import { Button } from '@/app/components/ui/button'
 import { UNIT_PRESETS, makeUnitContext, snapQuantity, type BaseUnits } from '@/app/lib/units/units'
-import { gridTemplate, parseSpacings } from '@/app/lib/gridTemplate'
+import { parseSpacings } from '@/app/lib/gridTemplate'
 
 const NO_UNITS = 'none'
 type Field = 'x' | 'y' | 'stories'
@@ -46,7 +46,6 @@ function GridPreview({ ndm, xs, ys, levels }: { ndm: 2 | 3; xs: number[]; ys: nu
 
 /** "Grid only": an empty model with grid lines and story levels from spacing lists, ready to draw on. */
 export function GridTemplateForm() {
-  const initModel = useAppStore((s) => s.initModel)
   const [ndm, setNdm] = useState<2 | 3>(3)
   const [preset, setPreset] = useState('kip-in-s')
   const units = UNIT_PRESETS.find((p) => p.id === preset)?.units
@@ -62,8 +61,7 @@ export function GridTemplateForm() {
 
   const create = () => {
     if (!ok) return
-    const t = gridTemplate({ ndm, x, y: y ?? [], stories })
-    initModel(ndm, ndm === 3 ? 6 : 3, { units, gridlines: t.gridlines, levels: t.levels })
+    runOp('template.apply', { name: 'grid', params: { ndm, x, y: y ?? [], stories }, units })
   }
   const field = (f: Field, label: string) => (
     <div className="grid gap-1.5">

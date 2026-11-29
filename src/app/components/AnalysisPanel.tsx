@@ -6,7 +6,7 @@ import { ChevronRight, Eye, EyeOff, Play, Loader2, CheckCircle2, XCircle, Square
 import { ScrollArea } from '@/app/components/ui/scroll-area'
 import { Button } from '@/app/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
 import type { AnalysisCommand } from '@/app/types/analysisCommands'
 import { domainForFn } from '@/app/lib/commandDomain'
 import { getAnalysisBlock, resolveAnalysisCommand } from '@/app/lib/analysisBlocks'
@@ -78,8 +78,6 @@ export function AnalysisPanel() {
     setSelectedAnalysisIndex,
     analysisInsertionIndex,
     setAnalysisInsertionIndex,
-    moveAnalysisCommand,
-    toggleAnalysisCommandDisabled,
     carapaceRun,
     runCarapace,
     cancelCarapaceRun,
@@ -103,7 +101,7 @@ export function AnalysisPanel() {
     if (!over || active.id === over.id) return
     const from = Number(active.id), overIdx = Number(over.id)
     // Dropping on a row below the source lands after it; above lands before it.
-    moveAnalysisCommand(from, overIdx > from ? overIdx + 1 : overIdx)
+    runOp('analysis.move', { from, to: overIdx > from ? overIdx + 1 : overIdx })
   }
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const busy = carapaceRun.status === 'compiling' || carapaceRun.status === 'running'
@@ -187,7 +185,7 @@ export function AnalysisPanel() {
             render={
               <button
                 className={['shrink-0 px-0.5 transition-opacity hover:text-foreground', cmd.disabled ? 'text-muted-foreground' : 'text-muted-foreground/60 opacity-0 group-hover/row:opacity-100'].join(' ')}
-                onClick={() => toggleAnalysisCommandDisabled(i)}
+                onClick={() => runOp('analysis.toggle', { index: i })}
                 aria-label={cmd.disabled ? 'Enable' : 'Disable'}
                 aria-pressed={!!cmd.disabled}
               >

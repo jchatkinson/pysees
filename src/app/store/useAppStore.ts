@@ -1,6 +1,6 @@
 import type { StudWallTemplate } from '@/app/lib/studWalls'
 import { create } from 'zustand'
-import type { AnalysisCommand, AnalysisHistory } from '@/app/types/analysisCommands'
+import type { AnalysisHistory } from '@/app/types/analysisCommands'
 import { emptyAnalysisHistory } from '@/app/types/analysisCommands'
 import type { Model, ResultsState } from '@/app/types/model'
 import { emptyModel } from '@/app/types/model'
@@ -9,7 +9,7 @@ import type { LevelEntity } from '@/app/types/levels'
 import type { UnderlayEntity } from '@/app/types/underlays'
 import { aligned, calibrated, cropFrom } from '@/app/lib/underlays/transform'
 import { validateUniaxialMaterialValues } from '@/app/lib/commandSchemas'
-import { applyModelWrite, applyModelWrites, deleteEntity, previewDeleteEntity, removeModelChild, type ModelDeletableKind, type ModelWrite } from '@/app/lib/modelWrite'
+import { previewDeleteEntity, type ModelDeletableKind } from '@/app/lib/modelWrite'
 import { runMaterialPreview as runCarapaceMaterialPreview } from '@/app/lib/carapace/materialPreview'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carapaceWorkerClient'
@@ -19,14 +19,17 @@ import { DEFAULT_RESULTS_VIEW, type ResultsView } from '@/app/types/resultsView'
 import { EMPTY_COMBO_SET, type ComboSet } from '@/app/types/combos'
 import type { SectionCut } from '@/app/lib/sectionCuts'
 import type { SavedPlot } from '@/app/types/savedPlot'
-import { plotNameFor, restorePlot, snapshotPlot, uniqueName } from '@/app/lib/plot/savedPlots'
+import { restorePlot, snapshotPlot } from '@/app/lib/plot/savedPlots'
 import { DEFAULT_PLOT_VIEW, SERIES_COLORS, type Channel, type PlotView, type SeriesSpec } from '@/app/types/plotView'
-import { RESULTS_PREF_KEYS, PLOT_PREF_KEYS, type ProjectDocument } from '@/app/lib/project/types'
-import type { BaseUnits, Category, UnitPrefs } from '@/app/lib/units/units'
+import { RESULTS_PREF_KEYS, PLOT_PREF_KEYS } from '@/app/lib/project/types'
+import type { Category, UnitPrefs } from '@/app/lib/units/units'
 import { DEFAULT_NUMBER_FORMAT, type NumberFormat } from '@/app/lib/formatResult'
 import type { CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
 import type { DrawTemplate } from '@/app/lib/editor/properties'
+import type { ImportPreview } from '@/app/components/ImportScriptDialog'
+import { executeOp, opDef, type OpId, type OutputOf, type ParamsOf } from '@/app/lib/ops/registry'
+import { hasErrors, type HistoryPolicy, type OpContext, type OpResult, type ProjectState } from '@/app/lib/ops/types'
 
 export type EditDialogKind = 'move' | 'copy' | 'mirror' | 'divide' | 'mesh' | 'nodalLoad' | 'memberLoad'
 export type ToolId = 'select' | 'frame' | 'quickBeam' | 'quickColumn' | 'shell' | 'studWall' | 'floor' | 'support' | 'underlay'
@@ -52,10 +55,34 @@ const DEFAULT_STRAIN_PROTOCOL = [0, 0.001, -0.001, 0.002, -0.002, 0.003, -0.003,
 let activePreviewJob: string | null = null
 const MODEL_UNDO_DEPTH = 100
 
+/** One model undo step: the model before (or after, on the redo stack) an operation, and the operation's label. */
+export interface ModelSnapshot { label: string; model: Model }
+
 export interface AppStore {
   model: Model
-  modelPast: Model[]
-  modelFuture: Model[]
+  modelPast: ModelSnapshot[]
+  modelFuture: ModelSnapshot[]
+  /**
+   * Run an operation (`lib/ops`): every change to the project goes through here. Without `params` it runs on the operation's
+   * defaults (the selection). Errors leave the store unchanged and show in the status line; the result is returned either way.
+   */
+  runOp: <K extends OpId>(id: K, params?: ParamsOf<K>) => OpResult<OutputOf<K>>
+  /** The last operation that changed the model, for Repeat last. */
+  lastOp: { id: OpId; params: unknown } | null
+  /** Each operation's last parameters this session (dialogs start from them). */
+  lastParams: Partial<Record<OpId, unknown>>
+  setActiveSavedPlotId: (id: number | null) => void
+  /** A project or script read from a file, shown for confirmation before it replaces the model (`FileDialogs`). */
+  importPreview: ImportPreview | null
+  setImportPreview: (preview: ImportPreview | null) => void
+  newModelConfirmOpen: boolean
+  setNewModelConfirmOpen: (open: boolean) => void
+  /** The Keyboard shortcuts dialog. */
+  shortcutsOpen: boolean
+  setShortcutsOpen: (open: boolean) => void
+  /** The user's shortcut changes (command id → chords; `components/ribbon/keymap.ts`), kept in this browser. */
+  userKeymap: Record<string, string[]>
+  setUserKeymap: (map: Record<string, string[]>) => void
   analysisHistory: AnalysisHistory
   gridlines: GridlineEntity[]
   /** Results with |value| below this display as a plain 0 instead of scientific notation. */
@@ -82,21 +109,9 @@ export interface AppStore {
   sectionDialog: { open: boolean; editingId: number | null }
   openSectionDialog: (editingId: number | null) => void
   closeSectionDialog: () => void
-  setGridlines: (gridlines: GridlineEntity[]) => void
-  addGridline: (entity: Omit<GridlineEntity, 'id'>) => void
-  updateGridline: (id: number, patch: Partial<Omit<GridlineEntity, 'id'>>) => void
-  removeGridline: (id: number) => void
-  setLevels: (levels: LevelEntity[]) => void
-  addLevel: (entity: Omit<LevelEntity, 'id'>) => void
-  updateLevel: (id: number, patch: Partial<Omit<LevelEntity, 'id'>>) => void
-  removeLevel: (id: number) => void
-  moveLevel: (id: number, direction: 'up' | 'down') => void
   /** PDF drawing sheets drawn under a level's plan (layout, like grids: not in the model or its undo history). */
   underlays: UnderlayEntity[]
   nextUnderlayId: number
-  addUnderlay: (entity: Omit<UnderlayEntity, 'id'>) => void
-  updateUnderlay: (id: number, patch: Partial<Omit<UnderlayEntity, 'id'>>) => void
-  removeUnderlay: (id: number) => void
   underlaysDialogOpen: boolean
   setUnderlaysDialogOpen: (open: boolean) => void
   /** The underlay tool's picks (`activeTool === 'underlay'`). */
@@ -205,13 +220,11 @@ export interface AppStore {
   nextSavedPlotId: number
   /** Load combinations and envelopes (combined from stored results; saved in the project, not part of the model). */
   comboSet: ComboSet
-  setComboSet: (patch: Partial<ComboSet>) => void
   combosDialogOpen: boolean
   /** The beam-column whose results along its length the member detail panel shows. */
   memberDetailId: number | null
   /** Section cuts reported in the Results panel (saved in the project, not part of the model). */
   sectionCuts: SectionCut[]
-  setSectionCuts: (cuts: SectionCut[]) => void
   setMemberDetailId: (id: number | null) => void
   setCombosDialogOpen: (open: boolean) => void
   /** The entry the open plot was saved to / loaded from; "Update" overwrites it. */
@@ -222,8 +235,6 @@ export interface AppStore {
   updateSavedPlot: (id: number) => void
   /** Loads an entry into the plot overlay and opens it. */
   applySavedPlot: (id: number) => void
-  renameSavedPlot: (id: number, name: string) => void
-  deleteSavedPlot: (id: number) => void
 
   // Model actions
   /** Display unit per category (symbol); a category without one follows the displayed length / force / time. Presentation only: not part of the model or its undo history. */
@@ -233,36 +244,12 @@ export interface AppStore {
   /** Significant figures for displayed results (presentation only, saved with the display prefs). */
   numberFormat: NumberFormat
   setNumberFormat: (f: Partial<NumberFormat>) => void
-  /** Declares the system an unitless model's numbers are already in. Changes no value; a model that has units keeps them. */
-  assignUnits: (units: BaseUnits) => void
-  initModel: (ndm: 2 | 3, ndf: number, extra?: { units?: BaseUnits; unitPrefs?: UnitPrefs; writes?: ModelWrite[]; analysisCommands?: AnalysisCommand[]; gridlines?: GridlineEntity[]; levels?: LevelEntity[] }) => void
-  newModel: () => void
   /** File name a saved project downloads as; an opened project keeps its own. */
   projectFileName: string
-  /** Replaces the whole authored project in one update (model, analysis, layout, report, display preferences) and resets results, undo history and selections. */
-  loadProject: (project: ProjectDocument, fileName?: string) => void
-  writeModelEntity: (write: ModelWrite) => void
-  /** Replace the model with `edit(model)` as one undo step (for edits that are not plain writes, e.g. several deletes). */
-  editModel: (edit: (model: Model) => Model) => void
-  /** Delete the selected elements and nodes (with what references them) as one undo step. */
-  deleteSelection: () => void
-  /** Apply several writes as one edit (one undo step). */
-  writeModelEntities: (writes: ModelWrite[]) => void
   previewDeleteModelEntity: (kind: ModelDeletableKind, id: number) => string[]
-  deleteModelEntity: (kind: ModelDeletableKind, id: number) => void
-  removeModelEntityChild: (parent: 'section' | 'pattern', parentId: number, childIndex: number) => void
   modelUndo: () => void
   modelRedo: () => void
 
-  // Analysis actions
-  pushAnalysisCommand: (cmd: AnalysisCommand) => void
-  insertAnalysisCommandAt: (cmd: AnalysisCommand, index: number | null) => void
-  updateAnalysisCommandAt: (index: number, cmd: AnalysisCommand) => void
-  toggleAnalysisCommandDisabled: (index: number) => void
-  moveAnalysisCommand: (fromIndex: number, toIndex: number) => void
-  deleteAnalysisCommandAt: (index: number) => void
-  analysisUndo: () => void
-  analysisRedo: () => void
 
   setViewSetting: (key: keyof AppStore['viewSettings'], value: boolean) => void
   requestViewportAction: (kind: 'zoomIn' | 'zoomOut' | 'fit') => void
@@ -319,8 +306,8 @@ export interface AppStore {
   clearMaterialPreviewResult: () => void
 }
 
-function pushModelPast(past: Model[], model: Model): Model[] {
-  const next = [...past, model]
+function pushModelPast(past: ModelSnapshot[], model: Model, label = 'Edit'): ModelSnapshot[] {
+  const next = [...past, { label, model }]
   return next.length > MODEL_UNDO_DEPTH ? next.slice(next.length - MODEL_UNDO_DEPTH) : next
 }
 
@@ -333,6 +320,74 @@ function followSelection(s: AppStore, nodes: number[], elements: number[]): Part
   if (elements.length === 1 && nodes.length === 0 && s.model.elements.has(elements[0])) return { selectedModelEntity: { kind: 'element', id: elements[0] } }
   const kind = s.selectedModelEntity?.kind
   return kind === 'node' || kind === 'element' ? { selectedModelEntity: null } : {}
+}
+
+const KEYMAP_KEY = 'pysees.keymap'
+function readKeymap(): Record<string, string[]> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEYMAP_KEY) ?? '{}') as Record<string, unknown>
+    return Object.fromEntries(Object.entries(raw).filter(([, v]) => Array.isArray(v) && v.every((c) => typeof c === 'string'))) as Record<string, string[]>
+  } catch { return {} }
+}
+
+/** The project as operations see it. */
+export const projectState = (s: AppStore): ProjectState => ({
+  model: s.model, analysis: s.analysisHistory,
+  layout: { gridlines: s.gridlines, nextGridlineId: s.nextGridlineId, levels: s.levels, nextLevelId: s.nextLevelId, underlays: s.underlays, nextUnderlayId: s.nextUnderlayId },
+  report: { comboSet: s.comboSet, sectionCuts: s.sectionCuts, savedPlots: s.savedPlots, nextSavedPlotId: s.nextSavedPlotId },
+})
+
+export const opContext = (s: AppStore): OpContext => ({
+  project: projectState(s), view: s.viewMode,
+  selection: { scene: { nodes: s.selectedNodeIds, elements: s.selectedElementIds }, entity: s.selectedModelEntity, analysis: { index: s.selectedAnalysisIndex, insertAt: s.analysisInsertionIndex }, previous: s.previousSelection },
+})
+
+const keepKeys = <T extends object>(from: Partial<T>, keys: readonly (keyof T)[]) => Object.fromEntries(keys.filter((k) => from[k] !== undefined).map((k) => [k, from[k]])) as Partial<T>
+
+/** The store change for an operation's result, by its history policy. */
+function applyOpResult(s: AppStore, label: string, history: HistoryPolicy, r: OpResult<unknown>): Partial<AppStore> {
+  const out: Partial<AppStore> = {}
+  const p = r.project
+  if (history === 'replace' && p?.model && p.analysis && p.layout && p.report) {
+    const d = r.replace?.display
+    Object.assign(out, {
+      model: p.model, modelPast: [], modelFuture: [], analysisHistory: p.analysis, ...p.layout, ...p.report,
+      activeSavedPlotId: r.replace?.activeSavedPlotId ?? null, unitPrefs: r.replace?.unitPrefs ?? {},
+      ...(r.replace?.numberFormat ? { numberFormat: r.replace.numberFormat } : {}),
+      ...(d ? {
+        viewSettings: { ...s.viewSettings, ...Object.fromEntries(Object.entries(d.viewSettings).filter(([k]) => k in s.viewSettings)) },
+        numberFormat: d.numberFormat, hiddenLoadPatterns: d.hiddenLoadPatterns,
+      } : {}),
+      resultsView: d ? { ...DEFAULT_RESULTS_VIEW, ...keepKeys<ResultsView>(d.resultsView, RESULTS_PREF_KEYS) } : DEFAULT_RESULTS_VIEW,
+      plotView: d ? { ...DEFAULT_PLOT_VIEW, ...keepKeys<PlotView>(d.plotView, PLOT_PREF_KEYS) } : DEFAULT_PLOT_VIEW,
+      selectedModelEntity: null, selectedAnalysisIndex: null, analysisInsertionIndex: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null,
+      activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, wallTemplate: null, floorTemplate: null, nodePickMode: 'none', pendingNodePick: null,
+      results: null, lastOp: null, projectFileName: r.replace?.fileName ?? s.projectFileName,
+    } satisfies Partial<AppStore>)
+  } else if (p) {
+    if (p.model && p.model !== s.model) {
+      out.model = p.model
+      if (history === 'snapshot') { out.modelPast = pushModelPast(s.modelPast, s.model, label); out.modelFuture = [] }
+    }
+    if (p.analysis) out.analysisHistory = p.analysis
+    if (p.layout) Object.assign(out, p.layout)
+    if (p.report) {
+      Object.assign(out, p.report)
+      if (p.report.savedPlots && s.activeSavedPlotId !== null && !p.report.savedPlots.some((x) => x.id === s.activeSavedPlotId)) out.activeSavedPlotId = null
+    }
+  }
+  const sel = r.selection
+  if (sel?.scene) {
+    out.selectedNodeIds = sel.scene.nodes; out.selectedElementIds = sel.scene.elements
+    if (!('entity' in sel)) Object.assign(out, followSelection({ ...s, ...out } as AppStore, sel.scene.nodes, sel.scene.elements))
+  }
+  if (sel && 'entity' in sel) out.selectedModelEntity = sel.entity ?? null
+  if (sel?.analysis) {
+    if ('index' in sel.analysis) out.selectedAnalysisIndex = sel.analysis.index ?? null
+    if ('insertAt' in sel.analysis) out.analysisInsertionIndex = sel.analysis.insertAt ?? null
+  }
+  if (r.message) out.status = r.message
+  return out
 }
 
 export const useAppStore = create<AppStore>((set, get) => {
@@ -354,65 +409,27 @@ export const useAppStore = create<AppStore>((set, get) => {
   sectionDialog: { open: false, editingId: null },
   openSectionDialog: (editingId) => set({ sectionDialog: { open: true, editingId } }),
   closeSectionDialog: () => set({ sectionDialog: { open: false, editingId: null } }),
-  setGridlines: (gridlines) => set({
-    gridlines,
-    nextGridlineId: gridlines.reduce((max, g) => Math.max(max, g.id + 1), 1),
-  }),
-  addGridline: (entity) => set((s) => ({
-    gridlines: [...s.gridlines, { ...entity, id: s.nextGridlineId }],
-    nextGridlineId: s.nextGridlineId + 1,
-  })),
-  updateGridline: (id, patch) => set((s) => ({
-    gridlines: s.gridlines.map((g) => (g.id === id ? { ...g, ...patch } : g)),
-  })),
-  removeGridline: (id) => set((s) => ({
-    gridlines: s.gridlines.filter((g) => g.id !== id),
-  })),
   levels: [],
   nextLevelId: 1,
-  setLevels: (levels) => set({
-    levels,
-    nextLevelId: levels.reduce((max, l) => Math.max(max, l.id + 1), 1),
-  }),
-  addLevel: (entity) => set((s) => ({
-    levels: [...s.levels, { ...entity, id: s.nextLevelId }],
-    nextLevelId: s.nextLevelId + 1,
-  })),
-  updateLevel: (id, patch) => set((s) => ({
-    levels: s.levels.map((l) => (l.id === id ? { ...l, ...patch } : l)),
-  })),
-  removeLevel: (id) => set((s) => ({
-    levels: s.levels.filter((l) => l.id !== id),
-  })),
-  moveLevel: (id, direction) => set((s) => {
-    const index = s.levels.findIndex((l) => l.id === id)
-    if (index === -1) return s
-    const target = direction === 'up' ? index + 1 : index - 1
-    if (target < 0 || target >= s.levels.length) return s
-    const next = [...s.levels]
-    ;[next[index], next[target]] = [next[target], next[index]]
-    return { levels: next }
-  }),
   underlays: [],
   nextUnderlayId: 1,
-  addUnderlay: (entity) => set((s) => ({ underlays: [...s.underlays, { ...entity, id: s.nextUnderlayId }], nextUnderlayId: s.nextUnderlayId + 1 })),
-  updateUnderlay: (id, patch) => set((s) => ({ underlays: s.underlays.map((u) => (u.id === id ? { ...u, ...patch } : u)) })),
-  removeUnderlay: (id) => set((s) => ({ underlays: s.underlays.filter((u) => u.id !== id) })),
   underlaysDialogOpen: false,
   setUnderlaysDialogOpen: (open) => set({ underlaysDialogOpen: open }),
   underlayPick: null,
-  startUnderlayPick: (id, kind) => set((s) => {
-    const u = s.underlays.find((x) => x.id === id)
-    if (!u) return s
-    const ndm = s.model.config?.ndm === 2 ? 2 : 3
-    const index = u.level === null ? -1 : s.levels.findIndex((l) => l.id === u.level)
-    if (ndm === 3 && index === -1 && u.level !== null) return { status: `${u.name} is on a deleted level: choose a level first.` }
-    return {
-      underlayPick: { id, kind, points: [], keepScale: false }, activeTool: 'underlay', activeRightPanel: 'command', underlaysDialogOpen: false, selectedNodeIds: [], selectedElementIds: [],
-      ...(ndm === 3 ? { viewMode: { kind: 'plan', level: index } as ViewMode } : {}),
-      ...(u.visible ? {} : { underlays: s.underlays.map((x) => (x.id === id ? { ...x, visible: true } : x)) }),
-    }
-  }),
+  startUnderlayPick: (id, kind) => {
+    if (get().underlays.find((x) => x.id === id)?.visible === false) get().runOp('underlay.update', { id, patch: { visible: true } })
+    set((s) => {
+      const u = s.underlays.find((x) => x.id === id)
+      if (!u) return s
+      const ndm = s.model.config?.ndm === 2 ? 2 : 3
+      const index = u.level === null ? -1 : s.levels.findIndex((l) => l.id === u.level)
+      if (ndm === 3 && index === -1 && u.level !== null) return { status: `${u.name} is on a deleted level: choose a level first.` }
+      return {
+        underlayPick: { id, kind, points: [], keepScale: false }, activeTool: 'underlay', activeRightPanel: 'command', underlaysDialogOpen: false, selectedNodeIds: [], selectedElementIds: [],
+        ...(ndm === 3 ? { viewMode: { kind: 'plan', level: index } as ViewMode } : {}),
+      }
+    })
+  },
   addUnderlayPickPoint: (p) => {
     const pick = get().underlayPick
     if (!pick) return
@@ -423,17 +440,20 @@ export const useAppStore = create<AppStore>((set, get) => {
     if (pick.kind !== 'calibrate' && points.length === full) get().applyUnderlayPick()
   },
   setUnderlayPickKeepScale: (keepScale) => set((s) => (s.underlayPick ? { underlayPick: { ...s.underlayPick, keepScale } } : s)),
-  applyUnderlayPick: (distance) => set((s) => {
+  // The pick gestures are viewport state; the placement they produce is committed by the `underlay.update` operation.
+  applyUnderlayPick: (distance) => {
+    const s = get()
     const pick = s.underlayPick, u = s.underlays.find((x) => x.id === pick?.id)
-    if (!pick || !u) return { underlayPick: null, activeTool: 'select' }
+    if (!pick || !u) return set({ underlayPick: null, activeTool: 'select' })
     const [a, b, c, d] = pick.points
     let patch: Partial<UnderlayEntity> | null = null, done = ''
     if (pick.kind === 'calibrate' && a && b && distance !== undefined) { patch = calibrated(u, a, b, distance); done = 'scale calibrated' }
     if (pick.kind === 'align' && a && b) { patch = aligned(u, a, b, c && d ? c : undefined, c && d ? d : undefined, pick.keepScale); done = c && d ? 'aligned' : 'moved' }
     if (pick.kind === 'crop' && a && b) { const crop = cropFrom(u, u.pageSize, a, b); patch = crop && { crop }; done = 'cropped' }
-    if (!patch) return { status: 'The picked points coincide: pick again.', underlayPick: { ...pick, points: [] } }
-    return { underlays: s.underlays.map((x) => (x.id === u.id ? { ...x, ...patch } : x)), underlayPick: null, activeTool: 'select', status: `${u.name}: ${done}.` }
-  }),
+    if (!patch) return set({ status: 'The picked points coincide: pick again.', underlayPick: { ...pick, points: [] } })
+    s.runOp('underlay.update', { id: u.id, patch })
+    set({ underlayPick: null, activeTool: 'select', status: `${u.name}: ${done}.` })
+  },
   results: null,
   materialPreview: { running: false, jobId: null, points: [], error: null, panelOpen: false, protocol: [...DEFAULT_STRAIN_PROTOCOL], inputMaterial: null },
   activePanel: 'model',
@@ -575,61 +595,50 @@ export const useAppStore = create<AppStore>((set, get) => {
   savedPlots: [],
   nextSavedPlotId: 1,
   comboSet: EMPTY_COMBO_SET,
-  setComboSet: (patch) => set((s) => ({ comboSet: { ...s.comboSet, ...patch } })),
   combosDialogOpen: false,
   memberDetailId: null,
   sectionCuts: [],
-  setSectionCuts: (sectionCuts) => set({ sectionCuts }),
   setMemberDetailId: (id) => set({ memberDetailId: id }),
   setCombosDialogOpen: (open) => set({ combosDialogOpen: open }),
   activeSavedPlotId: null,
-  savePlot: (name) => set((s) => {
-    if (!s.plotView.series.length) return s
-    const config = snapshotPlot(s.plotView)
-    const id = s.nextSavedPlotId
-    const entry: SavedPlot = { kind: 'plot', id, name: uniqueName(name?.trim() || plotNameFor(config), s.savedPlots), config }
-    return { savedPlots: [...s.savedPlots, entry], nextSavedPlotId: id + 1, activeSavedPlotId: id }
-  }),
-  updateSavedPlot: (id) => set((s) => (s.plotView.series.length && s.savedPlots.some((p) => p.id === id)
-    ? { savedPlots: s.savedPlots.map((p) => (p.id === id ? { ...p, config: snapshotPlot(s.plotView) } : p)), activeSavedPlotId: id }
-    : s)),
+  // Saving reads the open plot (display state), then runs the report operation and marks the entry as the one shown.
+  savePlot: (name) => {
+    const s = get()
+    if (!s.plotView.series.length) return
+    const r = s.runOp('plots.save', { config: snapshotPlot(s.plotView), name })
+    if (r.output !== undefined) set({ activeSavedPlotId: r.output })
+  },
+  updateSavedPlot: (id) => {
+    const s = get()
+    if (!s.plotView.series.length) return
+    if (!hasErrors(s.runOp('plots.update', { id, config: snapshotPlot(s.plotView) }).diagnostics)) set({ activeSavedPlotId: id })
+  },
   applySavedPlot: (id) => set((s) => {
     const entry = s.savedPlots.find((p) => p.id === id)
     return entry ? { plotView: { ...s.plotView, ...restorePlot(entry.config) }, activeSavedPlotId: id } : s
   }),
-  renameSavedPlot: (id, name) => set((s) => (name.trim() ? { savedPlots: s.savedPlots.map((p) => (p.id === id ? { ...p, name: uniqueName(name.trim(), s.savedPlots, id) } : p)) } : s)),
-  deleteSavedPlot: (id) => set((s) => ({ savedPlots: s.savedPlots.filter((p) => p.id !== id), activeSavedPlotId: s.activeSavedPlotId === id ? null : s.activeSavedPlotId })),
 
-  initModel: (ndm, ndf, extra) => set(() => {
-    void clearAllRuns()
-    let model = emptyModel()
-    model = { ...model, config: { ndm, ndf, ...(extra?.units ? { units: extra.units } : {}) } }
-    model = applyModelWrites(model, extra?.writes ?? [])
-    const analysisCommands = extra?.analysisCommands ?? []
-    const gridlines = extra?.gridlines ?? []
-    const levels = extra?.levels ?? []
-    return {
-      model,
-      unitPrefs: extra?.unitPrefs ?? {},
-      modelPast: [],
-      modelFuture: [],
-      analysisHistory: { commands: analysisCommands, cursor: analysisCommands.length - 1 },
-      gridlines,
-      nextGridlineId: gridlines.reduce((max, g) => Math.max(max, g.id + 1), 1),
-      levels,
-      nextLevelId: levels.reduce((max, l) => Math.max(max, l.id + 1), 1),
-      underlays: [], nextUnderlayId: 1,
-      selectedModelEntity: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null, activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, wallTemplate: null, floorTemplate: null,
-      selectedAnalysisIndex: null,
-      analysisInsertionIndex: null,
-      resultsView: DEFAULT_RESULTS_VIEW,
-      plotView: DEFAULT_PLOT_VIEW,
-      savedPlots: [],
-      nextSavedPlotId: 1,
-      activeSavedPlotId: null,
-      comboSet: EMPTY_COMBO_SET, sectionCuts: [],
-    }
-  }),
+  lastOp: null,
+  lastParams: {},
+  importPreview: null,
+  setImportPreview: (importPreview) => set({ importPreview }),
+  newModelConfirmOpen: false,
+  setNewModelConfirmOpen: (newModelConfirmOpen) => set({ newModelConfirmOpen }),
+  shortcutsOpen: false,
+  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  userKeymap: readKeymap(),
+  setUserKeymap: (userKeymap) => { try { localStorage.setItem(KEYMAP_KEY, JSON.stringify(userKeymap)) } catch { /* storage unavailable */ } set({ userKeymap }) },
+  setActiveSavedPlotId: (activeSavedPlotId) => set({ activeSavedPlotId }),
+  runOp: (id, params) => {
+    const s = get()
+    const r = executeOp(opContext(s), id, params)
+    if (hasErrors(r.diagnostics)) { set({ status: r.diagnostics!.find((d) => d.severity === 'error')!.message }); return r }
+    const def = opDef(id)
+    if (def.history === 'replace') void clearAllRuns()
+    set({ ...applyOpResult(s, def.label, def.history, r), lastParams: { ...s.lastParams, [id]: params ?? def.defaults?.(opContext(s)) }, ...(def.history === 'snapshot' && r.project?.model ? { lastOp: { id, params: params ?? def.defaults?.(opContext(s)) } } : {}) })
+    return r
+  },
+
 
   unitPrefs: {},
   setUnitPref: (cat, sym) => set((s) => {
@@ -640,190 +649,26 @@ export const useAppStore = create<AppStore>((set, get) => {
   setUnitPrefs: (unitPrefs) => set({ unitPrefs }),
   numberFormat: DEFAULT_NUMBER_FORMAT,
   setNumberFormat: (f) => set((s) => ({ numberFormat: { ...s.numberFormat, ...f } })),
-  assignUnits: (units) => set((s) => (s.model.config && !s.model.config.units ? { model: { ...s.model, config: { ...s.model.config, units } } } : s)),
 
   projectFileName: 'model.py',
-  loadProject: (project, fileName) => {
-    void clearAllRuns()
-    const keep = <T extends object>(from: Partial<T>, keys: readonly (keyof T)[]) => Object.fromEntries(keys.filter((k) => from[k] !== undefined).map((k) => [k, from[k]])) as Partial<T>
-    set((s) => ({
-      model: project.model, modelPast: [], modelFuture: [],
-      analysisHistory: { commands: project.analysis.commands, cursor: project.analysis.commands.length - 1 },
-      gridlines: project.gridlines, nextGridlineId: project.nextGridlineId, levels: project.levels, nextLevelId: project.nextLevelId,
-      underlays: project.underlays, nextUnderlayId: project.nextUnderlayId,
-      savedPlots: project.savedPlots, nextSavedPlotId: project.nextSavedPlotId, activeSavedPlotId: project.activeSavedPlotId, comboSet: project.comboSet ?? EMPTY_COMBO_SET, sectionCuts: project.sectionCuts ?? [],
-      viewSettings: { ...s.viewSettings, ...Object.fromEntries(Object.entries(project.display.viewSettings).filter(([k]) => k in s.viewSettings)) },
-      unitPrefs: project.display.unitPrefs, numberFormat: project.display.numberFormat,
-      hiddenLoadPatterns: project.display.hiddenLoadPatterns,
-      resultsView: { ...DEFAULT_RESULTS_VIEW, ...keep<ResultsView>(project.display.resultsView, RESULTS_PREF_KEYS) },
-      plotView: { ...DEFAULT_PLOT_VIEW, ...keep<PlotView>(project.display.plotView, PLOT_PREF_KEYS) },
-      selectedModelEntity: null, selectedAnalysisIndex: null, analysisInsertionIndex: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null, activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, wallTemplate: null, floorTemplate: null, nodePickMode: 'none', pendingNodePick: null,
-      results: null, projectFileName: fileName ?? s.projectFileName,
-    }))
-  },
 
-  newModel: () => {
-    void clearAllRuns()
-    set({
-      model: emptyModel(),
-      modelPast: [],
-      modelFuture: [],
-      unitPrefs: {}, numberFormat: DEFAULT_NUMBER_FORMAT,
-      analysisHistory: emptyAnalysisHistory(),
-      gridlines: [],
-      nextGridlineId: 1,
-      levels: [],
-      nextLevelId: 1,
-      underlays: [], nextUnderlayId: 1,
-      selectedModelEntity: null,
-      selectedAnalysisIndex: null,
-      analysisInsertionIndex: null,
-      selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null, activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, wallTemplate: null, floorTemplate: null,
-      nodePickMode: 'none',
-      pendingNodePick: null,
-      results: null,
-      resultsView: DEFAULT_RESULTS_VIEW,
-      plotView: DEFAULT_PLOT_VIEW,
-      savedPlots: [],
-      nextSavedPlotId: 1,
-      activeSavedPlotId: null,
-      comboSet: EMPTY_COMBO_SET, sectionCuts: [],
-      projectFileName: 'model.py',
-    })
-  },
 
-  writeModelEntity: (write) => set((s) => ({
-    model: applyModelWrite(s.model, write),
-    modelPast: pushModelPast(s.modelPast, s.model),
-    modelFuture: [],
-  })),
-  editModel: (edit) => set((s) => { const model = edit(s.model); return model === s.model ? s : { model, modelPast: pushModelPast(s.modelPast, s.model), modelFuture: [] } }),
-  deleteSelection: () => set((s) => {
-    if (s.selectedNodeIds.length + s.selectedElementIds.length === 0) return s
-    let model = s.model
-    for (const id of s.selectedElementIds) if (model.elements.has(id)) model = deleteEntity(model, 'element', id)
-    for (const id of s.selectedNodeIds) if (model.nodes.has(id)) model = deleteEntity(model, 'node', id)
-    const kind = s.selectedModelEntity?.kind
-    return { model, modelPast: pushModelPast(s.modelPast, s.model), modelFuture: [], selectedNodeIds: [], selectedElementIds: [], ...(kind === 'node' || kind === 'element' ? { selectedModelEntity: null } : {}) }
-  }),
-  writeModelEntities: (writes) => set((s) => (writes.length === 0 ? s : {
-    model: applyModelWrites(s.model, writes),
-    modelPast: pushModelPast(s.modelPast, s.model),
-    modelFuture: [],
-  })),
 
   previewDeleteModelEntity: (kind, id) => previewDeleteEntity(get().model, kind, id),
 
-  deleteModelEntity: (kind, id) => set((s) => ({
-    model: deleteEntity(s.model, kind, id),
-    modelPast: pushModelPast(s.modelPast, s.model),
-    modelFuture: [],
-    selectedModelEntity: s.selectedModelEntity?.kind === kind && s.selectedModelEntity.id === id ? null : s.selectedModelEntity,
-    ...(kind === 'node' ? { selectedNodeIds: s.selectedNodeIds.filter((x) => x !== id) } : kind === 'element' ? { selectedElementIds: s.selectedElementIds.filter((x) => x !== id) } : {}),
-  })),
 
-  removeModelEntityChild: (parent, parentId, childIndex) => set((s) => ({
-    model: removeModelChild(s.model, parent, parentId, childIndex),
-    modelPast: pushModelPast(s.modelPast, s.model),
-    modelFuture: [],
-  })),
 
   modelUndo: () => set((s) => {
     if (s.modelPast.length === 0) return s
     const previous = s.modelPast[s.modelPast.length - 1]
-    return {
-      model: previous,
-      modelPast: s.modelPast.slice(0, -1),
-      modelFuture: [s.model, ...s.modelFuture],
-    }
+    return { model: previous.model, modelPast: s.modelPast.slice(0, -1), modelFuture: [{ label: previous.label, model: s.model }, ...s.modelFuture], status: `Undid ${previous.label}.` }
   }),
 
   modelRedo: () => set((s) => {
     if (s.modelFuture.length === 0) return s
     const [next, ...rest] = s.modelFuture
-    return {
-      model: next,
-      modelPast: pushModelPast(s.modelPast, s.model),
-      modelFuture: rest,
-    }
+    return { model: next.model, modelPast: pushModelPast(s.modelPast, s.model, next.label), modelFuture: rest, status: `Redid ${next.label}.` }
   }),
-
-  pushAnalysisCommand: (cmd) => set((s) => {
-    const trimmed = s.analysisHistory.commands.slice(0, s.analysisHistory.cursor + 1)
-    trimmed.push(cmd)
-    return { analysisHistory: { commands: trimmed, cursor: trimmed.length - 1 }, selectedAnalysisIndex: null, analysisInsertionIndex: null }
-  }),
-
-  insertAnalysisCommandAt: (cmd, index) => set((s) => {
-    const active = s.analysisHistory.commands.slice(0, s.analysisHistory.cursor + 1)
-    const at = Math.max(0, Math.min(active.length, index ?? active.length))
-    const commands = [...active.slice(0, at), cmd, ...active.slice(at)]
-    return {
-      analysisHistory: { commands, cursor: s.analysisHistory.cursor + 1 },
-      selectedAnalysisIndex: null,
-      analysisInsertionIndex: at + 1,
-    }
-  }),
-
-  updateAnalysisCommandAt: (index, cmd) => set((s) => {
-    if (index < 0 || index >= s.analysisHistory.commands.length) return s
-    const commands = [...s.analysisHistory.commands]
-    // Editing a command's parameters must not silently re-enable it.
-    commands[index] = commands[index].disabled && cmd.disabled === undefined ? { ...cmd, disabled: true } : cmd
-    return { analysisHistory: { ...s.analysisHistory, commands } }
-  }),
-
-  toggleAnalysisCommandDisabled: (index) => set((s) => {
-    const old = s.analysisHistory.commands[index]
-    if (!old) return s
-    const commands = [...s.analysisHistory.commands]
-    commands[index] = { ...old, disabled: old.disabled ? undefined : true }
-    return { analysisHistory: { ...s.analysisHistory, commands } }
-  }),
-
-  moveAnalysisCommand: (fromIndex, toIndex) => set((s) => {
-    if (fromIndex === toIndex) return s
-    const { commands } = s.analysisHistory
-    if (fromIndex < 0 || fromIndex >= commands.length) return s
-    const to = Math.max(0, Math.min(commands.length, toIndex))
-    const next = [...commands]
-    const [item] = next.splice(fromIndex, 1)
-    const insertAt = to > fromIndex ? to - 1 : to
-    next.splice(insertAt, 0, item)
-
-    let cursor = s.analysisHistory.cursor
-    if (fromIndex <= cursor && insertAt > cursor) cursor -= 1
-    else if (fromIndex > cursor && insertAt <= cursor) cursor += 1
-
-    const remapIndex = (idx: number | null) => {
-      if (idx === null) return null
-      if (idx === fromIndex) return insertAt
-      if (fromIndex < idx && idx < to) return idx - 1
-      if (to <= idx && idx < fromIndex) return idx + 1
-      return idx
-    }
-
-    return {
-      analysisHistory: { commands: next, cursor },
-      selectedAnalysisIndex: remapIndex(s.selectedAnalysisIndex),
-      analysisInsertionIndex: to,
-    }
-  }),
-
-  deleteAnalysisCommandAt: (index) => set((s) => {
-    const { commands, cursor } = s.analysisHistory
-    if (index < 0 || index >= commands.length) return s
-    const next = commands.filter((_, i) => i !== index)
-    const nextCursor = index <= cursor ? Math.max(-1, cursor - 1) : cursor
-    return {
-      analysisHistory: { commands: next, cursor: Math.min(nextCursor, next.length - 1) },
-      selectedAnalysisIndex: null,
-      analysisInsertionIndex: null,
-    }
-  }),
-
-  analysisUndo: () => set((s) => ({ analysisHistory: { ...s.analysisHistory, cursor: Math.max(-1, s.analysisHistory.cursor - 1) } })),
-  analysisRedo: () => set((s) => ({ analysisHistory: { ...s.analysisHistory, cursor: Math.min(s.analysisHistory.commands.length - 1, s.analysisHistory.cursor + 1) } })),
 
   setViewSetting: (key, value) => set((s) => ({ viewSettings: { ...s.viewSettings, [key]: value } })),
 
@@ -924,6 +769,9 @@ export const useAppStore = create<AppStore>((set, get) => {
   },
   })
 })
+
+/** Run an operation on the store (see `AppStore.runOp`). */
+export const runOp = <K extends OpId>(id: K, params?: ParamsOf<K>) => useAppStore.getState().runOp(id, params)
 
 // Remember the selection before each change, so "Previous selection" can bring it back (an empty one isn't worth remembering).
 useAppStore.subscribe((s, prev) => {

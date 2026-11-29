@@ -4,6 +4,7 @@ import { Input } from '@/app/components/ui/input'
 import { useAppStore } from '@/app/store/useAppStore'
 import { cn } from '@/app/lib/utils'
 import { COMMANDS, RIBBON_TABS, formatHotkey, runCommand, type CommandId, type RibbonCommand } from './commands'
+import { hotkeysOf, keyTipPath, type UserKeymap } from './keymap'
 
 /** Where each command lives in the ribbon ("View › Show"), for the palette's second column. */
 const PLACES = (() => {
@@ -25,6 +26,7 @@ export function CommandPalette() {
 
 function PaletteBody({ onDone }: { onDone: () => void }) {
   const state = useAppStore()
+  const user = state.userKeymap as UserKeymap
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const list = useMemo(() => {
@@ -55,7 +57,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
               className={cn('flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs disabled:opacity-40', i === at && 'bg-accent text-accent-foreground')}>
               <Icon className="size-3.5 shrink-0" />
               <span className="truncate">{item.c.tip ?? item.c.label}{item.on !== undefined && <span className="ml-1 opacity-60">({item.on ? 'on' : 'off'})</span>}</span>
-              <span className="ml-auto shrink-0 text-[10px] opacity-60">{item.c.hotkey ? formatHotkey(item.c.hotkey[0]) : PLACES.get(item.id) ?? ''}</span>
+              <span className="ml-auto shrink-0 text-[10px] opacity-60" title={PLACES.get(item.id)}>{hotkeysOf(item.id, user)[0] ? formatHotkey(hotkeysOf(item.id, user)[0]) : keyTipPath(item.id) ?? PLACES.get(item.id) ?? ''}</span>
             </button>
           )
         })}

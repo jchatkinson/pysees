@@ -39,8 +39,17 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
 
 - **Model** (`types/model.ts`): maps of typed entities (nodes, materials, sections, geomTransfs,
   beamIntegrations, elements, fixes, mpConstraints, timeSeries, patterns, regions, misc) plus
-  `nextIds`. Edited through `applyModelWrite` / `deleteEntity` (`lib/modelWrite.ts`); undo/redo is a
-  snapshot stack (`modelPast`/`modelFuture`). IDs are app-managed.
+  `nextIds`. Edited only through **operations** (below); undo/redo is a stack of labelled snapshots
+  (`modelPast`/`modelFuture`, `{ label, model }`). IDs are app-managed.
+- **Operations** (`lib/ops/`, `docs/operations-registry-plan.md`): every change to the project (model, analysis history, grids/levels/underlays,
+  combos, section cuts, saved plots; new/open/templates) is a named, typed, pure `OpDef` in `lib/ops/registry.ts` (`OPS`), applied to a
+  `ProjectState` (`apply(ctx, params) → { project, selection, refs, output, diagnostics, message }`; no store, React, DOM or IndexedDB). The
+  store's one entry point is `runOp(id, params?)` (also exported from `store/useAppStore.ts`): it validates, applies by the op's history policy
+  (`snapshot` = one labelled undo step, `cursor` = analysis cursor, `replace` = new project resets results/selection/view/undo, `none`), applies
+  the op's selection intent, and shows its message or first error in the status line; errors change nothing. Without params an op runs on its
+  `defaults` (the selection) when `enabled`. The store has no other project-mutating actions: components gather input and call `runOp`. Add a
+  change as an op (with a headless test in `ops.test.ts`), not as a store action. Selection reads are pure queries (`lib/ops/select.ts`).
+  Effects stay outside ops: running/cancelling Carapace, clearing stored results, file pick/download (`lib/fileActions.ts`), PDF storage.
 - **AnalysisHistory** (`types/analysisCommands.ts`, `analysisSequence.ts`): authored analysis commands,
   with cursor undo/redo. `analysisBlocks.ts` defines blocks that lower to stages/recorders;
   `compileAnalysisSequence.ts` turns them into a sequence of stages: static (gravity, pushover), modal (eigen),
@@ -107,13 +116,23 @@ against it in `ndmLayouts.test.ts`. Tag the arg, don't branch on `ndm` in UI or 
 
 | Alias      | Component(s)                                   | Description |
 |------------|------------------------------------------------|-------------|
-| ribbon     | `ribbon/Ribbon`, `ribbon/commands.ts`, `ribbon/FileGroup` | The app's menu and toolbar: File button plus Model / View / Results tabs of grouped commands. Commands and hotkeys come from one table in `commands.ts` |
+| ribbon     | `ribbon/Ribbon`, `ribbon/commands.ts`, `ribbon/keymap.ts`, `ribbon/FileDialogs` | The app's menu and toolbar: File / Model / Edit / View / Results tabs of grouped commands. Commands come from one table in `commands.ts` (`COMMANDS`, each with its `op`, default `hotkey`s and optional `keytip`); the ribbon, hotkeys, key tips, palette (Ctrl/⌘+K), context menu and Keyboard shortcuts dialog (Ctrl/⌘+/) all read it |
 | left panel | `ModelPanel` / `AnalysisPanel` (`AppShell`)    | Model entities and analysis blocks; toggled by `activePanel` |
 | right      | `CommandForm`, `MaterialDialog`, `sections/*`  | Schema forms, material picker/preview, fiber section editor |
 | bot menu   | `ActionBar`                                    | Status, zoom, cursor coords |
 | viewport   | `Viewport` + `components/r3f/*`                | 3D model and results scene (nodes, elements, supports, loads, gridlines, levels, deformed shape, force diagrams) |
 | results    | Results ribbon tab, `ResultsPanel` (`ResultsDisplaySettings`), `ResultsViewportOverlay`, `plot/*` | The ribbon picks the case (and "Case only"), result type, stud-wall mode, step and display toggles; the right panel's Results tab holds the display settings (scale, contour, modes, playback), the stud-wall tables and the data tables, and opens when a run finishes; `ResultsViewportOverlay` runs playback and the mode readout |
 | overlays   | `MaterialPreviewOverlay`, `PlotOverlay`        | Floating panels over the viewport |
+
+Keyboard (`lib/hotkeys.ts`, `ribbon/keymap.ts`, `ribbon/keyTipsState.ts`): one window dispatcher (`useHotkeyDispatcher`, mounted by the
+ribbon) runs the keymap (command defaults plus the user's changes, `userKeymap` in the store, kept in local storage) and the few bindings
+components register (`useHotkeyRegistry`). Chords are `mod+alt+shift+key` (`mod` = Ctrl or ⌘), letters and digits by physical key. A bare
+or Shift/Alt + printable key is a **viewport** key (ignored while a dialog, menu or key tips are open); `mod` and named keys are global;
+neither fires in a text field. Tools and fly mode consume their own keys first (capture listeners). Every ribbon item, custom controls'
+parts included (`CUSTOM_PARTS`, registered with `useKeyTipAction`), has a key tip: tap Alt or press `/`, then the tab's letter and the
+item's (`Alt E C` = Edit › Copy; a tab over 26 items gives the rest two letters). `keyboard.test.ts` requires full key-tip coverage, unique
+chords and no browser-reserved defaults; `ops.test.ts` requires a command for every non-internal op. Repeat last (Ctrl/⌘+.) reruns the
+last model op on the current selection.
 
 Views (`viewMode` in the store, `lib/editor/viewSlice.ts` / `viewCamera.ts`): 3D (perspective or orthographic; perspective can fly, `flyMode`, `components/r3f/FlyControls.tsx`: WASD/QE, right-drag look, orbit target handed back on exit), a story plan or a grid elevation
 (orthographic, pan/zoom only). A plan or elevation filters the model before the scene index is built, so hidden objects are neither drawn nor
@@ -125,8 +144,8 @@ outline, oriented by the scene index's member frames, level members drawn hangin
 
 Drawing (`activeTool` in the store; `components/r3f/ToolLayer.tsx`, `components/DrawOptions.tsx`, `lib/editor/draw.ts`, `snap.ts`,
 `properties.ts`): tools emit ordinary `ModelWrite`s through `DrawBatch` (merges coincident nodes, reuses a `geomTransf` with a matching
-`vecxz`) and commit one undo step via `writeModelEntities`. Frame properties are derived from the elements (element type + args minus
-`transfTag`), never stored. While a tool is active, scene clicks don't change the selection. Edit operations (`lib/editor/edit.ts`: move, copy/replicate, mirror, divide, merge, load writes) run from the Edit tab through `EditDialog` and commit one undo step via `editModel` / `writeModelEntities`; the shell tool meshes grid cells (`cellAt`, `meshQuad` in `snap.ts`); Edit > Mesh re-meshes selected shells (`lib/editor/meshShells.ts`: n × n or a target size, ShellMITC4 quads or ShellDKGT triangles, a triangle first split into three quads; structured, with breakpoints carried across shared or partly shared edges so selected neighbours conform; `connect` adds breakpoints where nodes lie on a shell or members cross or lie in it and splits those members; hanging nodes on unselected neighbours are reported). Right-clicking the viewport (select tool) opens `SceneContextMenu` (R3F layers mark the hit with `menuHandler`, `r3f/sceneMenu.ts`); selection helpers (similar, by type/property/material/story, in view, invert) live in `lib/editor/selectBy.ts`, previous selection in `previousSelection`. A selection of several objects shows `SelectionPanel` (reassign property, supports, delete) in place of the command form.
+`vecxz`) inside the `draw.*` operations (`lib/ops/draw.ts`; a tool gathers the points and runs one op, all stories included, as one undo step; previews stay in the tool). Frame properties are derived from the elements (element type + args minus
+`transfTag`), never stored. While a tool is active, scene clicks don't change the selection. Edit operations (`lib/editor/edit.ts`: move, copy/replicate, mirror, divide, merge, load writes) run from the Edit tab through `EditDialog`, which gathers the `edit.*` / `assign.*` op's parameters (prefilled from its last run) and runs it; the shell tool meshes grid cells (`cellAt`, `meshQuad` in `snap.ts`); Edit > Mesh re-meshes selected shells (`lib/editor/meshShells.ts`: n × n or a target size, ShellMITC4 quads or ShellDKGT triangles, a triangle first split into three quads; structured, with breakpoints carried across shared or partly shared edges so selected neighbours conform; `connect` adds breakpoints where nodes lie on a shell or members cross or lie in it and splits those members; hanging nodes on unselected neighbours are reported). Right-clicking the viewport (select tool) opens `SceneContextMenu` (R3F layers mark the hit with `menuHandler`, `r3f/sceneMenu.ts`); selection helpers (similar, by type/property/material/story, in view, invert) live in `lib/editor/selectBy.ts`, exposed as queries in `lib/ops/select.ts`; previous selection in `previousSelection`. A selection of several objects shows `SelectionPanel` (reassign property, supports, delete) in place of the command form.
 
 Viewport performance rules: the canvas renders on demand, so anything that changes what is drawn outside React props must call
 `invalidate()` (store changes and `DisplayBuffers` already do). Draw many small things batched: one `useSegmentLines` /
@@ -215,4 +234,4 @@ Carapace and OpenSees are unitless; the **model is stored in one consistent syst
 - Exported scripts must remain valid OpenSeesPy.
 - Results never enter the model or analysis history; they are derived and discarded when either changes.
 - Scripting (`docs/SCRIPTINGPLAN.md`) is deferred.
-- LLM integration (tool layer, MCP server, in-app assistant; `docs/llm-integration-plan.md`) is deferred until the codebase reorganization.
+- LLM integration (tool adapter over the operations registry, MCP server, in-app assistant; `docs/llm-integration-plan.md`) is deferred.

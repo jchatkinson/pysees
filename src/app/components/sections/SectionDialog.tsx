@@ -4,7 +4,8 @@ import { Input } from '@/app/components/ui/input'
 import { Field, FieldLabel } from '@/app/components/ui/field'
 import { Button } from '@/app/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/app/components/ui/tabs'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
+import type { ModelDeletableKind, ModelWrite } from '@/app/lib/modelWrite'
 import { useSectionDraft } from '@/app/components/sections/useSectionDraft'
 import { TemplatePicker } from '@/app/components/sections/TemplatePicker'
 import { ChildRowList } from '@/app/components/sections/ChildRowList'
@@ -16,8 +17,8 @@ import type { SectionEntity } from '@/app/types/model'
 
 function SectionDialogBody({ editingId, onClose }: { editingId: number | null; onClose: () => void }) {
   const model = useAppStore((s) => s.model)
-  const writeModelEntity = useAppStore((s) => s.writeModelEntity)
-  const deleteModelEntity = useAppStore((s) => s.deleteModelEntity)
+  const writeModelEntity = (write: ModelWrite) => { runOp('entity.write', { writes: [write] }) }
+  const deleteModelEntity = (kind: ModelDeletableKind, id: number) => { runOp('entity.delete', { kind, id }) }
   const existing = editingId !== null ? (model.sections.get(editingId) ?? null) : null
   const { draft, applyTemplate, setTemplateParams, updateChild, removeChild, addChild } = useSectionDraft(existing, model.materials, model.config?.ndm ?? 2)
   const [tab, setTab] = useState<'template' | 'children'>(draft.templateKind ? 'template' : 'children')

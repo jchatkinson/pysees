@@ -2,17 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useThree } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
 import type { ElementEntity, NodeEntity } from '@/app/types/model'
 import { planElevation, gridSlab, type ViewMode } from '@/app/lib/editor/viewSlice'
-import { DrawBatch, storyMap, supportDofs, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
+import type { P3 } from '@/app/lib/editor/draw'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { shouldIgnoreHotkeys } from '@/app/lib/hotkeys'
-import { templateKey, templateOf } from '@/app/lib/editor/properties'
-import { bayAt, bayLines, cellAt, meshQuad, gridPoints, inGridSlab, pickSnap, snapPoints, workElevations, type Screen, type SnapPoint } from '@/app/lib/editor/snap'
+import { bayAt, bayLines, cellAt, gridPoints, inGridSlab, pickSnap, snapPoints, workElevations, type Screen, type SnapPoint } from '@/app/lib/editor/snap'
 import { levelElevations } from '@/app/lib/levels'
 import { ScreenSize } from './ScreenSize'
-import { drawStudWall } from '@/app/lib/studWalls'
+import type { StoryCopy } from '@/app/lib/ops/draw'
 
 const PICK_SHEET = '#db2777'
 
@@ -145,19 +144,10 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
       }
       return { point, snap, bay: null }
     }
-    // With "all stories" in a plan, the same geometry is drawn on every story, mapped level to level.
-    const commit = (fill: (b: DrawBatch, at: (p: P3) => P3) => void, perStory = true) => {
+    // With "all stories" in a plan, the same geometry is drawn on every story, mapped level to level (one operation, one undo step).
+    const story = (): StoryCopy | undefined => {
       const s = useAppStore.getState()
-      const b = new DrawBatch(s.model)
-      const all = perStory && s.drawAllStories && mode.kind === 'plan' && mode.level >= 0
-      const targets = all ? s.levels.map((_, j) => j) : [mode.kind === 'plan' ? mode.level : -1]
-      for (const j of targets) fill(b, mode.kind === 'plan' && mode.level >= 0 ? storyMap(s.levels, mode.level, j) : (p) => p)
-      if (b.writes.length) s.writeModelEntities(b.writes)
-    }
-    const transfType = () => {
-      const s = useAppStore.getState()
-      const key = template ? templateKey(template) : ''
-      return transfTypeFor(s.model, [...s.model.elements.values()].filter((e) => templateKey(templateOf(e)) === key))
+      return s.drawAllStories && mode.kind === 'plan' && mode.level >= 0 ? { from: mode.level, to: s.levels.map((_, j) => j) } : undefined
     }
     const onMove = (e: PointerEvent) => { shift.current = e.shiftKey; const h = read(e); last.current = h.point; setHover(h) }
     const onClick = (e: MouseEvent) => {
@@ -165,23 +155,23 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
       const h = read(e)
       if (tool === 'underlay') { if (h.point) useAppStore.getState().addUnderlayPickPoint([h.point[0], h.point[1]]); return }
       if (tool === 'support') {
-        if (h.snap?.nodeId !== undefined) { const id = h.snap.nodeId; commit((b) => b.support(id, supportDofs(preset, ndm, useAppStore.getState().model.config?.ndf ?? 6)), false) }
+        if (h.snap?.nodeId !== undefined) runOp('assign.support', { nodes: [h.snap.nodeId], preset })
         return
       }
       if (tool === 'shell') {
         const s = useAppStore.getState(), cell = h.cell, t = s.shellTemplate
-        if (cell && t) commit((b, at) => { for (const q of meshQuad(cell, s.shellDivisions, s.shellDivisions)) b.shell(t, q.map(at)) })
+        if (cell && t) runOp('draw.shell', { template: t, cell, divisions: s.shellDivisions, story: story() })
         return
       }
       if (!template && tool !== 'studWall' && tool !== 'floor') return
-      if (template && (tool === 'quickBeam' || tool === 'quickColumn')) { const bay = h.bay; if (bay) commit((b, at) => { b.member(template, at(bay[0]), at(bay[1]), transfType()) }); return }
+      if (template && (tool === 'quickBeam' || tool === 'quickColumn')) { if (h.bay) runOp('draw.member', { template, a: h.bay[0], b: h.bay[1], story: story() }); return }
       if (!h.point) return
       place(h.point)
     }
     // A joist floor through the outline's points at the plan's level (coincident nodes merge, so it shares the walls' top corners).
     const finish = (pts: P3[]) => {
       const t = useAppStore.getState().floorTemplate
-      if (t && pts.length >= 3) commit((b, at) => { const ids = pts.map((q) => b.node(at(q))); b.writeRaw({ kind: 'element', entity: { id: b.model.nextIds.element, eleType: 'joistFloor', nodes: ids, args: { ...t } as unknown as Record<string, unknown> } }) })
+      if (t && pts.length >= 3) runOp('draw.floor', { template: t, points: pts, story: story() })
       setPoly([]); setStart(null)
     }
     const place = (p: P3) => {
@@ -198,8 +188,8 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         const s = useAppStore.getState(), t = s.wallTemplate, a = start
         if (!t || mode.kind !== 'plan' || mode.level < 0) return
         const below = [0, ...levelElevations(s.levels)][mode.level]
-        commit((b, at) => { const A = at(a), B = at(p); drawStudWall(b, A, B, at([a[0], a[1], below])[2], A[2], t) })
-      } else if (start && template) { const a = start; commit((b, at) => { b.member(template, at(a), at(p), transfType()) }) }
+        runOp('draw.studWall', { template: t, a, b: p, base: below, story: story() })
+      } else if (start && template) runOp('draw.member', { template, a: start, b: p, story: story() })
       setStart(p)
     }
     const onContext = (e: MouseEvent) => {

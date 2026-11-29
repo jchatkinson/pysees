@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Pencil, Trash2 } from 'lucide-react'
 import { ScrollArea } from '@/app/components/ui/scroll-area'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { channelTerms } from '@/app/lib/plot/channels'
 import { samePlot, snapshotPlot, summarizePlot } from '@/app/lib/plot/savedPlots'
@@ -19,8 +19,8 @@ export function ReportPanel() {
   const plotView = useAppStore((s) => s.plotView)
   const runId = useAppStore((s) => s.resultsView.runId)
   const apply = useAppStore((s) => s.applySavedPlot)
-  const rename = useAppStore((s) => s.renameSavedPlot)
-  const remove = useAppStore((s) => s.deleteSavedPlot)
+  const rename = (id: number, name: string) => { runOp('plots.rename', { id, name }) }
+  const remove = (id: number) => { runOp('plots.delete', { id }) }
   const update = useAppStore((s) => s.updateSavedPlot)
   const source = useResultsSource(runId)
   const [editing, setEditing] = useState<number | null>(null)

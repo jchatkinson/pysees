@@ -13,13 +13,13 @@ const node = (id: number, x: number): ModelWrite => ({ kind: 'node', entity: { i
 const truss = (id: number, a: number, b: number): ModelWrite => ({ kind: 'element', entity: { id, eleType: 'Truss', nodes: [a, b], args: {} } })
 
 beforeEach(() => {
-  st().initModel(3, 6)
+  st().runOp('project.init', { ndm: 3, ndf: 6 })
   st().setActivePanel('model')
 })
 
-describe('writeModelEntities', () => {
+describe('entity.write', () => {
   it('applies a batch as one undo step', () => {
-    st().writeModelEntities([node(1, 0), node(2, 1), truss(1, 1, 2)])
+    st().runOp('entity.write', { writes: [node(1, 0), node(2, 1), truss(1, 1, 2)] })
     expect(st().model.nodes.size).toBe(2)
     expect(st().model.elements.size).toBe(1)
     expect(st().modelPast).toHaveLength(1)
@@ -29,13 +29,13 @@ describe('writeModelEntities', () => {
   })
 
   it('ignores an empty batch', () => {
-    st().writeModelEntities([])
+    st().runOp('entity.write', { writes: [] })
     expect(st().modelPast).toHaveLength(0)
   })
 })
 
 describe('scene selection', () => {
-  beforeEach(() => st().writeModelEntities([node(1, 0), node(2, 1), node(3, 2), truss(1, 1, 2), truss(2, 2, 3)]))
+  beforeEach(() => st().runOp('entity.write', { writes: [node(1, 0), node(2, 1), node(3, 2), truss(1, 1, 2), truss(2, 2, 3)] }))
 
   it('one object drives the properties panel; several do not', () => {
     st().setSceneSelection({ nodes: [], elements: [1] })
@@ -74,22 +74,73 @@ describe('scene selection', () => {
 
   it('deleting an element drops it from the selection', () => {
     st().setSceneSelection({ nodes: [], elements: [1, 2] })
-    st().deleteModelEntity('element', 1)
+    st().runOp('entity.delete', { kind: 'element', id: 1 })
     expect(st().selectedElementIds).toEqual([2])
   })
 })
 
-describe('deleteSelection', () => {
-  beforeEach(() => st().writeModelEntities([node(1, 0), node(2, 1), node(3, 2), truss(1, 1, 2), truss(2, 2, 3)]))
+describe('edit.delete', () => {
+  beforeEach(() => st().runOp('entity.write', { writes: [node(1, 0), node(2, 1), node(3, 2), truss(1, 1, 2), truss(2, 2, 3)] }))
   it('deletes elements and nodes (taking their members) as one undo step', () => {
     st().setSceneSelection({ nodes: [3], elements: [1] })
     const past = st().modelPast.length
-    st().deleteSelection()
+    st().runOp('edit.delete')
     expect([...st().model.elements.keys()]).toEqual([])
     expect([...st().model.nodes.keys()]).toEqual([1, 2])
     expect(st().modelPast.length).toBe(past + 1)
     expect(st().selectedElementIds).toEqual([])
     st().modelUndo()
     expect(st().model.elements.size).toBe(2)
+  })
+})
+
+describe('runOp', () => {
+  it('labels the undo step with the operation and reports it on undo', () => {
+    st().runOp('entity.write', { writes: [node(1, 0), node(2, 1)] })
+    st().setSceneSelection({ nodes: [1, 2], elements: [] })
+    st().runOp('edit.move', { nodes: [1, 2], elements: [], offset: [0, 0, 3] })
+    expect(st().modelPast.at(-1)?.label).toBe('Move')
+    st().modelUndo()
+    expect(st().status).toBe('Undid Move.')
+    expect(st().model.nodes.get(1)?.coords).toEqual([0, 0, 0])
+    st().modelRedo()
+    expect(st().model.nodes.get(1)?.coords).toEqual([0, 0, 3])
+  })
+
+  it('an error changes nothing and shows in the status line', () => {
+    st().runOp('entity.write', { writes: [node(1, 0)] })
+    const before = st().model, past = st().modelPast.length
+    const r = st().runOp('edit.copy', { nodes: [1], elements: [], offset: [1, 0, 0], count: 0 })
+    expect(r.diagnostics?.[0].severity).toBe('error')
+    expect(st().model).toBe(before)
+    expect(st().modelPast).toHaveLength(past)
+    expect(st().status).toMatch(/Copies/)
+  })
+
+  it('runs on the selection without parameters, and only when enabled', () => {
+    st().runOp('entity.write', { writes: [node(1, 0), node(2, 0), node(3, 1)] })
+    expect(st().runOp('edit.delete').diagnostics?.[0].message).toMatch(/Select/)
+    st().setSceneSelection({ nodes: [1, 2], elements: [] })
+    st().runOp('edit.merge')
+    expect(st().model.nodes.size).toBe(2)
+  })
+
+  it('a replace operation resets undo, selection and view', () => {
+    st().runOp('entity.write', { writes: [node(1, 0)] })
+    st().setSceneSelection({ nodes: [1], elements: [] })
+    st().setViewMode({ kind: 'elevation', gridId: null })
+    st().runOp('template.apply', { name: 'cantilever', params: { n: 2, h: 3, eleType: 'elasticBeamColumn' } })
+    expect(st().modelPast).toHaveLength(0)
+    expect(st().selectedNodeIds).toEqual([])
+    expect(st().viewMode).toEqual({ kind: '3d' })
+    expect(st().model.config?.ndm).toBe(2)
+    expect(st().lastOp).toBeNull()
+  })
+
+  it('remembers the last model operation for Repeat', () => {
+    st().runOp('entity.write', { writes: [node(1, 0)] })
+    st().runOp('edit.copy', { nodes: [1], elements: [], offset: [1, 0, 0], count: 1 })
+    expect(st().lastOp?.id).toBe('edit.copy')
+    expect(st().lastParams['edit.copy']).toMatchObject({ count: 1 })
   })
 })

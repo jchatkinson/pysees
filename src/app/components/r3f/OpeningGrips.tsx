@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useThree } from '@react-three/fiber'
 import { Vector3 } from 'three'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
 import type { ElementEntity, Model } from '@/app/types/model'
-import { rebuildStudWall, studWallArgs, studWallFrame, studWallLayoutProblems } from '@/app/lib/studWalls'
+import { studWallArgs, studWallFrame, studWallLayoutProblems } from '@/app/lib/studWalls'
 import { dragOpening, openingBoxes, openingGaps, setOpening, type OpeningBox, type OpeningGrip } from '@/app/lib/studWallOpenings'
 import { guessFraming, lumberScale } from '@/app/lib/lumber'
 import { fmt } from '@/app/lib/studWallForm'
@@ -42,7 +42,6 @@ export function OpeningGrips() {
 function WallOpenings({ element, model }: { element: ElementEntity; model: Model }) {
   const { camera, gl, invalidate } = useThree()
   const u = useUnits()
-  const editModel = useAppStore((s) => s.editModel)
   const a = studWallArgs(element.args), l = a.layout
   const frame = studWallFrame(model, element)
   const boxes = useMemo(() => openingBoxes(l, a.framing), [l, a.framing])
@@ -145,7 +144,7 @@ function WallOpenings({ element, model }: { element: ElementEntity; model: Model
       const f = a.framing ?? guessFraming(l, scale, !model.config?.units || !['in', 'ft'].includes(model.config.units.length))
       const next = setOpening(l, f, d.i, b, scale)
       if (studWallLayoutProblems(next.layout, frame.L).length) return
-      editModel((m) => rebuildStudWall(m, element.id, next.layout, next.framing).model)
+      runOp('wall.update', { id: element.id, layout: next.layout, framing: next.framing })
     }
     const click = (e: MouseEvent) => { if (suppress) { suppress = false; e.stopPropagation(); e.preventDefault() } }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && live.current.drag) { e.stopPropagation(); start = null; setDrag(null); invalidate() } }

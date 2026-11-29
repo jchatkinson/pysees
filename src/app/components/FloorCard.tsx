@@ -5,7 +5,7 @@ import { CUSTOM, GRADE_ITEMS, HEADER_ITEMS } from '@/app/lib/lumber'
 import { fmt } from '@/app/lib/studWallForm'
 import { useUnits } from '@/app/lib/units/useUnits'
 import type { Category, UnitContext } from '@/app/lib/units/units'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { Button } from '@/app/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/app/components/ui/table'
 import { studWallArgs } from '@/app/lib/studWalls'
@@ -43,7 +43,6 @@ export function FloorCard({ element }: { element: ElementEntity }) {
 function FloorEditor({ element }: { element: ElementEntity }) {
   const u = useUnits()
   const model = useAppStore((s) => s.model)
-  const editModel = useAppStore((s) => s.editModel)
   const a = joistFloorArgs(element.args)
   const [init] = useState(() => initialText(model, element, u))
   const [text, setText] = useState(init)
@@ -88,16 +87,7 @@ function FloorEditor({ element }: { element: ElementEntity }) {
 
   const apply = () => {
     if (errors.length) return
-    editModel((m) => {
-      const elements = new Map(m.elements).set(element.id, { ...element, args: args as unknown as Record<string, unknown> })
-      const next = new Map([...m.patterns].map(([id, p]) => {
-        const kept = p.children.filter((c) => !(isFloorAreaLoad(c) && c.args.floor === element.id))
-        const v = w.get(id)
-        const load: FloorAreaLoadArgs = { floor: element.id, loads: [{ kind: 'area', w: v ?? 0 }] }
-        return [id, { ...p, children: v ? [...kept, { kind: 'floorLoad' as const, args: load as unknown as Record<string, unknown> }] : kept }]
-      }))
-      return { ...m, elements, patterns: next }
-    })
+    runOp('floor.update', { id: element.id, args, loads: Object.fromEntries(w) })
   }
 
   const field = (key: string, label: string, cat: Category | null, placeholder?: string) => (

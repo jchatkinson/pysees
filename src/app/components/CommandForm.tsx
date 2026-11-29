@@ -9,7 +9,8 @@ import { ScrollArea } from '@/app/components/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@/app/components/ui/combobox'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/app/components/ui/alert-dialog'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
+import type { ModelDeletableKind, ModelWrite } from '@/app/lib/modelWrite'
 import {
   commandPreviewLine, fnForModelEntity, getAvailableSchemas, getCommandDocUrl, getPatternChildSchemas,
   getSchemaForFn, initialValues, modelEntityToValues, validateSchemaResult,
@@ -280,13 +281,13 @@ export function CommandForm() {
   const selectedAnalysisIndex = useAppStore((s) => s.selectedAnalysisIndex)
   const setSelectedAnalysisIndex = useAppStore((s) => s.setSelectedAnalysisIndex)
   const analysisInsertionIndex = useAppStore((s) => s.analysisInsertionIndex)
-  const writeModelEntity = useAppStore((s) => s.writeModelEntity)
+  const writeModelEntity = (write: ModelWrite) => { runOp('entity.write', { writes: [write] }) }
   const previewDeleteModelEntity = useAppStore((s) => s.previewDeleteModelEntity)
-  const deleteModelEntity = useAppStore((s) => s.deleteModelEntity)
-  const removeModelEntityChild = useAppStore((s) => s.removeModelEntityChild)
-  const insertAnalysisCommandAt = useAppStore((s) => s.insertAnalysisCommandAt)
-  const updateAnalysisCommandAt = useAppStore((s) => s.updateAnalysisCommandAt)
-  const deleteAnalysisCommandAt = useAppStore((s) => s.deleteAnalysisCommandAt)
+  const deleteModelEntity = (kind: ModelDeletableKind, id: number) => { runOp('entity.delete', { kind, id }) }
+  const removeModelEntityChild = (parent: 'section' | 'pattern', parentId: number, index: number) => { runOp('entity.removeChild', { parent, parentId, index }) }
+  const insertAnalysisCommandAt = (command: AnalysisCommand, at: number | null) => { runOp('analysis.insert', { command, at }) }
+  const updateAnalysisCommandAt = (index: number, command: AnalysisCommand) => { runOp('analysis.update', { index, command }) }
+  const deleteAnalysisCommandAt = (index: number) => { runOp('analysis.delete', { index }) }
   const setMaterialPreviewInputMaterial = useAppStore((s) => s.setMaterialPreviewInputMaterial)
   const setMaterialPreviewPanelOpen = useAppStore((s) => s.setMaterialPreviewPanelOpen)
   const openSectionDialog = useAppStore((s) => s.openSectionDialog)
@@ -317,7 +318,7 @@ export function CommandForm() {
     {
       id: 'form.escape',
       description: 'Cancel selection or close delete dialog',
-      key: 'Escape',
+      chord: 'escape',
       action: () => {
         if (deleteDialogOpen) { setDeleteDialogOpen(false); setPendingModelDelete(null); setPendingAnalysisDeleteIndex(null); return }
         setSelectedModelEntity(null)

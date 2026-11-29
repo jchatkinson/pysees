@@ -3,12 +3,14 @@ import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/app/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
-import { useAppStore, type EditDialogKind } from '@/app/store/useAppStore'
+import { runOp, useAppStore, type EditDialogKind } from '@/app/store/useAppStore'
 import { useUnits } from '@/app/lib/units/useUnits'
-import type { Category } from '@/app/lib/units/units'
-import { copySelection, divideMembers, memberLoadWrite, mirror, moveSelection, nodalLoadWrites, translate } from '@/app/lib/editor/edit'
+import type { Category, UnitContext } from '@/app/lib/units/units'
 import type { P3 } from '@/app/lib/editor/draw'
-import { meshShells, type MeshOptions } from '@/app/lib/editor/meshShells'
+import type { MeshOptions } from '@/app/lib/editor/meshShells'
+import type { ParamsOf } from '@/app/lib/ops/registry'
+import { EDIT_DIALOG_OPS } from '@/app/components/ribbon/commands'
+import type { OpResult } from '@/app/lib/ops/types'
 import { Checkbox } from '@/app/components/ui/checkbox'
 import { ToggleGroup, ToggleGroupItem } from '@/app/components/ui/toggle-group'
 
@@ -22,7 +24,23 @@ const TITLES: Record<EditDialogKind, [string, string]> = {
   memberLoad: ['Member load', 'Add a uniform load on the selected members in a load pattern (local axes: wy, wz across, wx along).'],
 }
 
-/** The Edit / Assign dialogs: each acts on the current selection and commits one undo step. */
+/** The form's text from the operation's last parameters this session (in display units), so a dialog opens where it was left. */
+function lastText(kind: EditDialogKind, last: unknown, u: UnitContext, ndm: 2 | 3, ndf: number): Record<string, string> {
+  const t: Record<string, string> = { count: '1', n: '2', axis: '0', c: '0' }
+  if (!last) return t
+  const len = (v: number) => String(Number(u.toDisplay('length', v).toPrecision(12)))
+  const p = last as Partial<ParamsOf<'edit.copy'> & ParamsOf<'edit.mirror'> & ParamsOf<'edit.divide'> & ParamsOf<'edit.mesh'>>
+  if ((kind === 'move' || kind === 'copy') && p.offset) ['x', 'y', 'z'].forEach((a, i) => { t[`d${a}`] = len(p.offset![i]) })
+  if (kind === 'copy' && p.count) t.count = String(p.count)
+  if (kind === 'mirror' && p.axis !== undefined && p.at !== undefined) { t.axis = String(p.axis); t.c = len(p.at) }
+  if (kind === 'divide' && p.n) t.n = String(p.n)
+  if (kind === 'mesh' && p.options) { t.n = String(p.options.n); if (p.options.size) t.size = len(p.options.size) }
+  if (kind === 'nodalLoad') { const v = (last as ParamsOf<'assign.nodalLoad'>).values; (ndm === 2 ? ['Fx', 'Fy', 'Mz'] : ['Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz']).slice(0, ndf).forEach((l, i) => { if (v?.[i] !== undefined) t[l] = String(Number(u.toDisplay(i < ndm ? 'force' : 'moment', v[i]).toPrecision(12))) }) }
+  if (kind === 'memberLoad') { const w = (last as ParamsOf<'assign.memberLoad'>).w; if (w) for (const k of ['wy', 'wz', 'wx'] as const) t[k] = String(Number(u.toDisplay('forcePerLength', w[k]).toPrecision(12))) }
+  return t
+}
+
+/** The Edit / Assign dialogs: each gathers its operation's parameters and runs it on the current selection (one undo step). */
 export function EditDialog() {
   const kind = useAppStore((s) => s.editDialog)
   const setKind = useAppStore((s) => s.setEditDialog)
@@ -47,9 +65,10 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const ndm = s.model.config?.ndm === 2 ? 2 : 3
   const ndf = s.model.config?.ndf ?? 6
   const sel = { nodes: s.selectedNodeIds, elements: s.selectedElementIds }
-  const [text, setText] = useState<Record<string, string>>({ count: '1', n: '2', axis: '0', c: '0' })
-  const [mesh, setMesh] = useState<Pick<MeshOptions, 'mode' | 'shape' | 'connect'>>({ mode: 'divide', shape: 'quad', connect: true })
-  const [patternId, setPatternId] = useState(() => String([...s.model.patterns.keys()][0] ?? ''))
+  const last = s.lastParams[EDIT_DIALOG_OPS[kind]]
+  const [text, setText] = useState<Record<string, string>>(() => lastText(kind, last, units, ndm, ndf))
+  const [mesh, setMesh] = useState<Pick<MeshOptions, 'mode' | 'shape' | 'connect'>>(() => { const o = (last as ParamsOf<'edit.mesh'> | undefined)?.options; return o ? { mode: o.mode, shape: o.shape, connect: o.connect } : { mode: 'divide', shape: 'quad', connect: true } })
+  const [patternId, setPatternId] = useState(() => { const lp = (last as { pattern?: number } | undefined)?.pattern; return String(lp !== undefined && s.model.patterns.has(lp) ? lp : [...s.model.patterns.keys()][0] ?? '') })
   const [error, setError] = useState('')
   const num = (key: string, cat: Category | null) => (cat ? units.parse(cat, text[key] ?? '0') : Number(text[key] ?? '0'))
   const field = (key: string, label: string, cat: Category | null) => (
@@ -65,55 +84,33 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
 
   const apply = () => {
     setError('')
-    const done = (msg: string) => { s.setStatus(msg); onDone() }
+    const run = (r: OpResult<unknown>) => { const e = r.diagnostics?.find((d) => d.severity === 'error'); if (e) setError(e.message); else onDone() }
     if (kind === 'move' || kind === 'copy') {
       const d = offset()
       if (!d) return setError('Enter numbers for the offset.')
-      if (kind === 'move') { s.editModel((m) => moveSelection(m, sel, translate(d))); return done('Moved the selection.') }
-      const count = Math.round(Number(text.count))
-      if (!(count >= 1 && count <= 100)) return setError('Copies must be between 1 and 100.')
-      const r = copySelection(s.model, sel, translate(d), count)
-      s.editModel(() => r.model)
-      return done(`Copied ${r.elements.length} member${r.elements.length === 1 ? '' : 's'}${r.nodes.length ? ` and ${r.nodes.length} node${r.nodes.length === 1 ? '' : 's'}` : ''}.`)
+      if (kind === 'move') return run(runOp('edit.move', { ...sel, offset: d }))
+      return run(runOp('edit.copy', { ...sel, offset: d, count: Math.round(Number(text.count)) }))
     }
     if (kind === 'mirror') {
       const c = num('c', 'length')
       if (c === null) return setError('Enter the plane position.')
-      const r = copySelection(s.model, sel, mirror(Number(text.axis) as 0 | 1 | 2, c))
-      s.editModel(() => r.model)
-      return done(`Mirrored ${r.elements.length} member${r.elements.length === 1 ? '' : 's'}.`)
+      return run(runOp('edit.mirror', { ...sel, axis: Number(text.axis) as 0 | 1 | 2, at: c }))
     }
-    if (kind === 'divide') {
-      const n = Math.round(Number(text.n))
-      if (!(n >= 2 && n <= 100)) return setError('Parts must be between 2 and 100.')
-      const r = divideMembers(s.model, sel.elements, n)
-      s.editModel(() => r.model)
-      s.setSceneSelection({ nodes: [], elements: r.elements })
-      return done(`Divided into ${r.elements.length} members.`)
-    }
+    if (kind === 'divide') return run(runOp('edit.divide', { elements: sel.elements, n: Math.round(Number(text.n)) }))
     if (kind === 'mesh') {
-      const n = Math.round(Number(text.n)), size = num('size', 'length')
-      if (mesh.mode === 'divide' && !(n >= 1 && n <= 50)) return setError('Divisions must be between 1 and 50.')
-      if (mesh.mode === 'size' && !(size !== null && size > 0)) return setError('Enter a positive element size.')
-      const r = meshShells(s.model, sel.elements, { ...mesh, n, size: size ?? 0 })
-      if (!r.meshed) return setError('Select one or more shells.')
-      s.editModel(() => r.model)
-      s.setSceneSelection({ nodes: [], elements: r.elements })
-      const extra = [r.splitMembers ? `split ${r.splitMembers} member${r.splitMembers === 1 ? '' : 's'} where they meet it` : '', r.hanging ? `${r.hanging} node${r.hanging === 1 ? '' : 's'} left hanging on unselected neighbours (select them too to keep the mesh connected)` : ''].filter(Boolean)
-      return done(`Meshed ${r.meshed} shell${r.meshed === 1 ? '' : 's'} into ${r.elements.length}${extra.length ? `; ${extra.join('; ')}` : ''}.`)
+      const size = num('size', 'length')
+      if (mesh.mode === 'size' && size === null) return setError('Enter a positive element size.')
+      return run(runOp('edit.mesh', { elements: sel.elements, options: { ...mesh, n: Math.round(Number(text.n)), size: size ?? 0 } }))
     }
-    const pid = Number(patternId)
-    if (!s.model.patterns.has(pid)) return setError('Choose a load pattern.')
+    const pattern = Number(patternId)
     if (kind === 'nodalLoad') {
       const values = dofLabels.map((l, i) => num(l, i < ndm ? 'force' : 'moment'))
       if (values.some((v) => v === null)) return setError('Enter numbers for the load.')
-      s.writeModelEntities(nodalLoadWrites(pid, sel.nodes, values as number[]))
-      return done(`Loaded ${sel.nodes.length} node${sel.nodes.length === 1 ? '' : 's'}.`)
+      return run(runOp('assign.nodalLoad', { pattern, nodes: sel.nodes, values: values as number[] }))
     }
     const w = { wy: num('wy', 'forcePerLength'), wz: num('wz', 'forcePerLength'), wx: num('wx', 'forcePerLength') }
     if (w.wy === null || w.wz === null || w.wx === null) return setError('Enter numbers for the load.')
-    s.writeModelEntities([memberLoadWrite(pid, sel.elements, w as { wy: number; wz: number; wx: number }, ndm)])
-    done(`Loaded ${sel.elements.length} member${sel.elements.length === 1 ? '' : 's'}.`)
+    run(runOp('assign.memberLoad', { pattern, elements: sel.elements, w: w as { wy: number; wz: number; wx: number } }))
   }
 
   const isLoad = kind === 'nodalLoad' || kind === 'memberLoad'

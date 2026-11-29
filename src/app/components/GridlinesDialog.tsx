@@ -9,7 +9,8 @@ import { ScrollArea } from '@/app/components/ui/scroll-area'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/app/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/app/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
+import type { LevelEntity } from '@/app/types/levels'
 import { alphaLabel, evenlySpacedGridlines } from '@/app/lib/gridlines'
 import { evenlySpacedLevels, heightFromElevation, levelElevations } from '@/app/lib/levels'
 import type { GridlineEntity } from '@/app/types/gridlines'
@@ -115,10 +116,10 @@ function ElevationPreview({ labels, elevations }: { labels: string[]; elevations
 
 function GridsPanel({ ndm }: { ndm: 2 | 3 }) {
   const gridlines = useAppStore((s) => s.gridlines)
-  const addGridline = useAppStore((s) => s.addGridline)
-  const updateGridline = useAppStore((s) => s.updateGridline)
-  const removeGridline = useAppStore((s) => s.removeGridline)
-  const setGridlines = useAppStore((s) => s.setGridlines)
+  const addGridline = (entity: Omit<GridlineEntity, 'id'>) => { runOp('grid.add', { entity }) }
+  const updateGridline = (id: number, patch: Partial<Omit<GridlineEntity, 'id'>>) => { runOp('grid.update', { id, patch }) }
+  const removeGridline = (id: number) => { runOp('grid.remove', { id }) }
+  const setGridlines = (gridlines: GridlineEntity[]) => { runOp('grid.set', { gridlines }) }
   const nextGridlineId = useAppStore((s) => s.nextGridlineId)
 
   const planDims = ndm === 3 ? 2 : 1
@@ -388,11 +389,11 @@ function GridsPanel({ ndm }: { ndm: 2 | 3 }) {
 
 function LevelsPanel() {
   const levels = useAppStore((s) => s.levels)
-  const addLevel = useAppStore((s) => s.addLevel)
-  const updateLevel = useAppStore((s) => s.updateLevel)
-  const removeLevel = useAppStore((s) => s.removeLevel)
-  const moveLevel = useAppStore((s) => s.moveLevel)
-  const setLevels = useAppStore((s) => s.setLevels)
+  const addLevel = (entity: Omit<LevelEntity, 'id'>) => { runOp('level.add', { entity }) }
+  const updateLevel = (id: number, patch: Partial<Omit<LevelEntity, 'id'>>) => { runOp('level.update', { id, patch }) }
+  const removeLevel = (id: number) => { runOp('level.remove', { id }) }
+  const moveLevel = (id: number, direction: 'up' | 'down') => { runOp('level.move', { id, direction }) }
+  const setLevels = (levels: LevelEntity[]) => { runOp('level.set', { levels }) }
   const nextLevelId = useAppStore((s) => s.nextLevelId)
 
   const [helperOpen, setHelperOpen] = useState(false)
@@ -575,8 +576,8 @@ export function GridlinesDialog() {
   const setOpen = useAppStore((s) => s.setGridlinesDialogOpen)
   const gridlines = useAppStore((s) => s.gridlines)
   const levels = useAppStore((s) => s.levels)
-  const setGridlines = useAppStore((s) => s.setGridlines)
-  const setLevels = useAppStore((s) => s.setLevels)
+  const setGridlines = (gridlines: GridlineEntity[]) => { runOp('grid.set', { gridlines }) }
+  const setLevels = (levels: LevelEntity[]) => { runOp('level.set', { levels }) }
   const ndm = useAppStore((s) => s.model.config?.ndm ?? 3)
   const [tab, setTab] = useState<'grids' | 'levels'>('grids')
 

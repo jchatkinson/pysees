@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { FileUp, Trash2, Link2, Ruler, Move, Crop, Maximize } from 'lucide-react'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
 import type { UnderlayEntity } from '@/app/types/underlays'
 import type { LevelEntity } from '@/app/types/levels'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from '@/app/components/ui/dialog'
@@ -65,7 +65,7 @@ interface Pending { doc: PDFDocumentProxy; hash: string; fileName: string; sizes
 
 /** Picks pages of a newly opened PDF, a level and a printed scale, and adds them as underlays. */
 function ImportPanel({ pending, setPending, close, levels, units }: { pending: Pending; setPending: (p: Pending) => void; close: () => void; levels: LevelEntity[]; units: UnitContext }) {
-  const addUnderlay = useAppStore((s) => s.addUnderlay)
+  const addUnderlay = (entity: Omit<UnderlayEntity, 'id'>) => { runOp('underlay.add', { entity }) }
   const planLevel = useAppStore((s) => (s.viewMode.kind === 'plan' && s.viewMode.level >= 0 ? s.levels[s.viewMode.level]?.id ?? null : null))
   const [level, setLevel] = useState<number | null>(planLevel)
   const unit = units.base?.length
@@ -113,8 +113,8 @@ function ImportPanel({ pending, setPending, close, levels, units }: { pending: P
 }
 
 function UnderlayRow({ u, levels, units, missing, onRelink }: { u: UnderlayEntity; levels: LevelEntity[]; units: UnitContext; missing: boolean; onRelink: () => void }) {
-  const update = useAppStore((s) => s.updateUnderlay)
-  const remove = useAppStore((s) => s.removeUnderlay)
+  const update = (id: number, patch: Partial<Omit<UnderlayEntity, 'id'>>) => { runOp('underlay.update', { id, patch }) }
+  const remove = (id: number) => { runOp('underlay.remove', { id }) }
   const startPick = useAppStore((s) => s.startUnderlayPick)
   const codec = scaleCodec(units.base?.length)
   const len = (v: number) => String(Number(units.toDisplay('length', v).toPrecision(10)))
@@ -149,7 +149,7 @@ export function UnderlaysDialog() {
   const setOpen = useAppStore((s) => s.setUnderlaysDialogOpen)
   const underlays = useAppStore((s) => s.underlays)
   const levels = useAppStore((s) => s.levels)
-  const update = useAppStore((s) => s.updateUnderlay)
+  const update = (id: number, patch: Partial<Omit<UnderlayEntity, 'id'>>) => { runOp('underlay.update', { id, patch }) }
   const units = useUnits()
   const fileInput = useRef<HTMLInputElement>(null)
   const relinkTarget = useRef<number | null>(null)

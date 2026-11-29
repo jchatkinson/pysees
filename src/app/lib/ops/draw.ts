@@ -1,0 +1,105 @@
+import type { Model } from '@/app/types/model'
+import type { LevelEntity } from '@/app/types/levels'
+import type { WallLayoutSpec } from '@/app/carapace/wasm/carapace_wasm'
+import { DrawBatch, storyMap, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
+import { templateKey, templateOf, type DrawTemplate } from '@/app/lib/editor/properties'
+import { meshQuad } from '@/app/lib/editor/snap'
+import { drawStudWall, rebuildStudWall, studWallLayoutProblems, studWallFrame, type StudWallTemplate } from '@/app/lib/studWalls'
+import { isFloorAreaLoad, type FloorAreaLoadArgs, type JoistFloorArgs } from '@/app/lib/floors'
+import type { WallFraming } from '@/app/lib/lumber'
+import { op } from './edit'
+import { error, plural, type EntityRef, type OpResult } from './types'
+
+/** Draw on plan level `from` and repeat on each of `to` (the "all stories" option), points mapped level to level by `storyMap`. */
+export interface StoryCopy { from: number; to: number[] }
+
+const maps = (levels: LevelEntity[], story?: StoryCopy): ((p: P3) => P3)[] =>
+  story && story.from >= 0 && story.to.length ? story.to.map((j) => storyMap(levels, story.from, j)) : [(p) => p]
+
+/** Commit a batch: created nodes and elements, and the existing nodes the new elements reuse. */
+function drawn(before: Model, b: DrawBatch, what: string): OpResult<number[]> {
+  if (!b.writes.length) return { message: `Nothing new to draw (the ${what} already exists or has no length).` }
+  const created: EntityRef[] = [], reused = new Set<number>(), elements: number[] = []
+  for (const w of b.writes) {
+    if (w.kind === 'node' && !before.nodes.has(w.entity.id)) created.push({ kind: 'node', id: w.entity.id })
+    if (w.kind === 'element' && !before.elements.has(w.entity.id)) { created.push({ kind: 'element', id: w.entity.id }); elements.push(w.entity.id); for (const n of w.entity.nodes) if (before.nodes.has(n)) reused.add(n) }
+  }
+  return { project: { model: b.model }, output: elements, refs: { created, reused: [...reused].map((id) => ({ kind: 'node', id })) }, message: elements.length ? `Drew ${plural(elements.length, what)}.` : undefined }
+}
+
+/** Members of a template reuse a transformation already used by members of that template (`transfTypeFor`). */
+const transfTypeOf = (m: Model, t: DrawTemplate) => { const key = templateKey(t); return transfTypeFor(m, [...m.elements.values()].filter((e) => templateKey(templateOf(e)) === key)) }
+
+export const drawMember = op<{ template: DrawTemplate; a: P3; b: P3; story?: StoryCopy }, number[]>({
+  id: 'draw.member', label: 'Draw member', tip: 'A frame member between two points (frame, quick beam and quick column tools)', history: 'snapshot', internal: true,
+  apply: ({ project: { model, layout } }, p) => {
+    const b = new DrawBatch(model), tt = transfTypeOf(model, p.template)
+    for (const at of maps(layout.levels, p.story)) b.member(p.template, at(p.a), at(p.b), tt)
+    return drawn(model, b, 'member')
+  },
+})
+
+export const drawShell = op<{ template: DrawTemplate; cell: P3[]; divisions: number; story?: StoryCopy }, number[]>({
+  id: 'draw.shell', label: 'Draw shells', tip: 'Shells meshing a grid cell or panel', history: 'snapshot', internal: true,
+  validate: (_c, p) => (p.cell.length === 4 && Number.isInteger(p.divisions) && p.divisions >= 1 ? [] : [error('A cell needs four corners and at least one division.')]),
+  apply: ({ project: { model, layout } }, p) => {
+    const b = new DrawBatch(model)
+    for (const at of maps(layout.levels, p.story)) for (const q of meshQuad(p.cell, p.divisions, p.divisions)) b.shell(p.template, q.map(at))
+    return drawn(model, b, 'shell')
+  },
+})
+
+/** A wall from `a` to `b` on a plan level, standing on the level below at height `base`. */
+export const drawWall = op<{ template: StudWallTemplate; a: P3; b: P3; base: number; story?: StoryCopy }, number[]>({
+  id: 'draw.studWall', label: 'Draw stud wall', tip: 'A stud wall (Carapace-only) spanning the story below a plan', history: 'snapshot', internal: true,
+  apply: ({ project: { model, layout } }, p) => {
+    const b = new DrawBatch(model)
+    for (const at of maps(layout.levels, p.story)) { const A = at(p.a), B = at(p.b); drawStudWall(b, A, B, at([p.a[0], p.a[1], p.base])[2], A[2], p.template) }
+    return drawn(model, b, 'wall')
+  },
+})
+
+/** A joist floor through the outline's points (coincident nodes merge, so it shares the walls' top corners). */
+export const drawFloor = op<{ template: JoistFloorArgs; points: P3[]; story?: StoryCopy }, number[]>({
+  id: 'draw.floor', label: 'Draw joist floor', tip: 'A joist floor (Carapace-only) through an outline in a plan', history: 'snapshot', internal: true,
+  validate: (_c, p) => (p.points.length >= 3 ? [] : [error('A floor outline needs three or more points.', 'points')]),
+  apply: ({ project: { model, layout } }, p) => {
+    const b = new DrawBatch(model)
+    for (const at of maps(layout.levels, p.story)) {
+      const ids = p.points.map((q) => b.node(at(q)))
+      b.writeRaw({ kind: 'element', entity: { id: b.model.nextIds.element, eleType: 'joistFloor', nodes: ids, args: { ...p.template } as unknown as Record<string, unknown> } })
+    }
+    return drawn(model, b, 'floor')
+  },
+})
+
+export const wallUpdate = op<{ id: number; layout: WallLayoutSpec; framing?: WallFraming }, { kept: number[]; added: number[] }>({
+  id: 'wall.update', label: 'Edit stud wall', tip: "A stud wall's layout, openings and lumber", history: 'snapshot', internal: true,
+  validate: (c, p) => {
+    const e = c.project.model.elements.get(p.id), f = e && studWallFrame(c.project.model, e)
+    if (!e || e.eleType !== 'studWall' || !f) return [error(`No stud wall ${p.id}.`, 'id')]
+    return studWallLayoutProblems(p.layout, f.L).map((m) => error(m, 'layout'))
+  },
+  apply: ({ project: { model } }, p) => {
+    const r = rebuildStudWall(model, p.id, p.layout, p.framing)
+    const note = [r.added.length ? `${plural(r.added.length, 'station node')} added.` : '', r.kept.length ? `Node${r.kept.length > 1 ? 's' : ''} ${r.kept.join(', ')} left the wall but ${r.kept.length > 1 ? 'are' : 'is'} still used elsewhere.` : ''].filter(Boolean).join(' ')
+    return { project: { model: r.model }, output: { kept: r.kept, added: r.added }, message: note || 'Layout applied.' }
+  },
+})
+
+/** A joist floor's args and its area load per pattern (a pattern left out, or 0, has none). */
+export const floorUpdate = op<{ id: number; args: JoistFloorArgs; loads: Record<number, number | undefined> }>({
+  id: 'floor.update', label: 'Edit joist floor', tip: "A joist floor's joists and area loads", history: 'snapshot', internal: true,
+  validate: (c, p) => (c.project.model.elements.get(p.id)?.eleType === 'joistFloor' ? [] : [error(`No joist floor ${p.id}.`, 'id')]),
+  apply: ({ project: { model } }, p) => {
+    const element = model.elements.get(p.id)!
+    const elements = new Map(model.elements).set(p.id, { ...element, args: p.args as unknown as Record<string, unknown> })
+    const patterns = new Map([...model.patterns].map(([id, pat]) => {
+      const kept = pat.children.filter((c) => !(isFloorAreaLoad(c) && c.args.floor === p.id))
+      const v = p.loads[id]
+      const load: FloorAreaLoadArgs = { floor: p.id, loads: [{ kind: 'area', w: v ?? 0 }] }
+      return [id, { ...pat, children: v ? [...kept, { kind: 'floorLoad' as const, args: load as unknown as Record<string, unknown> }] : kept }]
+    }))
+    return { project: { model: { ...model, elements, patterns } }, message: `Joist floor ${p.id} updated.` }
+  },
+})

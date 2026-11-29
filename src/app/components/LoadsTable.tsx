@@ -3,7 +3,8 @@ import { Plus, X } from 'lucide-react'
 import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/app/components/ui/table'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp } from '@/app/store/useAppStore'
+import type { ModelWrite } from '@/app/lib/modelWrite'
 import type { LoadAssignment } from '@/app/types/model'
 
 const CELL_INPUT_CLASS = 'h-6 px-1.5 text-xs font-mono border-transparent rounded-none bg-transparent shadow-none hover:border-input focus-visible:border-ring focus-visible:ring-0'
@@ -32,8 +33,8 @@ function NumCell({ value, integer, onCommit }: { value: number; integer?: boolea
 
 /** Editable table of a pattern's nodal loads (one row per node, one column per DOF). Non-nodal children are left to the caller. */
 export function LoadsTable({ patternId, children, ndf }: { patternId: number; children: LoadAssignment[]; ndf: number }) {
-  const writeModelEntity = useAppStore((s) => s.writeModelEntity)
-  const removeModelEntityChild = useAppStore((s) => s.removeModelEntityChild)
+  const writeModelEntity = (write: ModelWrite) => { runOp('entity.write', { writes: [write] }) }
+  const removeModelEntityChild = (parent: 'section' | 'pattern', parentId: number, index: number) => { runOp('entity.removeChild', { parent, parentId, index }) }
   const rows = children.map((c, index) => ({ c, index })).filter(({ c }) => c.kind === 'load')
 
   const write = (index: number | undefined, nodeTag: number, values: number[]) =>

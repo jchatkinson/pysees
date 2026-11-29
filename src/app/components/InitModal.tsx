@@ -7,19 +7,12 @@ import { Checkbox } from '@/app/components/ui/checkbox'
 import { Button } from '@/app/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
 import { ArrowLeft, ClipboardCheck, FilePlus, FolderOpen } from 'lucide-react'
-import { useAppStore } from '@/app/store/useAppStore'
-import { UNIT_PRESETS, type BaseUnits, type UnitPrefs } from '@/app/lib/units/units'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
+import { UNIT_PRESETS } from '@/app/lib/units/units'
 import { canImport, readScriptFile } from '@/app/lib/project/open'
 import { ImportPreviewBody, type ImportPreview } from '@/app/components/ImportScriptDialog'
 import {
-  momentCurvatureTemplate,
-  cantileverTemplate,
-  frameTemplate,
-  frame3dTemplate,
-  plateTemplate,
-  precastWallTemplate,
   PRECAST_WALL_DEFAULTS,
-  towerTemplate,
   towerSize,
   TOWER_DEFAULTS,
   type TowerParams,
@@ -27,8 +20,6 @@ import {
   type FrameParams,
 } from '@/app/lib/templates'
 
-/** Templates are written in N, m, s; they show stress in MPa and force in kN. */
-const TEMPLATE_UNITS: { units: BaseUnits; unitPrefs: UnitPrefs } = { units: { length: 'm', force: 'N', time: 's' }, unitPrefs: { stress: 'MPa', force: 'kN' } }
 import momentCurvatureImg from '@/app/assets/templates/momentCurvature.png'
 import cantileverImg from '@/app/assets/templates/cantilever.png'
 import frame2dImg from '@/app/assets/templates/frame2d.png'
@@ -41,9 +32,7 @@ import studBuildingImg from '@/app/assets/templates/studBuilding.png'
 import rowhouseImg from '@/app/assets/templates/rowhouse.png'
 import { StudBuildingForm } from '@/app/components/StudBuildingForm'
 import { GridTemplateForm } from '@/app/components/GridTemplateForm'
-import { studBuildingTemplate } from '@/app/lib/studBuildingTemplate'
-import { rowhouseTemplate, ROWHOUSE_PDF } from '@/app/lib/rowhouseTemplate'
-import { loadPathTemplate } from '@/app/lib/studWallTestTemplate'
+import { ROWHOUSE_PDF } from '@/app/lib/rowhouseTemplate'
 import { putPdf } from '@/app/lib/underlays/fileStore'
 import type { StudBuildingParams } from '@/app/types/model'
 
@@ -88,9 +77,6 @@ export function InitModal() {
 }
 
 function InitDialog() {
-  const initModel = useAppStore((s) => s.initModel)
-  const loadProject = useAppStore((s) => s.loadProject)
-  const addUnderlay = useAppStore((s) => s.addUnderlay)
   const fileInput = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const pickFile = async (file: File | undefined) => {
@@ -161,23 +147,21 @@ function InitDialog() {
   function createStudBuilding(params: StudBuildingParams) {
     setStudError('')
     try {
-      const t = studBuildingTemplate(params)
-      initModel(3, 6, { units: { length: 'mm', force: 'N', time: 's' }, unitPrefs: { force: 'kN', stress: 'MPa' }, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels, gridlines: t.gridlines })
+      const r = runOp('template.apply', { name: 'studBuilding', params })
+      if (r.diagnostics?.length) setStudError(r.diagnostics[0].message)
     } catch (e) { setStudError(e instanceof Error ? e.message : String(e)) }
   }
 
   // BC Rowhouse: the model, then its drawing sheets as underlays (the model is still made when the PDF can't be fetched or stored).
   async function createRowhouse() {
     setStudBusy(true); setStudError('')
-    const t = rowhouseTemplate()
     let file: string | null = null
     try {
       const res = await fetch(ROWHOUSE_PDF.url)
       if (res.ok) file = await putPdf(await res.arrayBuffer(), ROWHOUSE_PDF.fileName)
     } catch { file = null }
     setStudBusy(false)
-    initModel(t.ndm, t.ndf, { units: t.units, unitPrefs: { force: 'kN', stress: 'MPa' }, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels, gridlines: t.gridlines })
-    if (file) for (const u of t.underlays(file)) addUnderlay(u)
+    runOp('template.apply', { name: 'rowhouse', sheets: file })
   }
 
   // Tower (the stress-test model)
@@ -194,48 +178,30 @@ function InitDialog() {
   }
 
   function handleCreate() {
-    if (choice === 'new') {
-      initModel(ndm, ndf, { units: UNIT_PRESETS.find((p) => p.id === unitPreset)?.units })
-    } else if (choice === 'momentCurvature') {
-      const t = momentCurvatureTemplate()
-      initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands })
-    } else if (choice === 'cantilever') {
-      const t = cantileverTemplate({ n: cantN, h: cantH, eleType: cantEle })
-      initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands })
-    } else if (choice === 'frame') {
-      const t = frameTemplate({ stories, storyH, bays, bayW, eleType: frameEle, base: frameBase })
-      initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands, gridlines: t.gridlines, levels: t.levels })
-    } else if (choice === 'frame3d') {
-      const t = frame3dTemplate({ stories: stories3, storyH: storyH3, baysX, bayX, baysY, bayY })
-      initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels })
-    } else if (choice === 'plate') {
-      const t = plateTemplate({ nx: plateNx, ny: plateNy, lx: plateLx, ly: plateLy, h: plateH })
-      initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands })
-    } else if (choice === 'precastWall') {
+    if (choice === 'new') runOp('project.init', { ndm, ndf, units: UNIT_PRESETS.find((p) => p.id === unitPreset)?.units })
+    else if (choice === 'momentCurvature') runOp('template.apply', { name: 'momentCurvature' })
+    else if (choice === 'cantilever') runOp('template.apply', { name: 'cantilever', params: { n: cantN, h: cantH, eleType: cantEle } })
+    else if (choice === 'frame') runOp('template.apply', { name: 'frame', params: { stories, storyH, bays, bayW, eleType: frameEle, base: frameBase } })
+    else if (choice === 'frame3d') runOp('template.apply', { name: 'frame3d', params: { stories: stories3, storyH: storyH3, baysX, bayX, baysY, bayY } })
+    else if (choice === 'plate') runOp('template.apply', { name: 'plate', params: { nx: plateNx, ny: plateNy, lx: plateLx, ly: plateLy, h: plateH } })
+    else if (choice === 'precastWall') {
       const storyHeights = wallStories.split(/[\s,;]+/).map(Number).filter((h) => Number.isFinite(h) && h > 0)
-      const t = precastWallTemplate({
+      runOp('template.apply', { name: 'precastWall', params: {
         panels: wallPanels, panelWidth: wallWidth, panelHeight: wallHeight, thickness: wallThickness, ...(storyHeights.length ? { storyHeights } : {}),
         connectorsPerJoint: wallConnectors, Kv: wallKv * 1e6, Fy: wallFy * 1e3, b: wallB, friction: wallFriction, mu: wallMu,
         wallRho: wallWebRho / 100, boundaryRho: wallBoundaryRho / 100, spliceRho: wallSpliceRho / 100, boundaryRatio: wallBoundaryRatio / 100,
         dowelEnd: { Fy: dowelEnd.Fy * 1e3, K: dowelEnd.K * 1e6, b: dowelEnd.b }, dowelJoint: { Fy: dowelJoint.Fy * 1e3, K: dowelJoint.K * 1e6, b: dowelJoint.b },
-      })
-      initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels })
-    } else if (choice === 'rowhouse') {
-      void createRowhouse()
-    } else if (choice === 'studTests') {
-      const t = loadPathTemplate()
-      initModel(t.ndm, t.ndf, { units: t.units, unitPrefs: { force: 'kN', stress: 'MPa' }, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels, gridlines: t.gridlines })
-    } else if (choice === 'tower') {
-      const t = towerTemplate(tower)
-      initModel(t.ndm, t.ndf, { ...TEMPLATE_UNITS, writes: t.writes, analysisCommands: t.analysisCommands, levels: t.levels })
-    }
+      } })
+    } else if (choice === 'rowhouse') void createRowhouse()
+    else if (choice === 'studTests') runOp('template.apply', { name: 'studTests' })
+    else if (choice === 'tower') runOp('template.apply', { name: 'tower', params: tower })
   }
 
   function handleLoad() {
     const r = preview?.result
     if (!r) return
-    if (r.project) loadProject(r.project, preview.fileName)
-    else initModel(r.ndm, r.ndf, { writes: r.writes })
+    if (r.project) runOp('project.open', { doc: r.project, fileName: preview.fileName })
+    else runOp('project.init', { ndm: r.ndm, ndf: r.ndf, writes: r.writes })
   }
 
   const step2Title: Record<Choice, string> = {

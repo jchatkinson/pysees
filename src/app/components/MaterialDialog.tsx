@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/app/components/ui/dialog'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
+import type { ModelWrite } from '@/app/lib/modelWrite'
 import { getSchemaForFn, initialValues, validateSchemaResult } from '@/app/lib/commandSchemas'
 import type { SchemaResult } from '@/app/lib/commandSchemas'
 import { CommandFormBody } from '@/app/components/CommandForm'
@@ -10,7 +11,7 @@ export function MaterialDialog() {
   const open = useAppStore((s) => s.materialDialogOpen)
   const setOpen = useAppStore((s) => s.setMaterialDialogOpen)
   const model = useAppStore((s) => s.model)
-  const writeModelEntity = useAppStore((s) => s.writeModelEntity)
+  const writeModelEntity = (write: ModelWrite) => { runOp('entity.write', { writes: [write] }) }
   const setMaterialPreviewInputMaterial = useAppStore((s) => s.setMaterialPreviewInputMaterial)
   const setMaterialPreviewPanelOpen = useAppStore((s) => s.setMaterialPreviewPanelOpen)
   const ndm = model.config?.ndm ?? 3

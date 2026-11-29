@@ -4,7 +4,7 @@ import type {
   ModelEntityKind, NodeEntity, PatternEntity, RegionEntity, SectionEntity, TimeSeriesEntity,
 } from '@/app/types/model'
 
-/** A single change to apply to the Model — the common currency between commandSchemas' create() and the store's writeModelEntity action. */
+/** A single change to apply to the Model — the common currency between commandSchemas' create() and the `entity.write` operation. */
 export type ModelWrite =
   | { kind: 'node'; entity: NodeEntity }
   | { kind: 'mass'; entity: MassEntity }

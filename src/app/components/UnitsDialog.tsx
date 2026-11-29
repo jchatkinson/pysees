@@ -1,7 +1,8 @@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/app/components/ui/dialog'
 import { Button } from '@/app/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
+import type { BaseUnits } from '@/app/lib/units/units'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { DEFAULT_NUMBER_FORMAT, DIGIT_CHOICES, type NumberFormat } from '@/app/lib/formatResult'
 import { baseUnitsLabel, CATEGORIES, CATEGORY_IDS, derivedUnit, unitOptions, UNIT_PRESETS, type Category, type UnitPrefs } from '@/app/lib/units/units'
@@ -39,7 +40,7 @@ export function UnitsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
   const prefs = useAppStore((s) => s.unitPrefs)
   const setUnitPref = useAppStore((s) => s.setUnitPref)
   const setUnitPrefs = useAppStore((s) => s.setUnitPrefs)
-  const assignUnits = useAppStore((s) => s.assignUnits)
+  const assignUnits = (units: BaseUnits) => { runOp('units.assign', { units }) }
   const units = useUnits()
 
   return (

@@ -5,7 +5,8 @@ import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/app/components/ui/dropdown-menu'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
+import type { ComboSet } from '@/app/types/combos'
 import { LOAD_TYPES, type LoadCombo, type LoadType } from '@/app/types/combos'
 import { caseType, comboCases, nbc2020Combos } from '@/app/lib/combos'
 
@@ -24,7 +25,7 @@ export function CombosDialog() {
   const model = useAppStore((s) => s.model)
   const history = useAppStore((s) => s.analysisHistory)
   const set = useAppStore((s) => s.comboSet)
-  const patch = useAppStore((s) => s.setComboSet)
+  const patch = (patch: Partial<ComboSet>) => { runOp('combos.set', { patch }) }
   const cases = useMemo(() => (open ? comboCases(model, history) : []), [open, model, history])
 
   const setCombo = (id: number, p: Partial<LoadCombo>) => patch({ combos: set.combos.map((c) => (c.id === id ? { ...c, ...p } : c)) })

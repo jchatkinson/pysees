@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
-import { useAppStore, type ToolId } from '@/app/store/useAppStore'
+import { runOp, useAppStore, type ToolId } from '@/app/store/useAppStore'
+import type { ModelWrite } from '@/app/lib/modelWrite'
 import { deriveProperties, sectionName, templateKey, templateName, type DrawTemplate } from '@/app/lib/editor/properties'
 import { isFrameTemplate } from '@/app/lib/editor/draw'
 import { useUnits } from '@/app/lib/units/useUnits'
@@ -87,7 +88,7 @@ function ShellOptions() {
   const setTemplate = useAppStore((s) => s.setShellTemplate)
   const divisions = useAppStore((s) => s.shellDivisions)
   const setDivisions = useAppStore((s) => s.setShellDivisions)
-  const writeModelEntity = useAppStore((s) => s.writeModelEntity)
+  const writeModelEntity = (write: ModelWrite) => { runOp('entity.write', { writes: [write] }) }
   const units = useUnits()
   const [creating, setCreating] = useState(false)
   const [text, setText] = useState<Record<string, string>>({ nu: '0.2' })

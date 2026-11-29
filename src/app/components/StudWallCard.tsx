@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import type { ElementEntity, MaterialEntity } from '@/app/types/model'
-import { rebuildStudWall, studWallArgs, studWallFrame, studWallLayoutProblems, unanchoredPierEnds } from '@/app/lib/studWalls'
+import { studWallArgs, studWallFrame, studWallLayoutProblems, unanchoredPierEnds } from '@/app/lib/studWalls'
 import { wallPiers } from '@/app/lib/studBuilding'
 import { convertLeft, fmt, layoutText, newOpeningText, parseLayout, type OpeningText } from '@/app/lib/studWallForm'
 import { CUSTOM, framingStiffness, GRADE_ITEMS, guessFraming, HEADER_ITEMS, lumberScale, RIMS, STUD_ITEMS, type Member } from '@/app/lib/lumber'
 import { useUnits } from '@/app/lib/units/useUnits'
 import type { Category } from '@/app/lib/units/units'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { diaphragmArgs } from '@/app/lib/diaphragms'
 import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
@@ -28,7 +28,6 @@ export function StudWallCard({ element }: { element: ElementEntity }) {
 function StudWallEditor({ element, note, onNote }: { element: ElementEntity; note: string; onNote: (text: string) => void }) {
   const u = useUnits()
   const model = useAppStore((s) => s.model)
-  const editModel = useAppStore((s) => s.editModel)
   const a = studWallArgs(element.args)
   const l = a.layout
   const units = model.config?.units
@@ -94,9 +93,8 @@ function StudWallEditor({ element, note, onNote }: { element: ElementEntity; not
   }
   const apply = () => {
     if (!parsed.layout || problems.length) return
-    let kept: number[] = [], added: number[] = []
-    editModel((m) => { const r = rebuildStudWall(m, element.id, parsed.layout!, parsed.framing); kept = r.kept; added = r.added; return r.model })
-    onNote([added.length ? `${added.length} station node${added.length > 1 ? 's' : ''} added.` : '', kept.length ? `Node${kept.length > 1 ? 's' : ''} ${kept.join(', ')} left the wall but ${kept.length > 1 ? 'are' : 'is'} still used elsewhere.` : ''].filter(Boolean).join(' ') || 'Layout applied.')
+    const r = runOp('wall.update', { id: element.id, layout: parsed.layout, framing: parsed.framing })
+    onNote(r.message ?? r.diagnostics?.[0]?.message ?? '')
   }
   const reset = () => { setText(init.text); setOpenings(init.openings) }
 

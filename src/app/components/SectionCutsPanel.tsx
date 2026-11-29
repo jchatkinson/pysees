@@ -5,7 +5,7 @@ import { Input } from '@/app/components/ui/input'
 import { Checkbox } from '@/app/components/ui/checkbox'
 import { Label } from '@/app/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
-import { useAppStore } from '@/app/store/useAppStore'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
 import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
@@ -26,7 +26,7 @@ const KINDS: { value: SectionCut['kind']; label: string; ndm?: 3 }[] = [
  */
 export function SectionCutsPanel() {
   const cuts = useAppStore((s) => s.sectionCuts)
-  const setCuts = useAppStore((s) => s.setSectionCuts)
+  const setCuts = (cuts: SectionCut[]) => { runOp('sectionCuts.set', { cuts }) }
   const runId = useAppStore((s) => s.resultsView.runId)
   const step = useAppStore((s) => s.resultsView.step)
   const selected = useAppStore((s) => s.selectedElementIds)

@@ -16,6 +16,8 @@ import { UnitsDialog } from '@/app/components/UnitsDialog'
 import { CombosDialog } from '@/app/components/CombosDialog'
 import { EditDialog } from '@/app/components/EditDialog'
 import { CommandPalette } from '@/app/components/ribbon/CommandPalette'
+import { FileDialogs } from '@/app/components/ribbon/FileDialogs'
+import { ShortcutsDialog } from '@/app/components/ribbon/ShortcutsDialog'
 import { MaterialDialog } from '@/app/components/MaterialDialog'
 import { SectionDialog } from '@/app/components/sections/SectionDialog'
 import { Button } from '@/app/components/ui/button'
@@ -85,6 +87,8 @@ export function AppShell() {
       <CombosDialog />
       <EditDialog />
       <CommandPalette />
+      <FileDialogs />
+      <ShortcutsDialog />
       <MaterialDialog />
       <SectionDialog />
       <Ribbon />
