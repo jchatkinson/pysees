@@ -8,12 +8,16 @@ import { useUnits } from '@/app/lib/units/useUnits'
 import type { Category } from '@/app/lib/units/units'
 import { copySelection, divideMembers, memberLoadWrite, mirror, moveSelection, nodalLoadWrites, translate } from '@/app/lib/editor/edit'
 import type { P3 } from '@/app/lib/editor/draw'
+import { meshShells, type MeshOptions } from '@/app/lib/editor/meshShells'
+import { Checkbox } from '@/app/components/ui/checkbox'
+import { ToggleGroup, ToggleGroupItem } from '@/app/components/ui/toggle-group'
 
 const TITLES: Record<EditDialogKind, [string, string]> = {
   move: ['Move', 'Move the selected nodes and members by an offset. Members attached from outside the selection stretch to follow.'],
   copy: ['Copy / replicate', 'Copy the selection by an offset, as many times as you like. New nodes merge with existing ones; supports and masses come along.'],
   mirror: ['Mirror', 'Copy the selection reflected across a plane.'],
   divide: ['Divide members', 'Split each selected member into equal parts. Element loads move to the parts.'],
+  mesh: ['Mesh shells', 'Re-mesh the selected shells. Selected neighbours keep sharing their nodes; element loads move to the parts.'],
   nodalLoad: ['Nodal load', 'Add a load to each selected node in a load pattern (global directions).'],
   memberLoad: ['Member load', 'Add a uniform load on the selected members in a load pattern (local axes: wy, wz across, wx along).'],
 }
@@ -44,6 +48,7 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const ndf = s.model.config?.ndf ?? 6
   const sel = { nodes: s.selectedNodeIds, elements: s.selectedElementIds }
   const [text, setText] = useState<Record<string, string>>({ count: '1', n: '2', axis: '0', c: '0' })
+  const [mesh, setMesh] = useState<Pick<MeshOptions, 'mode' | 'shape' | 'connect'>>({ mode: 'divide', shape: 'quad', connect: true })
   const [patternId, setPatternId] = useState(() => String([...s.model.patterns.keys()][0] ?? ''))
   const [error, setError] = useState('')
   const num = (key: string, cat: Category | null) => (cat ? units.parse(cat, text[key] ?? '0') : Number(text[key] ?? '0'))
@@ -86,6 +91,17 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
       s.setSceneSelection({ nodes: [], elements: r.elements })
       return done(`Divided into ${r.elements.length} members.`)
     }
+    if (kind === 'mesh') {
+      const n = Math.round(Number(text.n)), size = num('size', 'length')
+      if (mesh.mode === 'divide' && !(n >= 1 && n <= 50)) return setError('Divisions must be between 1 and 50.')
+      if (mesh.mode === 'size' && !(size !== null && size > 0)) return setError('Enter a positive element size.')
+      const r = meshShells(s.model, sel.elements, { ...mesh, n, size: size ?? 0 })
+      if (!r.meshed) return setError('Select one or more shells.')
+      s.editModel(() => r.model)
+      s.setSceneSelection({ nodes: [], elements: r.elements })
+      const extra = [r.splitMembers ? `split ${r.splitMembers} member${r.splitMembers === 1 ? '' : 's'} where they meet it` : '', r.hanging ? `${r.hanging} node${r.hanging === 1 ? '' : 's'} left hanging on unselected neighbours (select them too to keep the mesh connected)` : ''].filter(Boolean)
+      return done(`Meshed ${r.meshed} shell${r.meshed === 1 ? '' : 's'} into ${r.elements.length}${extra.length ? `; ${extra.join('; ')}` : ''}.`)
+    }
     const pid = Number(patternId)
     if (!s.model.patterns.has(pid)) return setError('Choose a load pattern.')
     if (kind === 'nodalLoad') {
@@ -118,6 +134,27 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
         </>
       )}
       {kind === 'divide' && field('n', 'Parts', null)}
+      {kind === 'mesh' && (
+        <>
+          <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+            <span>Mesh</span>
+            <ToggleGroup variant="outline" size="sm" className="w-full" value={[mesh.mode]} onValueChange={(v) => v[0] && setMesh({ ...mesh, mode: v[0] as MeshOptions['mode'] })}>
+              <ToggleGroupItem value="divide" className="h-7 flex-1 text-xs">n × n</ToggleGroupItem><ToggleGroupItem value="size" className="h-7 flex-1 text-xs">Target size</ToggleGroupItem>
+            </ToggleGroup>
+          </label>
+          {mesh.mode === 'divide' ? field('n', 'Divisions', null) : field('size', 'Max size', 'length')}
+          <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+            <span>Elements</span>
+            <ToggleGroup variant="outline" size="sm" className="w-full" value={[mesh.shape]} onValueChange={(v) => v[0] && setMesh({ ...mesh, shape: v[0] as MeshOptions['shape'] })}>
+              <ToggleGroupItem value="quad" className="h-7 flex-1 text-xs">Quads (MITC4)</ToggleGroupItem><ToggleGroupItem value="tri" className="h-7 flex-1 text-xs">Triangles (DKGT)</ToggleGroupItem>
+            </ToggleGroup>
+          </label>
+          <label className="flex items-start gap-2 text-xs">
+            <Checkbox className="mt-0.5" checked={mesh.connect} onCheckedChange={(c) => setMesh({ ...mesh, connect: !!c })} />
+            <span>Connect to elements meeting the shells: a node wherever a node lies on them or a member crosses or lies in them, and those members split there.</span>
+          </label>
+        </>
+      )}
       {isLoad && (
         <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
           <span>Pattern</span>

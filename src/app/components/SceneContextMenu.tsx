@@ -4,6 +4,7 @@ import { COMMANDS, runCommand, type CommandId, type RibbonCommand } from '@/app/
 import { similarElements } from '@/app/lib/editor/selectBy'
 import { takeMenuTarget, type MenuTarget } from './r3f/sceneMenu'
 import { cn } from '@/app/lib/utils'
+import { isShell } from '@/app/lib/commands/tables'
 
 type Item = { label: string; run: () => void; disabled?: boolean; danger?: boolean } | 'sep' | { heading: string }
 
@@ -63,6 +64,7 @@ export function SceneContextMenu() {
     if (kind === 'element' && s.resultsView.runId) items.push({ label: 'Member detail', run: () => s.setMemberDetailId(id) })
     items.push(cmd('isolate', 'Isolate'), 'sep', { heading: 'Assign' })
     items.push(kind === 'node' ? cmd('assignNodalLoad', 'Nodal load…') : cmd('assignMemberLoad', 'Member load…'))
+    if (el && isShell(el.eleType)) items.push(cmd('editMesh', 'Mesh…'))
     items.push(cmd('editMove', 'Move…'), cmd('editCopy', 'Copy…'), 'sep', cmd('deleteSelection', 'Delete', true))
   } else if (menu) {
     items.push(cmd('selectAll', 'Select all'), cmd('selectInvert', 'Invert selection'), cmd('selectPrevious', 'Previous selection'), cmd('selectInView', 'Select in view'), cmd('clearSelection', 'Clear selection'), 'sep')

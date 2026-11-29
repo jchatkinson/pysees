@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
-  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine } from 'lucide-react'
+  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -102,6 +102,7 @@ export const COMMANDS = {
   editCopy: dialog('copy', 'Copy', Copy, 'Copy or replicate the selection by an offset', hasSelection),
   editMirror: dialog('mirror', 'Mirror', FlipHorizontal2, 'Mirror a copy of the selection across a plane', hasSelection),
   editDivide: dialog('divide', 'Divide', Scissors, 'Split the selected members into equal parts', (s) => s.selectedElementIds.length > 0),
+  editMesh: dialog('mesh', 'Mesh', Grid2x2Plus, 'Mesh the selected shells: n × n or to a target size, quads or triangles, optionally connected to members crossing them', (s) => s.selectedElementIds.some((id) => isShell(s.model.elements.get(id)?.eleType ?? ''))),
   editMerge: {
     id: 'editMerge', label: 'Merge', icon: Merge, tip: 'Merge coincident nodes (in the selection, or the whole model when nothing is selected)', enabled: hasModel,
     run: (s) => {
@@ -207,7 +208,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
   { id: 'edit', label: 'Edit', groups: [
     { label: 'History', commands: ['undo', 'redo'] },
     { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection', 'isolate'], custom: 'selectBy' },
-    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMerge'] },
+    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editMerge'] },
     { label: 'Assign loads', commands: ['assignNodalLoad', 'assignMemberLoad'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },
   ] },

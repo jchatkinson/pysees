@@ -31,6 +31,8 @@
 - [ ] Colour elements by section, material, type, story or group, with a legend; overlays for local axes, releases and diaphragms.
 
 ## Shell design and reporting
+- [x] Mesh selected shells (Edit > Mesh, `lib/editor/meshShells.ts`): n × n or a target size, quads or triangles, connected to nodes and members meeting the shells (members split there); selected neighbours conform.
+- [ ] Meshing, next: unstructured (paving / Delaunay) meshing of arbitrary polygons and openings, so oblique members in a slab get nodes along their whole length; offer to re-mesh unselected neighbours that would be left with hanging nodes; mesh options on the Shell draw tool.
 - [ ] Pier and spandrel assignment (label the selected shells/frames) and reporting: integrated forces (P, V2, V3, T, M2, M3) at the top and bottom of each pier and at the ends of each spandrel, per step/case.
 - [x] Section cuts (`lib/sectionCuts.ts`, `SectionCutsPanel` in the Results panel): a horizontal, x/y-constant or vertical-through-a-line plane, optionally limited to the selected elements; frames and trusses cut where they cross, shells along their edges by centroid side (nodal forces, exact equilibrium); P, V2, V3, T, M2, M3 or global, at the step or combination.
 - [ ] Section cuts, next: draw the cut in the viewport, polyline cuts, shells cut through their interior (from resultants), stud walls and diaphragms (listed as not included), a cut's value over the steps in the plot.

@@ -28,7 +28,7 @@ import type { CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
 import type { DrawTemplate } from '@/app/lib/editor/properties'
 
-export type EditDialogKind = 'move' | 'copy' | 'mirror' | 'divide' | 'nodalLoad' | 'memberLoad'
+export type EditDialogKind = 'move' | 'copy' | 'mirror' | 'divide' | 'mesh' | 'nodalLoad' | 'memberLoad'
 export type ToolId = 'select' | 'frame' | 'quickBeam' | 'quickColumn' | 'shell' | 'studWall' | 'floor' | 'support' | 'underlay'
 /** Points picked in the viewport to calibrate, align or crop an underlay (world X–Y on its level). Align alternates sheet point, target point. */
 export interface UnderlayPick { id: number; kind: 'calibrate' | 'align' | 'crop'; points: [number, number][]; keepScale: boolean }

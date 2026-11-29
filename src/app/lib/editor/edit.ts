@@ -72,7 +72,7 @@ export function copySelection(model: Model, sel: Selection, xf: Xform, count = 1
 }
 
 /** Replace element `old` by `parts` in every element-load assignment that lists it. */
-function remapEleLoads(model: Model, old: number, parts: number[]): Model {
+export function remapEleLoads(model: Model, old: number, parts: number[]): Model {
   let patterns: Map<number, PatternEntity> | null = null
   for (const p of model.patterns.values()) {
     let changed = false
