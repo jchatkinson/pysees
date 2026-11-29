@@ -457,7 +457,8 @@ export function towerSize(p: TowerParams) {
 }
 
 const TOWER_COLUMN = { A: 0.36, E: 30e9, G: 12.5e9, J: 1.8e-2, Iy: 1.08e-2, Iz: 1.08e-2 } // 600×600
-const TOWER_BEAM = { A: 0.28, E: 30e9, G: 12.5e9, J: 7.5e-3, Iy: 3.7e-3, Iz: 1.14e-2 } // 400 wide × 700 deep, strong axis vertical
+// 400 wide × 700 deep; along a gridline with vecxz = Z, local z is vertical, so gravity bends it about local y (Iy strong).
+const TOWER_BEAM = { A: 0.28, E: 30e9, G: 12.5e9, J: 7.5e-3, Iy: 1.14e-2, Iz: 3.7e-3 }
 // 400 wide × 800 deep; along X with vecxz = Z, local z is vertical, so bending in the wall plane is about local y (Iy strong).
 const TOWER_COUPLING_BEAM = { A: 0.32, E: 30e9, G: 12.5e9, J: 1.17e-2, Iy: 1.707e-2, Iz: 4.27e-3 }
 const TOWER_WALL_H = 0.3
