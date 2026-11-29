@@ -1,7 +1,7 @@
 {
- "generated": "2026-11-28",
+ "generated": "2026-11-29",
  "pysees": {
-  "commit": "92cd17ac702f500deedb4e433adb82aaa74034e8"
+  "commit": "390ccefed9e33f68ce494120cd900a2ac0213acf"
  },
  "carapace": {
   "commit": "c583ae3017b50acb6f6c821f16a654296231aa96",
@@ -298,7 +298,7 @@
     "carapace": 2,
     "opensees": 2
    },
-   "worst": 0.000001729024783832936,
+   "worst": 0.000002027135734592875,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
