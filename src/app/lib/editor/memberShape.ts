@@ -6,7 +6,9 @@ import { isShell } from '@/app/lib/commands/tables'
 /**
  * What an extruded member looks like: its section outline in local (y, z), and whether that outline is real (a fiber section's shape)
  * or `nominal` (an elastic member's equivalent rectangle, from A and its second moments, or a square of the right area for an elastic
- * section or truss, which has no shape of its own).
+ * section or truss, which has no shape of its own). An elastic member deeper or wider than it is long is a stiff arm or link (a huge A and I
+ * standing in for rigidity, as in the precast wall's arms) and is drawn as a thin bar instead of its equivalent rectangle. A fiber section with
+ * point fibers and no patches gets the box around its fibers, a zero extent widened to make up their total area.
  */
 export interface MemberShape { key: string; outline: SectionOutline; nominal: boolean }
 
@@ -28,6 +30,27 @@ function elasticOutline(args: Record<string, unknown>): SectionOutline | null {
 const shape = (outline: SectionOutline, nominal: boolean): MemberShape => ({ key: `${nominal ? 'n' : 'f'}|${JSON.stringify(outline)}`, outline, nominal })
 const positive = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null }
 
+/** A thin bar (side 1/20 of the length) for a stiff arm whose equivalent rectangle is larger than the member is long. */
+function linkLimit(model: Model, e: ElementEntity, o: SectionOutline): SectionOutline {
+  const a = model.nodes.get(e.nodes[0])?.coords, b = model.nodes.get(e.nodes[1])?.coords
+  if (!a || !b) return o
+  const len = Math.hypot(...a.map((v, i) => (b[i] ?? 0) - v))
+  const size = Math.max(...o.outer.map((p) => 2 * Math.max(Math.abs(p.y), Math.abs(p.z))))
+  return len > 0 && size > len ? rect(len / 40, len / 40) : o
+}
+
+/** The box around a section's point fibers (2D wall panels built fiber by fiber), or null when it has none. */
+function fiberBox(sec: SectionEntity): SectionOutline | null {
+  const f = sec.children.filter((c) => c.kind === 'fiber').map((c) => ({ y: Number(c.args.yloc) || 0, z: Number(c.args.zloc) || 0, a: positive(c.args.A) ?? 0 }))
+  const area = f.reduce((s, x) => s + x.a, 0)
+  if (!f.length || !(area > 0)) return null
+  const y0 = Math.min(...f.map((x) => x.y)), y1 = Math.max(...f.map((x) => x.y)), z0 = Math.min(...f.map((x) => x.z)), z1 = Math.max(...f.map((x) => x.z))
+  const dy = y1 - y0, dz = z1 - z0, tiny = 1e-9 * Math.max(dy, dz, Math.sqrt(area))
+  const hy = dy > tiny ? dy / 2 : dz > tiny ? area / dz / 2 : Math.sqrt(area) / 2
+  const hz = dz > tiny ? dz / 2 : area / (2 * hy) / 2
+  return { outer: [{ y: (y0 + y1) / 2 - hy, z: (z0 + z1) / 2 - hz }, { y: (y0 + y1) / 2 + hy, z: (z0 + z1) / 2 - hz }, { y: (y0 + y1) / 2 + hy, z: (z0 + z1) / 2 + hz }, { y: (y0 + y1) / 2 - hy, z: (z0 + z1) / 2 + hz }], holes: [] }
+}
+
 /** The section a beam-column integrates (through its beam integration), if any. */
 export function memberSection(model: Model, e: ElementEntity): SectionEntity | undefined {
   if (e.eleType !== 'DispBeamColumn' && e.eleType !== 'ForceBeamColumn') return undefined
@@ -38,13 +61,15 @@ export function memberSection(model: Model, e: ElementEntity): SectionEntity | u
 /** The shape to sweep along a two-node member, or null when it has none to draw (springs, shells, unknown sections). */
 export function memberShape(model: Model, e: ElementEntity): MemberShape | null {
   if (e.nodes.length !== 2 || isShell(e.eleType) || /^zeroLength/.test(e.eleType)) return null
-  if (e.eleType === 'ElasticBeamColumn') { const o = elasticOutline(e.args); return o ? shape(o, true) : null }
+  if (e.eleType === 'ElasticBeamColumn') { const o = elasticOutline(e.args); return o ? shape(linkLimit(model, e, o), true) : null }
   if (e.eleType === 'Truss') { const a = positive(e.args.A); return a ? shape(square(a), true) : null }
   const sec = memberSection(model, e)
   if (!sec) return null
   if (sec.secType === 'Elastic') { const a = positive(sec.args.a ?? sec.args.A); return a ? shape(square(a), true) : null }
   const outline = sectionOutline(sec)
-  return outline.outer.length >= 3 ? shape(outline, false) : null
+  if (outline.outer.length >= 3) return shape(outline, false)
+  const box = fiberBox(sec)
+  return box ? shape(box, true) : null
 }
 
 /** A shell's thickness from its `ElasticMembranePlateSection`, or null. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyModel, type Model } from '@/app/types/model'
 import { memberShape, shellThickness } from './memberShape'
+import { TEMPLATE_FIXTURES } from '@/app/lib/commands/testkit'
 
 const model = (): Model => {
   const m: Model = { ...emptyModel(), config: { ndm: 3, ndf: 6 } }
@@ -34,5 +35,19 @@ describe('memberShape', () => {
   it('springs and shells have no swept shape; shells have a thickness', () => {
     expect(memberShape(model(), ele('zeroLength', {}))).toBeNull()
     expect(shellThickness(model(), ele('ShellMITC4', { secTag: 3 }, [1, 2, 3, 4]))).toBe(0.2)
+  })
+
+  it('draws the precast wall within its bounds: panels as their fibers\' box, the rigid arms as thin bars', () => {
+    const m = TEMPLATE_FIXTURES.find((f) => f.name === 'precast-wall')!.model
+    const height = Math.max(...[...m.nodes.values()].map((n) => n.coords[1]))
+    let panels = 0
+    for (const e of m.elements.values()) {
+      const s = memberShape(m, e)
+      if (!s) continue
+      const size = Math.max(...s.outline.outer.map((p) => 2 * Math.max(Math.abs(p.y), Math.abs(p.z))))
+      expect(size).toBeLessThan(height / 2)
+      if (e.eleType === 'DispBeamColumn') { panels++; expect(size).toBeGreaterThan(2.5) }
+    }
+    expect(panels).toBeGreaterThan(0)
   })
 })
