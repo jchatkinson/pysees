@@ -12,6 +12,7 @@ import { ElementsLayer } from './Elements'
 import { SupportsLayer } from './Supports'
 import { ConstraintsLayer } from './Constraints'
 import { FloorJoistLayer, WallDetailLayer } from './WallDetail'
+import { AnalysisMeshLayer } from './AnalysisMesh'
 import { ZeroLengthsLayer } from './ZeroLengths'
 import { LoadsLayer } from './Loads'
 import { batchesLoads, LABEL_LIMIT, loadGlyphCount } from './utils'
@@ -69,6 +70,8 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
   // Displaced shapes stay as lines; the extruded members are the undeformed model.
   const deformedShown = useAppStore((s) => (s.resultsView.type === 'deformed' || s.resultsView.type === 'mode' || (s.resultsView.type === 'contour' && s.resultsView.contourDeformed)) && s.resultsView.runId !== null)
   const showReactions = useAppStore((s) => s.resultsView.showReactions && s.resultsView.runId !== null)
+  // While a run is shown the scene is the analysis model itself (`useResultsModel`), so the mesh overlay steps aside.
+  const runShown = useAppStore((s) => s.resultsView.runId !== null)
 
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
   const { camera, size, invalidate } = useThree()
@@ -355,6 +358,7 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
       )}
       {viewSettings.showElements && (!extruded || deformedShown) && <WallDetailLayer index={sceneIndex} buffers={displayBuffers} elements={model.elements} />}
       {viewSettings.showElements && !extruded && !deformedShown && <FloorJoistLayer index={sceneIndex} elements={model.elements} model={model} />}
+      {viewSettings.showElements && viewSettings.showAnalysisMesh && !runShown && <AnalysisMeshLayer model={model} elements={elements} />}
       <ToolLayer mode={mode} nodes={nodes} elements={elements} ndm={ndm} />
       {viewSettings.showElements && <OpeningGrips />}
       {showReactions && <ReactionsLayer index={sceneIndex} fixes={fixes} />}

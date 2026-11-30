@@ -42,7 +42,7 @@ describe('keyboard coverage', () => {
   })
 
   it('the frequent commands have shortcuts', () => {
-    const want: CommandId[] = ['undo', 'redo', 'repeatLast', 'fileNew', 'fileOpen', 'fileSave', 'fileImport', 'fileExportTcl', 'toolSelect', 'toolFrame', 'toolBeam', 'toolColumn', 'toolShell', 'toolStudWall', 'toolFloor', 'toolSupport',
+    const want: CommandId[] = ['undo', 'redo', 'repeatLast', 'fileNew', 'fileOpen', 'fileSave', 'fileImport', 'fileExportTcl', 'toolSelect', 'toolFrame', 'toolBeam', 'toolColumn', 'toolShell', 'toolArea', 'toolStudWall', 'toolFloor', 'toolSupport',
       'editMove', 'editCopy', 'editMirror', 'editDivide', 'editMerge', 'selectAll', 'selectInvert', 'selectPrevious', 'clearSelection', 'view3d', 'viewPlan', 'viewElevation', 'viewNext', 'viewPrev',
       'runAnalysis', 'clearResults', 'resultDeformed', 'resultAxial', 'resultShear', 'resultMoment', 'isolate', 'showAll', 'palette', 'shortcuts']
     for (const id of want) expect(COMMANDS[id].hotkey?.length, id).toBeTruthy()

@@ -3,7 +3,7 @@ import {
   Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
-  Repeat, Keyboard, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode } from 'lucide-react'
+  Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -158,6 +158,7 @@ const COMMAND_TABLE = {
   toolColumn: tool('quickColumn', 'Columns', Columns2, 'Quick columns: click a grid intersection (plan) or a bay (elevation)', ['c'], (s) => quickOk(s, 'quickColumn')),
   drawAllStories: { id: 'drawAllStories', label: 'All stories', icon: Layers3, tip: 'Draw on every story at once (plan views)', hotkey: ['shift+a'], visible: only3d, isActive: (s) => s.drawAllStories, run: (s) => s.setDrawAllStories(!s.drawAllStories) },
   toolShell: tool('shell', 'Shells', SquareStack, 'Shells: click a grid cell in a plan (floor) or a panel in an elevation (wall)', ['h'], (s) => only3d(s) && s.gridlines.length > 0 && (currentView(s).kind === 'plan' || (currentView(s).kind === 'elevation' && (currentView(s) as { gridId: number | null }).gridId !== null))),
+  toolArea: tool('area', 'Area', Pentagon, 'Areas: click an outline (any shape) or grid cells in a plan or elevation; meshed into shells when the model runs', ['a'], (s) => only3d(s) && (currentView(s).kind === 'plan' || currentView(s).kind === 'elevation')),
   toolStudWall: tool('studWall', 'Stud wall', BrickWall, 'Stud walls (Carapace-only): click points in a plan; each wall spans the story below', ['w'], (s) => only3d(s) && currentView(s).kind === 'plan' && (currentView(s) as { level: number }).level >= 0),
   toolFloor: tool('floor', 'Joist floor', Rows3, 'Joist floors (Carapace-only): click the outline in a plan; joists carry gravity one way to the stud walls under them', ['j'], (s) => only3d(s) && currentView(s).kind === 'plan' && (currentView(s) as { level: number }).level >= 0),
   toolSupport: tool('support', 'Support', Anchor, 'Assign a support to the clicked node', ['t']),
@@ -182,6 +183,7 @@ const COMMAND_TABLE = {
   zoomOut: { id: 'zoomOut', label: 'Zoom out', icon: ZoomOut, hotkey: ['-'], run: (s) => s.requestViewportAction('zoomOut') },
   fit: { id: 'fit', label: 'Fit', icon: Maximize2, tip: 'Zoom to fit the view', hotkey: ['f'], run: (s) => s.requestViewportAction('fit') },
   showExtruded: viewToggle('extruded', 'Extrude', Cuboid, 'Extruded view: members at their section shape, shells at their thickness', ['x']),
+  showAnalysisMesh: { ...viewToggle('showAnalysisMesh', 'Mesh', Grid3x3, 'Show the shells areas are meshed into when the model runs', ['shift+g']), visible: (s) => [...s.model.elements.values()].some((e) => e.eleType === 'area') },
   showNodes: viewToggle('showNodes', 'Nodes', CircleDot),
   showElements: viewToggle('showElements', 'Elements', Minus),
   showSupports: viewToggle('showSupports', 'Supports', Anchor),
@@ -251,7 +253,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
   { id: 'file', label: 'File', groups: [{ label: 'Project', commands: ['fileNew', 'fileOpen', 'fileSave'] }, { label: 'Script', commands: ['fileImport', 'fileExportTcl', 'fileExportPy'] }, { label: 'Keyboard', commands: ['shortcuts', 'palette'] }] },
   { id: 'model', label: 'Model', groups: [
     { label: 'History', commands: ['undo', 'redo'] },
-    { label: 'Draw', commands: ['toolSelect', 'toolFrame', 'toolBeam', 'toolColumn', 'toolShell', 'toolStudWall', 'toolFloor', 'toolSupport', 'drawAllStories'] },
+    { label: 'Draw', commands: ['toolSelect', 'toolFrame', 'toolBeam', 'toolColumn', 'toolShell', 'toolArea', 'toolStudWall', 'toolFloor', 'toolSupport', 'drawAllStories'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },
     { label: 'Select', commands: ['selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection'], custom: 'selectBy' },
     { label: 'Define', commands: ['gridsLevels', 'underlays', 'units'] },
@@ -268,7 +270,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'orthographic', 'fly'] },
     { label: 'Stories', custom: 'stories' },
     { label: 'Zoom', commands: ['zoomIn', 'zoomOut', 'fit'] },
-    { label: 'Show', commands: ['showExtruded', 'showNodes', 'showElements', 'showSupports'] },
+    { label: 'Show', commands: ['showExtruded', 'showAnalysisMesh', 'showNodes', 'showElements', 'showSupports'] },
     { label: 'Isolate', commands: ['isolate', 'showAll'] },
     { label: 'Loads', commands: ['showNodalLoads', 'showElementLoads', 'showLoadValues'], custom: 'loadPatterns' },
     { label: 'Labels', commands: ['showNodeIds', 'showElementIds'] },

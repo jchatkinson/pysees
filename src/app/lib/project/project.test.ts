@@ -41,8 +41,25 @@ const earthquakeFixture = (): Fixture => {
   return { name: 'earthquake', model, history: { commands, cursor: 1 } }
 }
 
+
+/** A 4 × 3 slab area (mesh size 1) held at its corners, with a beam lying in it and a pressure on the area. */
+const areaFixture = (): Fixture => {
+  const model = modelFromWrites(3, 6, [
+    { kind: 'section', entity: { id: 1, secType: 'ElasticMembranePlateSection', args: { type: 'ElasticMembranePlateSection', secTag: 1, eMod: 30000, nu: 0.2, h: 0.2, rho: 0 }, children: [] } },
+    ...([[0, 0], [4, 0], [4, 3], [0, 3], [0, 1.5], [4, 1.5]] as const).map(([x, y], i) => ({ kind: 'node' as const, entity: { id: i + 1, coords: [x, y, 0] } })),
+    ...[1, 2, 3, 4].map((n) => ({ kind: 'fix' as const, entity: { nodeId: n, dofs: [1, 2, 3, 4, 5, 6] } })),
+    { kind: 'geomTransf', entity: { id: 1, transfType: 'Linear', args: { type: 'Linear', transfTag: 1, vecxz: [0, 0, 1] } } },
+    { kind: 'element', entity: { id: 1, eleType: 'area', nodes: [1, 2, 3, 4], args: { secTag: 1, meshSize: 1, label: 'Slab' } } },
+    { kind: 'element', entity: { id: 2, eleType: 'ElasticBeamColumn', nodes: [5, 6], args: { A: 0.1, E: 30000, G: 12000, J: 0.001, Iy: 0.001, Iz: 0.001, transfTag: 1 } } },
+    { kind: 'timeSeries', entity: { id: 1, tsType: 'Linear', args: { type: 'Linear', tag: 1 } } },
+    { kind: 'pattern', entity: { id: 1, patternType: 'Plain', args: { type: 'Plain', patternTag: 1, tsTag: 1 }, children: [
+      { kind: 'eleLoad', args: { eleTags: [1], loadType: 'Shell pressure', pressure: 2 } }, { kind: 'eleLoad', args: { eleTags: [2], wy: 0, wz: -1, wx: 0 } }] } },
+  ])
+  return { name: 'area slab', model, history: { commands: [recorder, gravity], cursor: 1 } }
+}
+
 describe('save then open restores the authored project', () => {
-  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture()])('$name', (f) => {
+  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture()])('$name', (f) => {
     const doc = docOf(f)
     const { project } = roundTrip(doc)
     expect(state(project)).toEqual(state(doc))
@@ -177,6 +194,20 @@ describe('generated blocks', () => {
   })
 })
 
+describe('area objects', () => {
+  it('save the objects and their loads, with the analysis mesh in generated blocks', () => {
+    const f = areaFixture()
+    const { project, text } = roundTrip(docOf(f))
+    expect(state({ ...docOf(f), model: project.model }).model).toEqual(state(docOf(f)).model)
+    expect(text).toContain('"kind":"autoMesh"')
+    expect(text).toContain("ops.element('ShellMITC4'")
+    // The plain export is the analysis model: the beam's line (y = 1.5) halves the 1.5 gaps, so 4 × 4 shells, and the beam in four pieces.
+    const plainText = exportScript(f.model, f.history)
+    expect(plainText.match(/ops\.element\('ShellMITC4'/g)).toHaveLength(16)
+    expect(plainText.match(/ops\.element\('elasticBeamColumn'/g)).toHaveLength(4)
+  })
+})
+
 describe('invalid projects block opening', () => {
   const good = () => serializeProject(docOf(earthquakeFixture()))
   const bad = (text: string) => { const r = parseProject(text); expect(r.project).toBeUndefined(); return r.diagnostics.filter((d) => d.severity === 'error') }
@@ -217,7 +248,7 @@ describe('opening files', () => {
 })
 
 describe.skipIf(!opensesAvailable)('saved scripts run in real OpenSeesPy', () => {
-  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture()])('$name', (f) => {
+  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture()])('$name', (f) => {
     const doc = docOf(f)
     const saved = runOpenSees(serializeProject(doc)), plainRun = runOpenSees(exportScript(f.model, f.history))
     expect(saved.failures, saved.stderr).toEqual([])

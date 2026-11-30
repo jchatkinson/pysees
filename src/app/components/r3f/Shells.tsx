@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShapeUtils, Vector2 } from 'three'
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three'
 import { useAppStore } from '@/app/store/useAppStore'
 import type { DisplayBuffers } from './displayBuffers'
 import { menuHandler } from './sceneMenu'
 import { isClosed, type SceneIndex } from './sceneIndex'
+import { elementTriangles } from './triangles'
 
 const SURFACE_COLOR = 0x93c5fd
 const SURFACE_OPACITY = 0.28
@@ -12,22 +13,15 @@ const CONTOUR_OPACITY = 0.9
 const SELECTED_COLOR = 0x2563eb
 const SELECTED_OPACITY = 0.45
 
-/** Triangle fan of every shell's polygon, over the shared node rows; `owner[t]` is the index-element row of triangle `t`. */
+/** Triangles of every closed element's polygon, over the shared node rows; `owner[t]` is the index-element row of triangle `t`. */
 function triangulate(index: SceneIndex): { triangles: number[]; owner: number[] } {
   const triangles: number[] = []
   const owner: number[] = []
-  index.elementNodes.forEach((rows, e) => {
+  index.elementNodes.forEach((_, e) => {
     if (!isClosed(index.elementKind[e])) return
-    // A floor may be concave: triangulate its plan outline (a fan only suits the convex shells, walls and diaphragms).
-    if (index.elementKind[e] === 'floor') {
-      const c = index.nodeCoords
-      for (const [i, j, k] of ShapeUtils.triangulateShape(rows.map((r) => new Vector2(c[r * 3], c[r * 3 + 1])), [])) { triangles.push(rows[i], rows[j], rows[k]); owner.push(e) }
-      return
-    }
-    for (let k = 1; k + 1 < rows.length; k++) {
-      triangles.push(rows[0], rows[k], rows[k + 1])
-      owner.push(e)
-    }
+    const t = elementTriangles(index, e)
+    triangles.push(...t)
+    for (let k = 0; k < t.length; k += 3) owner.push(e)
   })
   return { triangles, owner }
 }
@@ -60,8 +54,7 @@ export function ShellSurfaces({ index, buffers }: { index: SceneIndex; buffers: 
     for (const id of selectedIds) {
       const row = rowOf.get(id)
       if (row === undefined || !isClosed(index.elementKind[row])) continue
-      const rows = index.elementNodes[row]
-      for (let k = 1; k + 1 < rows.length; k++) triangles.push(rows[0], rows[k], rows[k + 1])
+      triangles.push(...elementTriangles(index, row))
     }
     if (triangles.length === 0) return null
     const g = new BufferGeometry()

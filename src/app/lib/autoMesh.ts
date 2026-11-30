@@ -1,0 +1,389 @@
+import type { ElementEntity, LoadAssignment, Model, NodeEntity, PatternEntity } from '@/app/types/model'
+import { mergeTolerance } from '@/app/lib/editor/draw'
+import { AREA_ONLY_KEYS, areaArgs, areaPolygon, canonicalNormal, dot, inPolygon, isArea, len, newell, planeAxes, scale, sub, add, unit, v3, type AreaArgs, type P2, type V3 } from '@/app/lib/areas'
+
+/**
+ * Mesh at compile: the analysis model of a model with area objects. Never stored (like joist elements): the compiler, the results
+ * view and the export call it, and it is cached per model.
+ *
+ * Coplanar areas are meshed together in their plane's (u, v) frame (`planeAxes`), so they conform along shared edges:
+ * 1. Mesh lines: u and v lines through every outline and opening corner, every node lying in an area (columns, beam ends), every
+ *    member lying in the plane along u or v, where a skew member in the plane crosses an outline, where a member crosses the plane,
+ *    and the points other planes put on the line they share with this one. Lines closer than the merge tolerance are one. Each gap
+ *    between those lines is then divided equally so no cell side exceeds the area's `meshSize`.
+ * 2. Clip: in each strip between two u lines no outline corner lies inside the strip, so the outline's edges cross it as straight
+ *    pieces, ordered in v; even-odd pairs of them bound the inside bands (openings fall out), skew members in the plane split the bands
+ *    further, and each band is cut by the v lines into convex pieces of three to six corners.
+ * 3. Pieces: a quad (ShellMITC4) or triangle (ShellDKGT), or for five or more corners the split into quads and triangles with the best
+ *    corner angles. Points merge with existing nodes; the area's winding gives the shells' winding (local z).
+ * 4. Members lying in the plane or crossing it are split at the mesh nodes on them; element loads on an area or a split member move to
+ *    the pieces. The first piece keeps the object's id, every piece carries `args.meshOf` = the object's id.
+ * Planes meeting along a line (a slab on a wall, two walls at a corner) exchange the nodes they put on it and are meshed again.
+ */
+export interface MeshProblem { severity: 'error' | 'warning'; message: string }
+export interface AutoMesh {
+  model: Model
+  problems: MeshProblem[]
+  /** Object (area or split member) id → the ids of the elements it became. */
+  pieces: Map<number, number[]>
+}
+
+const cache = new WeakMap<Model, AutoMesh>()
+
+/** The object a derived element came from (itself for anything authored). */
+export const meshOwner = (e: ElementEntity): number => (typeof e.args.meshOf === 'number' ? e.args.meshOf : e.id)
+export const isMeshPiece = (e: ElementEntity) => typeof e.args.meshOf === 'number'
+/** The authored object an element id of the analysis model stands for (picking a meshed shell or a member piece in results selects it). */
+export function objectOf(model: Model, id: number): number {
+  if (model.elements.has(id)) return id
+  const e = withAutoMesh(model).model.elements.get(id)
+  return e ? meshOwner(e) : id
+}
+
+interface AreaGeo { e: ElementEntity; a: AreaArgs; outline: V3[]; holes: V3[][]; n: V3 }
+interface Plane { n: V3; d: number; o: V3; u: V3; v: V3; areas: AreaGeo[] }
+const isMember = (e: ElementEntity) => e.nodes.length === 2 && (/BeamColumn$/i.test(e.eleType) || /^truss$/i.test(e.eleType))
+
+export function withAutoMesh(model: Model): AutoMesh {
+  const hit = cache.get(model)
+  if (hit) return hit
+  const out = meshAreas(model)
+  cache.set(model, out)
+  return out
+}
+
+function meshAreas(model: Model): AutoMesh {
+  const problems: MeshProblem[] = []
+  const areaEls = [...model.elements.values()].filter((e) => isArea(e.eleType)).sort((a, b) => a.id - b.id)
+  if (!areaEls.length) return { model, problems, pieces: new Map() }
+  if (model.config?.ndm !== 3) return { model: { ...model, elements: new Map([...model.elements].filter(([, e]) => !isArea(e.eleType))) }, problems: [{ severity: 'error', message: 'Area objects need a 3D model.' }], pieces: new Map() }
+
+  const tol = mergeTolerance(model) * 10
+  const geos: AreaGeo[] = []
+  for (const e of areaEls) {
+    const a = areaArgs(e.args), name = `Area ${e.id}${a.label ? ` (${a.label})` : ''}`, poly = areaPolygon(model, e)
+    if (!poly) { problems.push({ severity: 'error', message: `${name} has a missing node or fewer than three corners.` }); continue }
+    if (!(Number(a.meshSize) > 0)) { problems.push({ severity: 'error', message: `${name} needs a mesh size.` }); continue }
+    const sec = model.sections.get(Number(a.secTag))
+    if (!sec || sec.secType !== 'ElasticMembranePlateSection') { problems.push({ severity: 'error', message: `${name} needs an ElasticMembranePlateSection (section ${a.secTag}).` }); continue }
+    const nn = newell(poly.outline)
+    if (len(nn) <= tol * tol) { problems.push({ severity: 'error', message: `${name} has no area.` }); continue }
+    const n = unit(nn), size = Math.max(...poly.outline.map((p) => len(sub(p, poly.outline[0]))))
+    const off = Math.max(...[...poly.outline, ...poly.openings.flat()].map((p) => Math.abs(dot(n, sub(p, poly.outline[0])))))
+    if (off > Math.max(tol, 1e-6 * size)) { problems.push({ severity: 'error', message: `${name} is not planar (a corner is ${off.toPrecision(3)} off its plane).` }); continue }
+    geos.push({ e, a, outline: poly.outline, holes: poly.openings, n })
+  }
+
+  // Planes: coplanar areas mesh together.
+  const planes: Plane[] = []
+  for (const g of geos) {
+    const n = canonicalNormal(g.n), d = dot(n, g.outline[0])
+    const p = planes.find((q) => Math.abs(dot(q.n, n)) > 1 - 1e-9 && Math.abs(q.d - d) <= tol)
+    if (p) {
+      if ((g.a.meshAngle ?? 0) !== (p.areas[0].a.meshAngle ?? 0)) problems.push({ severity: 'warning', message: `Area ${g.e.id} lies in the plane of area ${p.areas[0].e.id} and is meshed along its lines (mesh angle ${p.areas[0].a.meshAngle ?? 0}°).` })
+      p.areas.push(g)
+    } else {
+      const { u, v } = planeAxes(n, g.a.meshAngle ?? 0)
+      planes.push({ n, d, o: g.outline[0], u, v, areas: [g] })
+    }
+  }
+
+  // Points other planes put on a shared line, per plane (2D). Two passes settle it: the second only adds the first's points.
+  let extra = planes.map(() => [] as P2[])
+  let result = meshPlanes(model, planes, extra, tol)
+  if (planes.length > 1) {
+    const before = extra.map((e) => e.length)
+    extra = sharedLinePoints(planes, result.planeNodes, tol)
+    if (extra.some((e, i) => e.length !== before[i])) result = meshPlanes(model, planes, extra, tol)
+  }
+  problems.push(...result.problems)
+  // An area that could not be meshed is left out of the analysis model (its error stops a run).
+  let out = result.model
+  if ([...out.elements.values()].some((e) => isArea(e.eleType))) out = { ...out, elements: new Map([...out.elements].filter(([, e]) => !isArea(e.eleType))) }
+  return { model: out, problems, pieces: result.pieces }
+}
+
+const to2 = (p: Plane, x: V3): P2 => { const r = sub(x, p.o); return [dot(r, p.u), dot(r, p.v)] }
+const to3 = (p: Plane, q: P2): V3 => add(add(p.o, scale(p.u, q[0])), add(scale(p.v, q[1]), scale(p.n, p.d - dot(p.n, p.o))))
+
+/** Points where another plane's mesh nodes lie on this plane's areas (the line two planes share), per plane. */
+function sharedLinePoints(planes: Plane[], planeNodes: V3[][], tol: number): P2[][] {
+  return planes.map((p, i) => {
+    const polys = p.areas.map((g) => g.outline.map((x) => to2(p, x)))
+    const pts: P2[] = []
+    planeNodes.forEach((nodes, j) => {
+      if (j === i) return
+      for (const x of nodes) {
+        if (Math.abs(dot(p.n, x) - p.d) > tol) continue
+        const q = to2(p, x)
+        if (polys.some((poly) => inPolygon(q, poly, tol))) pts.push(q)
+      }
+    })
+    return pts
+  })
+}
+
+/** Sorted values, those within `tol` of the previous one dropped. */
+function distinct(values: number[], tol: number): number[] {
+  const s = [...values].sort((a, b) => a - b), out: number[] = []
+  for (const x of s) if (!out.length || x - out[out.length - 1] > tol) out.push(x)
+  return out
+}
+
+/** Each gap divided so no part exceeds the size `sizeAt(a, b)` gives for it. */
+function subdivide(lines: number[], sizeAt: (a: number, b: number) => number): number[] {
+  const out: number[] = [lines[0]]
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const a = lines[i], b = lines[i + 1], h = sizeAt(a, b)
+    const n = h > 0 && Number.isFinite(h) ? Math.max(1, Math.ceil((b - a) / h - 1e-9)) : 1
+    for (let k = 1; k < n; k++) out.push(a + ((b - a) * k) / n)
+    out.push(b)
+  }
+  return out
+}
+
+/** Where segments a–b and c–d cross (parameters strictly inside both), or null. */
+function crossing(a: P2, b: P2, c: P2, d: P2): P2 | null {
+  const r: P2 = [b[0] - a[0], b[1] - a[1]], s: P2 = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0]
+  if (Math.abs(den) < 1e-15) return null
+  const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, w = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+  return t > 1e-9 && t < 1 - 1e-9 && w > -1e-9 && w < 1 + 1e-9 ? [a[0] + t * r[0], a[1] + t * r[1]] : null
+}
+
+/** A convex polygon clipped to `lo ≤ v ≤ hi`. */
+function clipV(poly: P2[], lo: number, hi: number): P2[] {
+  const half = (pts: P2[], keep: (q: P2) => number): P2[] => {
+    const res: P2[] = []
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], fa = keep(a), fb = keep(b)
+      if (fa >= 0) res.push(a)
+      if ((fa >= 0) !== (fb >= 0)) { const t = fa / (fa - fb); res.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]) }
+    }
+    return res
+  }
+  return half(half(poly, (q) => q[1] - lo), (q) => hi - q[1])
+}
+
+/** Corner quality of a convex polygon: the smallest sine of its corner angles (0 for a straight or reflex corner). */
+function quality(pts: P2[]): number {
+  let q = 1
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length]
+    const e1: P2 = [b[0] - p[0], b[1] - p[1]], e0: P2 = [a[0] - p[0], a[1] - p[1]]
+    const c = e1[0] * e0[1] - e1[1] * e0[0], l = Math.hypot(...e1) * Math.hypot(...e0)
+    q = Math.min(q, l > 0 ? c / l : 0)
+  }
+  return Math.max(q, 0)
+}
+
+const QUAD_MIN = 0.25
+interface Split { parts: number[][]; q: number; tris: number }
+/** A convex polygon (indices into `pts`, counter-clockwise) as quads and triangles: acceptable corners first, then fewest triangles (quad mode), then best corners. */
+function decompose(idx: number[], pts: P2[], quads: boolean): Split {
+  const q = (ix: number[]) => quality(ix.map((i) => pts[i]))
+  const better = (a: Split, b: Split) => {
+    const oa = a.q >= QUAD_MIN * 0.5, ob = b.q >= QUAD_MIN * 0.5
+    if (oa !== ob) return oa
+    if (quads && a.tris !== b.tris) return a.tris < b.tris
+    return a.q > b.q
+  }
+  if (idx.length === 3) return { parts: [idx], q: q(idx), tris: 1 }
+  let best: Split | null = null
+  if (idx.length === 4 && quads) { const qq = q(idx); if (qq >= QUAD_MIN) return { parts: [idx], q: qq, tris: 0 }; best = { parts: [idx], q: qq, tris: 0 } }
+  const k = idx.length
+  for (let i = 0; i < k; i++) for (let j = i + 2; j < k; j++) {
+    if (i === 0 && j === k - 1) continue
+    const left = decompose(idx.slice(i, j + 1), pts, quads), right = decompose([...idx.slice(j), ...idx.slice(0, i + 1)], pts, quads)
+    const cand = { parts: [...left.parts, ...right.parts], q: Math.min(left.q, right.q), tris: left.tris + right.tris }
+    if (!best || better(cand, best)) best = cand
+  }
+  return best!
+}
+
+/** Node lookup by position (existing nodes first), within `tol`. */
+class NodeGrid {
+  private cells = new Map<string, number[]>()
+  private tol: number
+  private coords: (id: number) => V3
+  constructor(tol: number, coords: (id: number) => V3) { this.tol = tol; this.coords = coords }
+  private key(x: V3, d = [0, 0, 0]) { return `${Math.round(x[0] / this.tol) + d[0]},${Math.round(x[1] / this.tol) + d[1]},${Math.round(x[2] / this.tol) + d[2]}` }
+  add(id: number, x: V3) { const k = this.key(x); const c = this.cells.get(k); if (c) c.push(id); else this.cells.set(k, [id]) }
+  find(x: V3): number | undefined {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+      for (const id of this.cells.get(this.key(x, [i, j, k])) ?? []) if (len(sub(this.coords(id), x)) <= this.tol) return id
+    }
+    return undefined
+  }
+}
+
+function meshPlanes(model: Model, planes: Plane[], extra: P2[][], tol: number) {
+  const problems: MeshProblem[] = []
+  const nodes = new Map(model.nodes), elements = new Map(model.elements)
+  const nextIds = { ...model.nextIds }
+  const grid = new NodeGrid(tol, (id) => v3(nodes.get(id)!.coords))
+  for (const n of model.nodes.values()) grid.add(n.id, v3(n.coords))
+  const nodeAt = (x: V3): number => {
+    const found = grid.find(x)
+    if (found !== undefined) return found
+    const id = nextIds.node++
+    const c = x.map((v) => (Math.abs(v) < tol ? 0 : Number(v.toPrecision(12))))
+    nodes.set(id, { id, coords: c })
+    grid.add(id, c as V3)
+    return id
+  }
+  const pieces = new Map<number, number[]>()
+  const planeNodes: V3[][] = []
+  // Member id → nodes to split it at.
+  const splits = new Map<number, Set<number>>()
+  const members = [...model.elements.values()].filter(isMember)
+  const memberEnds = (e: ElementEntity) => [model.nodes.get(e.nodes[0])?.coords, model.nodes.get(e.nodes[1])?.coords].map((c) => (c ? v3(c) : null))
+
+  planes.forEach((p, pi) => {
+    const polys = p.areas.map((g) => ({ g, outline: g.outline.map((x) => to2(p, x)), holes: g.holes.map((h) => h.map((x) => to2(p, x))) }))
+    const inAny = (q: P2) => polys.some((poly) => inPolygon(q, poly.outline, tol))
+    const us: number[] = [], vs: number[] = [], cuts: [P2, P2][] = []
+    const hard = (q: P2) => { us.push(q[0]); vs.push(q[1]) }
+    for (const poly of polys) for (const q of [...poly.outline, ...poly.holes.flat()]) hard(q)
+    for (const n of model.nodes.values()) {
+      const x = v3(n.coords)
+      if (Math.abs(dot(p.n, x) - p.d) <= tol) { const q = to2(p, x); if (inAny(q)) hard(q) }
+    }
+    const edges = polys.flatMap((poly) => [poly.outline, ...poly.holes].flatMap((loop) => loop.map((a, i): [P2, P2] => [a, loop[(i + 1) % loop.length]])))
+    const inPlane: ElementEntity[] = [], crossingMembers: { e: ElementEntity; q: P2 }[] = []
+    for (const e of members) {
+      const [a, b] = memberEnds(e)
+      if (!a || !b) continue
+      const sa = dot(p.n, a) - p.d, sb = dot(p.n, b) - p.d
+      if (Math.abs(sa) <= tol && Math.abs(sb) <= tol) {
+        const A = to2(p, a), B = to2(p, b)
+        const xs = edges.map(([c, d]) => crossing(A, B, c, d)).filter((q): q is P2 => !!q)
+        const ts = [0, ...xs.map((q) => Math.hypot(q[0] - A[0], q[1] - A[1]) / (Math.hypot(B[0] - A[0], B[1] - A[1]) || 1)), 1].sort((x, y) => x - y)
+        const overlaps = ts.slice(1).some((t, i) => { const m = (t + ts[i]) / 2; return inAny([A[0] + m * (B[0] - A[0]), A[1] + m * (B[1] - A[1])]) })
+        if (!overlaps) continue
+        inPlane.push(e)
+        if (Math.abs(B[1] - A[1]) <= tol) vs.push(A[1])
+        else if (Math.abs(B[0] - A[0]) <= tol) us.push(A[0])
+        else { cuts.push([A, B]); xs.forEach(hard) }
+      } else if ((sa > tol && sb < -tol) || (sa < -tol && sb > tol)) {
+        const x = add(a, scale(sub(b, a), sa / (sa - sb))), q = to2(p, x)
+        if (inAny(q)) { hard(q); crossingMembers.push({ e, q }) }
+      }
+    }
+    const sizeAlong = (k: 0 | 1) => (lo: number, hi: number) => Math.min(...polys.filter((poly) => { const xs = poly.outline.map((q) => q[k]); return Math.min(...xs) < hi - tol && Math.max(...xs) > lo + tol }).map((poly) => Number(poly.g.a.meshSize)))
+    // Another plane's points on a shared line add lines after the division, so the division (and this plane's other points on that
+    // line) stay as in the first pass: both planes then have the union of their points there.
+    const U = distinct([...subdivide(distinct(us, tol), sizeAlong(0)), ...extra[pi].map((q) => q[0])], tol)
+    const V = distinct([...subdivide(distinct(vs, tol), sizeAlong(1)), ...extra[pi].map((q) => q[1])], tol)
+    const used = new Set<number>()
+
+    for (const poly of polys) {
+      const g = poly.g, quads = (g.a.shellType ?? 'quad') === 'quad', flip = dot(g.n, p.n) < 0
+      const loops = [poly.outline, ...poly.holes]
+      const pe = loops.flatMap((loop) => loop.map((a, i): [P2, P2] => [a, loop[(i + 1) % loop.length]]))
+      const umin = Math.min(...poly.outline.map((q) => q[0])), umax = Math.max(...poly.outline.map((q) => q[0]))
+      const ids: number[] = []
+      const args: Record<string, unknown> = Object.fromEntries(Object.entries(g.e.args).filter(([k]) => k !== 'secTag' && !(AREA_ONLY_KEYS as readonly string[]).includes(k)))
+      const put = (corners: P2[]) => {
+        let nodeIds = corners.map((q) => nodeAt(to3(p, q)))
+        if (new Set(nodeIds).size !== nodeIds.length) return
+        if (flip) nodeIds = nodeIds.reverse()
+        nodeIds.forEach((n) => used.add(n))
+        const id = ids.length ? nextIds.element++ : g.e.id
+        elements.set(id, { id, eleType: nodeIds.length === 4 ? 'ShellMITC4' : 'ShellDKGT', nodes: nodeIds, args: { secTag: g.a.secTag, ...args, meshOf: g.e.id } })
+        ids.push(id)
+      }
+      for (let i = 0; i + 1 < U.length; i++) {
+        const u0 = U[i], u1 = U[i + 1]
+        if (u1 <= umin + tol || u0 >= umax - tol) continue
+        const span = (seg: [P2, P2]) => {
+          const [a, b] = seg[0][0] <= seg[1][0] ? seg : [seg[1], seg[0]]
+          if (b[0] - a[0] <= tol || a[0] > u0 + tol || b[0] < u1 - tol) return null
+          const f = (u: number) => a[1] + ((u - a[0]) / (b[0] - a[0])) * (b[1] - a[1])
+          const l = f(u0), r = f(u1)
+          return { l, r, m: (l + r) / 2 }
+        }
+        const sides = pe.map(span).filter((s): s is NonNullable<typeof s> => !!s).sort((x, y) => x.m - y.m)
+        if (sides.length % 2) { problems.push({ severity: 'error', message: `Area ${g.e.id} could not be meshed (its outline crosses itself near u = ${((u0 + u1) / 2).toPrecision(4)}).` }); break }
+        const splitters = cuts.map(span).filter((s): s is NonNullable<typeof s> => !!s)
+        for (let k = 0; k < sides.length; k += 2) {
+          const lo = sides[k], hi = sides[k + 1]
+          const inner = splitters.filter((s) => s.m > lo.m + tol && s.m < hi.m - tol).sort((x, y) => x.m - y.m)
+          const bounds = [lo, ...inner, hi]
+          for (let b = 0; b + 1 < bounds.length; b++) {
+            const L = bounds[b], H = bounds[b + 1]
+            const band: P2[] = [[u0, L.l], [u1, L.r], [u1, H.r], [u0, H.l]]
+            const vlo = Math.min(L.l, L.r), vhi = Math.max(H.l, H.r)
+            for (let j = 0; j + 1 < V.length; j++) {
+              if (V[j + 1] <= vlo + tol || V[j] >= vhi - tol) continue
+              const piece = clipV(band, V[j], V[j + 1]).filter((q, m, arr) => { const r = arr[(m + 1) % arr.length]; return Math.hypot(q[0] - r[0], q[1] - r[1]) > tol })
+              if (piece.length < 3) continue
+              let area2 = 0
+              for (let m = 0; m < piece.length; m++) { const a = piece[m], c = piece[(m + 1) % piece.length]; area2 += a[0] * c[1] - c[0] * a[1] }
+              if (area2 <= tol * (u1 - u0)) continue
+              const split = piece.length === 3 || (piece.length === 4 && quads && quality(piece) >= QUAD_MIN) ? { parts: [piece.map((_, m) => m)] } : decompose(piece.map((_, m) => m), piece, quads)
+              for (const part of split.parts) {
+                if (!quads && part.length === 4) { const d = decompose(part, piece, false); for (const t of d.parts) put(t.map((m) => piece[m])) }
+                else put(part.map((m) => piece[m]))
+              }
+            }
+          }
+        }
+      }
+      // The first piece took the area's id; an area that made none is left out.
+      if (ids.length) pieces.set(g.e.id, ids)
+      else { elements.delete(g.e.id); problems.push({ severity: 'error', message: `Area ${g.e.id} produced no shells.` }) }
+    }
+    planeNodes.push([...used].map((id) => v3(nodes.get(id)!.coords)))
+
+    // Members in the plane split at the mesh nodes on them; members crossing it at the crossing.
+    const meshPts = [...used].map((id) => ({ id, q: to2(p, v3(nodes.get(id)!.coords)) }))
+    for (const e of inPlane) {
+      const [a, b] = memberEnds(e)
+      const A = to2(p, a!), B = to2(p, b!), d: P2 = [B[0] - A[0], B[1] - A[1]], L2 = d[0] * d[0] + d[1] * d[1]
+      for (const { id, q } of meshPts) {
+        if (id === e.nodes[0] || id === e.nodes[1]) continue
+        const t = ((q[0] - A[0]) * d[0] + (q[1] - A[1]) * d[1]) / L2
+        if (t > 1e-9 && t < 1 - 1e-9 && Math.hypot(A[0] + t * d[0] - q[0], A[1] + t * d[1] - q[1]) <= tol) splits.set(e.id, (splits.get(e.id) ?? new Set()).add(id))
+      }
+    }
+    for (const { e, q } of crossingMembers) {
+      const id = grid.find(to3(p, q))
+      if (id !== undefined && used.has(id) && !e.nodes.includes(id)) splits.set(e.id, (splits.get(e.id) ?? new Set()).add(id))
+    }
+  })
+
+  for (const [eid, at] of [...splits].sort((x, y) => x[0] - y[0])) {
+    const e = elements.get(eid)!
+    const a = v3(nodes.get(e.nodes[0])!.coords), b = v3(nodes.get(e.nodes[1])!.coords), d = sub(b, a), L2 = dot(d, d)
+    const chain = [e.nodes[0], ...[...at].map((id) => ({ id, t: dot(sub(v3(nodes.get(id)!.coords), a), d) / L2 })).sort((x, y) => x.t - y.t).map((x) => x.id), e.nodes[1]]
+    const ids: number[] = []
+    for (let k = 0; k + 1 < chain.length; k++) {
+      const id = k === 0 ? e.id : nextIds.element++
+      elements.set(id, { ...e, id, nodes: [chain[k], chain[k + 1]], args: k === 0 ? e.args : { ...e.args, meshOf: e.id } })
+      ids.push(id)
+    }
+    pieces.set(e.id, ids)
+  }
+
+  return { model: { ...model, nodes, elements, nextIds, patterns: remapLoads(model.patterns, pieces) }, problems, pieces, planeNodes }
+}
+
+/** Element loads on a meshed object moved to its pieces. */
+export function remapLoads(patterns: Map<number, PatternEntity>, pieces: Map<number, number[]>): Map<number, PatternEntity> {
+  if (!pieces.size) return patterns
+  let out: Map<number, PatternEntity> | null = null
+  for (const p of patterns.values()) {
+    let changed = false
+    const children: LoadAssignment[] = p.children.map((c) => {
+      const tags = c.kind === 'eleLoad' && Array.isArray(c.args.eleTags) ? (c.args.eleTags as number[]) : null
+      if (!tags || !tags.some((t) => pieces.has(t))) return c
+      changed = true
+      return { ...c, args: { ...c.args, eleTags: tags.flatMap((t) => pieces.get(t) ?? [t]) } }
+    })
+    if (changed) { out ??= new Map(patterns); out.set(p.id, { ...p, children }) }
+  }
+  return out ?? patterns
+}
+
+/** The derived nodes of `analysis` (not in `authored`). */
+export const derivedNodes = (authored: Model, analysis: Model): NodeEntity[] => [...analysis.nodes.values()].filter((n) => !authored.nodes.has(n.id))

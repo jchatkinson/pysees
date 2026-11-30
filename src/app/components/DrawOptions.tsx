@@ -18,12 +18,13 @@ const HINTS: Record<Exclude<ToolId, 'select'>, string> = {
   quickBeam: 'Click a grid bay to place a beam on it.',
   quickColumn: 'Plan: click a grid intersection (column from the story below). Elevation: click a bay between levels.',
   shell: 'Plan: click a grid cell for a floor. Elevation: click a panel between grids and levels for a wall. Each side is split into the divisions below.',
+  area: 'Plan or elevation: click the outline point by point (any shape); click the first point, right-click or Enter to close it. Or click grid cells. The area is meshed into shells no larger than the mesh size when the model runs, matching the beams, columns and other areas it meets.',
   studWall: 'Plan: click points to draw stud walls along them, each spanning the story below this level. Right-click or Enter ends the chain. Pier ends are held down to a wall below or, on the lowest story, to the ground. Add new walls to the diaphragm afterwards (select the top nodes).',
   floor: 'Plan: click the floor outline point by point (any shape) at this level; click the first point, right-click or Enter to close it. Joists run in the set direction at the set spacing and carry gravity to the stud walls under them; give the floor its loads in its properties.',
   support: 'Click a node to give it this support.',
   underlay: 'Pick points on the PDF underlay.',
 }
-const TITLES: Record<Exclude<ToolId, 'select'>, string> = { frame: 'Draw frame', quickBeam: 'Quick beams', quickColumn: 'Quick columns', shell: 'Shells', studWall: 'Stud walls', floor: 'Joist floors', support: 'Supports', underlay: 'Underlay' }
+const TITLES: Record<Exclude<ToolId, 'select'>, string> = { frame: 'Draw frame', quickBeam: 'Quick beams', quickColumn: 'Quick columns', shell: 'Shells', area: 'Areas', studWall: 'Stud walls', floor: 'Joist floors', support: 'Supports', underlay: 'Underlay' }
 
 type NewKind = 'ElasticBeamColumn' | 'DispBeamColumn' | 'Truss'
 const ELASTIC_FIELDS: { key: string; cat: Category; only3d?: boolean }[] = [
@@ -139,6 +140,74 @@ function ShellOptions() {
           <Button size="sm" className="h-6 text-xs" onClick={create}>Create plate section</Button>
         </div>
       ) : <Button size="sm" variant="outline" className="h-6 text-xs" onClick={() => setCreating(true)}>New shell section…</Button>}
+    </div>
+  )
+}
+
+/** The area tool's section (an elastic plate section, or a new one), mesh size and shell type, and its shape: an outline, grid cells, or
+ * an opening in the selected area. */
+function AreaOptions() {
+  const model = useAppStore((s) => s.model)
+  const template = useAppStore((s) => s.areaTemplate)
+  const setTemplate = useAppStore((s) => s.setAreaTemplate)
+  const shape = useAppStore((s) => s.areaShape)
+  const setShape = useAppStore((s) => s.setAreaShape)
+  const units = useUnits()
+  const [creating, setCreating] = useState(false)
+  const [text, setText] = useState<Record<string, string>>({ nu: '0.2' })
+  const [size, setSize] = useState<string | null>(null)
+  const plates = [...model.sections.values()].filter((s) => s.secType === 'ElasticMembranePlateSection')
+  // A first mesh size of about a tenth of the model's extent, rounded (1 for a 10 m model).
+  const guess = useMemo(() => {
+    let extent = 0
+    for (const n of model.nodes.values()) for (const c of n.coords) extent = Math.max(extent, Math.abs(c))
+    return 10 ** Math.floor(Math.log10(Math.max(extent, 1) / 5))
+  }, [model.nodes])
+  useEffect(() => { if (!template && plates[0]) setTemplate({ secTag: plates[0].id, meshSize: guess, shellType: 'quad' }) }, [template, plates, guess, setTemplate])
+  const set = (patch: Partial<NonNullable<typeof template>>) => template && setTemplate({ ...template, ...patch })
+  const create = () => {
+    const eMod = units.parse('stress', text.E ?? ''), h = units.parse('length', text.h ?? ''), nu = Number(text.nu)
+    if (!(eMod && eMod > 0 && h && h > 0 && nu >= 0 && nu < 0.5)) return
+    const id = model.nextIds.section
+    runOp('entity.write', { writes: [{ kind: 'section', entity: { id, secType: 'ElasticMembranePlateSection', args: { type: 'ElasticMembranePlateSection', secTag: id, eMod, nu, h, rho: 0 }, children: [] } }] })
+    setTemplate({ secTag: id, meshSize: template?.meshSize ?? guess, shellType: template?.shellType ?? 'quad' })
+    setCreating(false)
+  }
+  const field = (key: string, label: string, cat?: Category) => (
+    <label key={key} className="grid grid-cols-[2.5rem_1fr] items-center gap-1">
+      <span>{label}</span>
+      <Input className="h-6 text-xs" value={text[key] ?? ''} placeholder={cat && units.active ? units.symbol(cat) : ''} onChange={(e) => setText({ ...text, [key]: e.target.value })} />
+    </label>
+  )
+  const sizeText = size ?? (template ? String(Number(units.toDisplay('length', template.meshSize).toPrecision(6))) : '')
+  const shapes = [{ value: 'polygon', label: 'Outline' }, { value: 'cell', label: 'Grid cells' }, { value: 'opening', label: 'Opening (in the area under it)' }]
+  return (
+    <div className="grid gap-1.5">
+      <Select items={shapes} value={shape} onValueChange={(v) => v && setShape(v as typeof shape)}>
+        <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
+        <SelectContent>{shapes.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
+      </Select>
+      {shape !== 'opening' && <>
+        <Select items={plates.map((p) => ({ value: String(p.id), label: sectionName(model, p.id) }))} value={template ? String(template.secTag) : ''} onValueChange={(v) => v && set({ secTag: Number(v) })}>
+          <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue placeholder={plates.length ? 'Plate section' : 'No plate sections yet'} /></SelectTrigger>
+          <SelectContent>{plates.map((p) => <SelectItem key={p.id} value={String(p.id)}>{sectionName(model, p.id)}</SelectItem>)}</SelectContent>
+        </Select>
+        <label className="grid grid-cols-[4.5rem_1fr] items-center gap-1">
+          <span>Mesh size</span>
+          <Input className="h-6 text-xs" value={sizeText} placeholder={units.active ? units.symbol('length') : ''} onChange={(e) => setSize(e.target.value)}
+            onBlur={() => { const v = size === null ? null : units.parse('length', size); if (v && v > 0) set({ meshSize: v }); setSize(null) }} />
+        </label>
+        <Select items={[{ value: 'quad', label: 'Quads (MITC4)' }, { value: 'tri', label: 'Triangles (DKGT)' }]} value={template?.shellType ?? 'quad'} onValueChange={(v) => v && set({ shellType: v as 'quad' | 'tri' })}>
+          <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="quad">Quads (MITC4)</SelectItem><SelectItem value="tri">Triangles (DKGT)</SelectItem></SelectContent>
+        </Select>
+        {creating ? (
+          <div className="grid gap-1.5 border-t pt-1.5">
+            {field('E', 'E', 'stress')}{field('nu', 'ν')}{field('h', 'h', 'length')}
+            <Button size="sm" className="h-6 text-xs" onClick={create}>Create plate section</Button>
+          </div>
+        ) : <Button size="sm" variant="outline" className="h-6 text-xs" onClick={() => setCreating(true)}>New plate section…</Button>}
+      </>}
     </div>
   )
 }
@@ -313,7 +382,7 @@ export function DrawOptions() {
   }, [props, template, model])
 
   // Start drawing with the most used property when nothing is chosen yet.
-  useEffect(() => { if (tool !== 'select' && tool !== 'support' && tool !== 'shell' && tool !== 'studWall' && tool !== 'floor' && tool !== 'underlay' && !template && props[0]) setTemplate({ eleType: props[0].eleType, args: props[0].args }) }, [tool, template, props, setTemplate])
+  useEffect(() => { if (tool !== 'select' && tool !== 'support' && tool !== 'shell' && tool !== 'area' && tool !== 'studWall' && tool !== 'floor' && tool !== 'underlay' && !template && props[0]) setTemplate({ eleType: props[0].eleType, args: props[0].args }) }, [tool, template, props, setTemplate])
 
   if (tool === 'select') return null
   if (tool === 'underlay') return <UnderlayPickPanel />
@@ -328,7 +397,7 @@ export function DrawOptions() {
       {tool === 'frame' && <p className="mb-1.5 text-[11px] leading-snug text-muted-foreground">After the first point, type a length and press Enter to place the next point towards the cursor.</p>}
       {toolInput && <div className="mb-1.5 rounded-sm bg-muted px-1.5 py-0.5 font-mono">Length: {toolInput}<span className="animate-pulse">▌</span></div>}
       {allStories && tool !== 'support' && <div className="mb-1.5 text-[11px] font-medium text-primary">Drawing on all stories</div>}
-      {tool === 'shell' ? <ShellOptions /> : tool === 'studWall' ? <WallOptions /> : tool === 'floor' ? <FloorOptions /> : tool === 'support' ? (
+      {tool === 'shell' ? <ShellOptions /> : tool === 'area' ? <AreaOptions /> : tool === 'studWall' ? <WallOptions /> : tool === 'floor' ? <FloorOptions /> : tool === 'support' ? (
         <Select items={[{ value: 'fixed', label: 'Fixed' }, { value: 'pinned', label: 'Pinned' }, { value: 'roller', label: 'Roller (vertical)' }]} value={preset} onValueChange={(v) => v && setPreset(v as typeof preset)}>
           <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
           <SelectContent>

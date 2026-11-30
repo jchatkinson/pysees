@@ -1,0 +1,107 @@
+import { useState } from 'react'
+import type { ElementEntity, Model } from '@/app/types/model'
+import { areaArgs, areaLoops, areaOf, type AreaArgs } from '@/app/lib/areas'
+import { withAutoMesh } from '@/app/lib/autoMesh'
+import { sectionName } from '@/app/lib/editor/properties'
+import { fmt } from '@/app/lib/studWallForm'
+import { useUnits } from '@/app/lib/units/useUnits'
+import type { UnitContext } from '@/app/lib/units/units'
+import { runOp, useAppStore } from '@/app/store/useAppStore'
+import { Button } from '@/app/components/ui/button'
+import { Input } from '@/app/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
+
+const Row = ({ k, v }: { k: string; v: string }) => <><span className="text-muted-foreground">{k}</span><span className="tabular-nums">{v}</span></>
+
+/** A pattern's pressure on exactly this area (the first `Shell pressure` load listing only it), or undefined. */
+const areaPressure = (model: Model, pattern: number, id: number) => {
+  const c = model.patterns.get(pattern)?.children.find((ch) => ch.kind === 'eleLoad' && typeof ch.args.pressure === 'number' && JSON.stringify(ch.args.eleTags) === JSON.stringify([id]))
+  return c ? Number(c.args.pressure) : undefined
+}
+
+function initialText(model: Model, e: ElementEntity, u: UnitContext): Record<string, string> {
+  const a = areaArgs(e.args)
+  return {
+    label: a.label ?? '', secTag: String(a.secTag), meshSize: fmt(u.toDisplay('length', a.meshSize)), meshAngle: String(a.meshAngle ?? 0), shellType: a.shellType ?? 'quad',
+    ...Object.fromEntries([...model.patterns.values()].filter((p) => p.patternType === 'Plain').map((p) => { const v = areaPressure(model, p.id, e.id); return [`p${p.id}`, v === undefined ? '' : fmt(u.toDisplay('stress', v))] })),
+  }
+}
+
+/** An area object: its section, mesh and pressure per pattern, with what it meshes into when the model runs. */
+export function AreaCard({ element }: { element: ElementEntity }) {
+  const u = useUnits()
+  const model = useAppStore((s) => s.model)
+  const loads = [...model.patterns.keys()].map((p) => areaPressure(model, p, element.id))
+  return <AreaEditor key={`${element.id}|${u.symbol('length')}|${u.symbol('force')}|${JSON.stringify(element)}|${JSON.stringify(loads)}`} element={element} />
+}
+
+function AreaEditor({ element }: { element: ElementEntity }) {
+  const u = useUnits()
+  const model = useAppStore((s) => s.model)
+  const [text, setText] = useState(() => initialText(model, element, u))
+  const set = (patch: Record<string, string>) => setText({ ...text, ...patch })
+  const plates = [...model.sections.values()].filter((s) => s.secType === 'ElasticMembranePlateSection')
+  const patterns = [...model.patterns.values()].filter((p) => p.patternType === 'Plain')
+  const loops = areaLoops(element)
+  const mesh = withAutoMesh(model)
+  const pieces = mesh.pieces.get(element.id) ?? []
+  const problems = mesh.problems.filter((p) => new RegExp(`\\bArea ${element.id}\\b`).test(p.message))
+
+  const errors: string[] = []
+  const meshSize = u.parse('length', text.meshSize), angle = Number(text.meshAngle)
+  if (!(meshSize && meshSize > 0)) errors.push('Mesh size must be positive.')
+  if (!Number.isFinite(angle)) errors.push('Mesh angle must be a number (degrees).')
+  const pressures: Record<number, number | undefined> = {}
+  for (const p of patterns) {
+    const t = text[`p${p.id}`]?.trim()
+    if (!t) { pressures[p.id] = undefined; continue }
+    const v = u.parse('stress', t)
+    if (v === null) errors.push(`Pattern ${p.name ?? p.id}: pressure is not a number.`)
+    else pressures[p.id] = v
+  }
+  const apply = () => {
+    if (errors.length) return
+    const args: Partial<Omit<AreaArgs, 'openings'>> = { secTag: Number(text.secTag), meshSize: meshSize!, meshAngle: angle || undefined, shellType: text.shellType as 'quad' | 'tri', label: text.label.trim() || undefined }
+    runOp('area.update', { id: element.id, args, pressures })
+  }
+  const shellCount = pieces.map((id) => mesh.model.elements.get(id)?.eleType)
+  return (
+    <div className="grid gap-3 text-xs">
+      <div className="font-medium">Area {element.id}{text.label ? ` · ${text.label}` : ''}</div>
+      <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-1">
+        <span>Label</span><Input className="h-6 text-xs" value={text.label} onChange={(e) => set({ label: e.target.value })} />
+        <span>Section</span>
+        <Select items={plates.map((p) => ({ value: String(p.id), label: sectionName(model, p.id) }))} value={text.secTag} onValueChange={(v) => v && set({ secTag: v })}>
+          <SelectTrigger size="sm" className="h-6 w-full text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent>{plates.map((p) => <SelectItem key={p.id} value={String(p.id)}>{sectionName(model, p.id)}</SelectItem>)}</SelectContent>
+        </Select>
+        <span>Mesh size{u.active ? ` (${u.symbol('length')})` : ''}</span><Input className="h-6 text-xs" value={text.meshSize} onChange={(e) => set({ meshSize: e.target.value })} />
+        <span>Mesh angle (°)</span><Input className="h-6 text-xs" value={text.meshAngle} onChange={(e) => set({ meshAngle: e.target.value })} />
+        <span>Shells</span>
+        <Select items={[{ value: 'quad', label: 'Quads (MITC4)' }, { value: 'tri', label: 'Triangles (DKGT)' }]} value={text.shellType} onValueChange={(v) => v && set({ shellType: v })}>
+          <SelectTrigger size="sm" className="h-6 w-full text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="quad">Quads (MITC4)</SelectItem><SelectItem value="tri">Triangles (DKGT)</SelectItem></SelectContent>
+        </Select>
+      </div>
+      {patterns.length > 0 && (
+        <div className="grid gap-1">
+          <div className="font-medium">Pressure along the area's normal{u.active ? ` (${u.symbol('stress')})` : ''}</div>
+          <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-1">
+            {patterns.map((p) => [<span key={`k${p.id}`} className="truncate">{p.name ?? `Pattern ${p.id}`}</span>, <Input key={`v${p.id}`} className="h-6 text-xs" value={text[`p${p.id}`] ?? ''} onChange={(e) => set({ [`p${p.id}`]: e.target.value })} />])}
+          </div>
+        </div>
+      )}
+      {errors.map((m) => <p key={m} className="text-destructive">{m}</p>)}
+      <Button size="sm" disabled={errors.length > 0} onClick={apply}>Apply</Button>
+      <div className="grid grid-cols-[7rem_1fr] gap-x-2 gap-y-0.5">
+        <Row k="Area" v={`${fmt(u.toDisplay('area', areaOf(model, element)))}${u.active ? ` ${u.symbol('area')}` : ''}`} />
+        <Row k="Corners" v={String(loops[0].length)} />
+        <Row k="Openings" v={String(loops.length - 1)} />
+        <Row k="Analysis mesh" v={pieces.length ? `${shellCount.filter((t) => t === 'ShellMITC4').length} quads, ${shellCount.filter((t) => t === 'ShellDKGT').length} triangles` : '—'} />
+      </div>
+      {problems.map((p) => <p key={p.message} className={p.severity === 'error' ? 'text-destructive' : 'text-amber-700'}>{p.message}</p>)}
+      {loops.length > 1 && <Button size="sm" variant="outline" onClick={() => runOp('area.clearOpenings', { id: element.id })}>Remove openings</Button>}
+      <p className="text-[11px] text-muted-foreground">Cut an opening with the Area tool's "Opening" shape. The mesh is made again each time the model runs, so editing the outline, the size or what meets the area needs no re-meshing.</p>
+    </div>
+  )
+}

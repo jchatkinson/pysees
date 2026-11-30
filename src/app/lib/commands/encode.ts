@@ -1,4 +1,4 @@
-import type { Model, PatternEntity } from '@/app/types/model'
+import type { ElementEntity, Model, PatternEntity } from '@/app/types/model'
 import type { SchemaContext } from '@/app/types/schema'
 import { getSchemaForFn } from '@/app/lib/commandSchemas'
 import { encodeArgs } from '@/app/lib/commands/grammar'
@@ -12,6 +12,8 @@ import { isStudWall } from '@/app/lib/studWalls'
 import { floorLoadNodal, studWallExport, wallLoadNodal } from '@/app/lib/studWallExport'
 import { isDiaphragm } from '@/app/lib/diaphragms'
 import { isJoistFloor } from '@/app/lib/floors'
+import { isArea } from '@/app/lib/areas'
+import { isMeshPiece, meshOwner } from '@/app/lib/autoMesh'
 
 /** `E' = E f` and `Ep_modifier = m / f` for modifiers OpenSees can represent; otherwise the reason it cannot. */
 function foldShellModifiers(args: Record<string, unknown>, modifiers: ShellModifiers, needsShear: boolean): { args: Record<string, unknown>; reason?: undefined } | { args?: undefined; reason: string } {
@@ -112,12 +114,27 @@ const isShellExpanded = (child: PatternEntity['children'][number], model?: Model
   return kind === 'pressure' || (kind === 'selfWeight' && (child.args as { eleTags: number[] }).eleTags.some((t) => model?.elements.get(t)?.eleType === 'ShellDKGT'))
 }
 
-export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?: Model, annotate = false): Call {
+/** `authored` is the pattern as the user built it when `pattern` is the analysis model's (element loads moved to the shells and member
+ * pieces meshed from area objects): a project keeps an authored load that changed in the generated block, with the executable one. */
+export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?: Model, annotate = false, authored?: PatternEntity): Call {
   const call = schemaCall('pattern', pattern.patternType, pattern.args, ctx)
   const expanded = shellNodalLoads(pattern, model, ctx.ndf)
   const authoredShell: { index: number; child: PatternEntity['children'][number] }[] = []
   const enclosed: Call[] = []
+  // The executable calls of a load (pressure and DKGT self-weight are in `expanded`).
+  const plain = (child: PatternEntity['children'][number]): Call[] => {
+    if (child.kind === 'floorLoad' || (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'wall')) return model ? (child.kind === 'floorLoad' ? floorLoadNodal(model, child) : wallLoadNodal(model, child)) : []
+    if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'pressure') return []
+    if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'selfWeight') {
+      const a = child.args as { eleTags: number[]; bx: number; by: number; bz: number }
+      const quads = a.eleTags.filter((tag) => model?.elements.get(tag)?.eleType !== 'ShellDKGT')
+      return quads.length ? [{ fn: 'eleLoad', args: ['-ele', ...quads, '-type', '-selfWeight', ...[a.bx, a.by, a.bz].map((v) => 0 - v)] }] : []
+    }
+    return [encodeChild(child, ctx)]
+  }
   call.body = pattern.children.flatMap((child, index): Call[] => {
+    const auth = authored?.children[index]
+    if (annotate && auth && JSON.stringify(auth) !== JSON.stringify(child)) { authoredShell.push({ index, child: auth }); enclosed.push(...plain(child)); return [] }
     // A floor or wall load (Carapace-only) is written as its reactions / nodal equivalent on the support walls; a project keeps the authored load in the generated block.
     if (child.kind === 'floorLoad' || (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'wall')) {
       const nodal = model ? (child.kind === 'floorLoad' ? floorLoadNodal(model, child) : wallLoadNodal(model, child)) : []
@@ -157,7 +174,10 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
 export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> = new Set(), annotate?: EncodeAnnotation): Call[] {
   const ctx: SchemaContext = { ndm: model.config?.ndm ?? 3, ndf: model.config?.ndf ?? 6 }
   const calls: Call[] = [{ fn: 'model', args: ['basic', '-ndm', ctx.ndm, '-ndf', ctx.ndf] }]
-  for (const n of byId(model.nodes)) calls.push({ fn: 'node', args: [n.id, ...n.coords] })
+  // Nodes the analysis model adds (area meshes): a project skips them on opening, they are made again at compile.
+  const derivedNodes: Call[] = []
+  for (const n of byId(model.nodes)) (annotate && !annotate.authored.nodes.has(n.id) ? derivedNodes : calls).push({ fn: 'node', args: [n.id, ...n.coords] })
+  if (derivedNodes.length) calls.push(...generated({ kind: 'autoMesh', writes: [] }, derivedNodes))
   for (const m of [...model.masses.values()].sort((a, b) => a.nodeId - b.nodeId)) {
     const call: Call = { fn: 'mass', args: [m.nodeId, ...m.values] }
     const authored = annotate?.authored.masses.get(m.nodeId)
@@ -206,14 +226,14 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
       calls.push(...(annotate ? generated({ kind: 'carapaceOnly', writes: [{ kind: 'element', entity: e }] }, shells) : shells))
       continue
     }
-    const spec = elementByType(e.eleType)
-    if (!spec) { calls.push({ fn: 'element', args: [e.eleType, e.id, ...e.nodes] }); continue }
-    const args: Tok[] = [spec.opsName, e.id, ...e.nodes, ...elementArgs(spec, ctx.ndm).map((k) => (e.args[k] as Tok | undefined) ?? 0)]
-    for (const [flag, { key, vec }] of Object.entries(spec.flags ?? {})) {
-      const v = e.args[key]
-      if (vec ? Array.isArray(v) && v.length : typeof v === 'number') args.push(flag, ...(vec ? (v as number[]) : [v as number]))
+    // An area object, or a member split where it meets one: its pieces in one block, headed by the object as authored.
+    const owner = meshOwner(e), object = annotate?.authored.elements.get(owner)
+    if (annotate && object && (isArea(object.eleType) || isMeshPiece(e) || JSON.stringify(object.nodes) !== JSON.stringify(e.nodes))) {
+      if (e.id === owner || !model.elements.has(owner)) calls.push(...generated({ kind: 'autoMesh', writes: [{ kind: 'element', entity: object }] }, byId(model.elements).filter((x) => meshOwner(x) === owner).flatMap((x) => elementCalls(x, ctx).calls)))
+      continue
     }
-    const call: Call = { fn: 'element', args }
+    const { calls: own, call } = elementCalls(e, ctx)
+    if (!call) { calls.push(...own); continue }
     // Coulomb friction is a Carapace feature (shear that slides against the normal force on the same element); OpenSees' zeroLength has none.
     if (e.eleType === 'zeroLength' && e.args.friction !== undefined && e.args.friction !== null) {
       if (annotate) {
@@ -225,6 +245,25 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
     if (annotate && authored && JSON.stringify(authored) !== JSON.stringify(e)) calls.push(...generated({ kind: 'beamMass', elementId: e.id, writes: [{ kind: 'element', entity: authored }] }, [call]))
     else calls.push(call)
   }
+  return encodeRest(model, calls, ctx, deferredPatterns, annotate, studWalls)
+}
+
+/** An element's command (none for one without a known layout: a bare `element` line instead). */
+function elementCalls(e: ElementEntity, ctx: SchemaContext): { calls: Call[]; call?: Call } {
+  {
+    const spec = elementByType(e.eleType)
+    if (!spec) return { calls: [{ fn: 'element', args: [e.eleType, e.id, ...e.nodes] }] }
+    const args: Tok[] = [spec.opsName, e.id, ...e.nodes, ...elementArgs(spec, ctx.ndm).map((k) => (e.args[k] as Tok | undefined) ?? 0)]
+    for (const [flag, { key, vec }] of Object.entries(spec.flags ?? {})) {
+      const v = e.args[key]
+      if (vec ? Array.isArray(v) && v.length : typeof v === 'number') args.push(flag, ...(vec ? (v as number[]) : [v as number]))
+    }
+    const call: Call = { fn: 'element', args }
+    return { calls: [call], call }
+  }
+}
+
+function encodeRest(model: Model, calls: Call[], ctx: SchemaContext, deferredPatterns: ReadonlySet<number>, annotate: EncodeAnnotation | undefined, studWalls: ReturnType<typeof studWallExport>): Call[] {
   for (const r of byId(model.regions)) calls.push(schemaCall('region', undefined, r.args, ctx))
   for (const m of byId(model.misc)) {
     const call = schemaCall(m.fn, undefined, m.args, ctx)
@@ -249,6 +288,6 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
     }
   }
   for (const ts of byId(model.timeSeries)) calls.push(schemaCall('timeSeries', ts.tsType, ts.args, ctx))
-  for (const p of byId(model.patterns)) if (!deferredPatterns.has(p.id)) calls.push(encodePattern(p, ctx, model, !!annotate))
+  for (const p of byId(model.patterns)) if (!deferredPatterns.has(p.id)) calls.push(encodePattern(p, ctx, model, !!annotate, annotate?.authored.patterns.get(p.id)))
   return calls
 }

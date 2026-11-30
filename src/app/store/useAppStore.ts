@@ -1,3 +1,4 @@
+import { objectOf } from '@/app/lib/autoMesh'
 import type { StudWallTemplate } from '@/app/lib/studWalls'
 import { create } from 'zustand'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
@@ -32,7 +33,7 @@ import { executeOp, opDef, type OpId, type OutputOf, type ParamsOf } from '@/app
 import { hasErrors, type HistoryPolicy, type OpContext, type OpResult, type ProjectState } from '@/app/lib/ops/types'
 
 export type EditDialogKind = 'move' | 'copy' | 'mirror' | 'divide' | 'mesh' | 'nodalLoad' | 'memberLoad'
-export type ToolId = 'select' | 'frame' | 'quickBeam' | 'quickColumn' | 'shell' | 'studWall' | 'floor' | 'support' | 'underlay'
+export type ToolId = 'select' | 'frame' | 'quickBeam' | 'quickColumn' | 'shell' | 'area' | 'studWall' | 'floor' | 'support' | 'underlay'
 /** Points picked in the viewport to calibrate, align or crop an underlay (world X–Y on its level). Align alternates sheet point, target point. */
 export interface UnderlayPick { id: number; kind: 'calibrate' | 'align' | 'crop'; points: [number, number][]; keepScale: boolean }
 
@@ -197,6 +198,8 @@ export interface AppStore {
     showUnderlays: boolean
     /** Underlays also in the 3D view, at their level. */
     showUnderlays3D: boolean
+    /** Area objects also show the mesh they get when the model runs (`lib/autoMesh.ts`). */
+    showAnalysisMesh: boolean
   }
   /** Pattern tags whose loads are hidden in the viewport; a pattern is shown unless listed, so new patterns appear by default. */
   hiddenLoadPatterns: number[]
@@ -268,6 +271,12 @@ export interface AppStore {
   shellDivisions: number
   setShellTemplate: (t: DrawTemplate | null) => void
   setShellDivisions: (n: number) => void
+  /** What the area tool draws (an area object, meshed at compile: section, mesh size, shell type), and whether it takes a polygon, a
+   * grid cell, or (with an area selected) an opening's polygon. */
+  areaTemplate: import('@/app/lib/areas').AreaTemplate | null
+  setAreaTemplate: (t: import('@/app/lib/areas').AreaTemplate | null) => void
+  areaShape: 'polygon' | 'cell' | 'opening'
+  setAreaShape: (s: 'polygon' | 'cell' | 'opening') => void
   /** What the stud-wall tool draws (Carapace-only): a layout recipe and hold-down material. */
   wallTemplate: StudWallTemplate | null
   setWallTemplate: (t: StudWallTemplate | null) => void
@@ -361,7 +370,7 @@ function applyOpResult(s: AppStore, label: string, history: HistoryPolicy, r: Op
       resultsView: d ? { ...DEFAULT_RESULTS_VIEW, ...keepKeys<ResultsView>(d.resultsView, RESULTS_PREF_KEYS) } : DEFAULT_RESULTS_VIEW,
       plotView: d ? { ...DEFAULT_PLOT_VIEW, ...keepKeys<PlotView>(d.plotView, PLOT_PREF_KEYS) } : DEFAULT_PLOT_VIEW,
       selectedModelEntity: null, selectedAnalysisIndex: null, analysisInsertionIndex: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null,
-      activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, wallTemplate: null, floorTemplate: null, nodePickMode: 'none', pendingNodePick: null,
+      activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, areaTemplate: null, wallTemplate: null, floorTemplate: null, nodePickMode: 'none', pendingNodePick: null,
       results: null, lastOp: null, projectFileName: r.replace?.fileName ?? s.projectFileName,
     } satisfies Partial<AppStore>)
   } else if (p) {
@@ -524,7 +533,9 @@ export const useAppStore = create<AppStore>((set, get) => {
     if (s.activeTool !== 'select') return s
     if (s.nodePickMode !== 'none') return { selectedNodeIds: additive ? union(s.selectedNodeIds, sel.nodes) : sel.nodes }
     const nodes = additive ? union(s.selectedNodeIds, sel.nodes) : sel.nodes
-    const elements = additive ? union(s.selectedElementIds, sel.elements) : sel.elements
+    // Pieces of the analysis model (meshed areas, split members) select their object.
+    const picked = [...new Set(sel.elements.map((id) => objectOf(s.model, id)))]
+    const elements = additive ? union(s.selectedElementIds, picked) : picked
     return { selectedNodeIds: nodes, selectedElementIds: elements, ...followSelection(s, nodes, elements) }
   }),
   selectAll: () => set((s) => {
@@ -539,8 +550,9 @@ export const useAppStore = create<AppStore>((set, get) => {
     return { selectedNodeIds: has ? s.selectedNodeIds.filter((x) => x !== id) : [...s.selectedNodeIds, id] }
   }),
   selectNodesFromScene: () => set((s) => (s.nodePickMode !== 'none' ? s : followSelection(s, s.selectedNodeIds, s.selectedElementIds))),
-  selectElementFromScene: (id, additive) => set((s) => {
+  selectElementFromScene: (picked, additive) => set((s) => {
     if (s.nodePickMode !== 'none' || s.activeTool !== 'select') return s
+    const id = objectOf(s.model, picked)
     const has = s.selectedElementIds.includes(id)
     const nodes = additive ? s.selectedNodeIds : []
     const elements = !additive ? [id] : has ? s.selectedElementIds.filter((x) => x !== id) : [...s.selectedElementIds, id]
@@ -571,6 +583,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     extruded: false,
     showUnderlays: true,
     showUnderlays3D: false,
+    showAnalysisMesh: true,
   },
   hiddenLoadPatterns: [],
   toggleLoadPatternVisible: (id) => set((s) => ({ hiddenLoadPatterns: s.hiddenLoadPatterns.includes(id) ? s.hiddenLoadPatterns.filter((x) => x !== id) : [...s.hiddenLoadPatterns, id] })),
@@ -698,6 +711,10 @@ export const useAppStore = create<AppStore>((set, get) => {
   setWallTemplate: (wallTemplate) => set({ wallTemplate }),
   floorTemplate: null,
   setFloorTemplate: (floorTemplate) => set({ floorTemplate }),
+  areaTemplate: null,
+  setAreaTemplate: (areaTemplate) => set({ areaTemplate }),
+  areaShape: 'polygon',
+  setAreaShape: (areaShape) => set({ areaShape }),
   setShellDivisions: (shellDivisions) => set({ shellDivisions: Math.max(1, Math.min(50, Math.round(shellDivisions) || 1)) }),
   setDrawAllStories: (drawAllStories) => set({ drawAllStories }),
   toolInput: '',

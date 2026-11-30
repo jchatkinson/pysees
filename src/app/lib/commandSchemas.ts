@@ -659,8 +659,10 @@ export function validateSchemaResult(result: SchemaResult, model: Model, ctx: Sc
     const stations = write.entity.eleType === 'studWall' ? (write.entity.args.stations as unknown[] | undefined) : undefined
     const grid = write.entity.eleType === 'diaphragm' ? (write.entity.args.layout as { u?: unknown[]; v?: unknown[] } | undefined) : undefined
     // A joist floor's outline takes any number (three or more) of distinct nodes.
-    const floor = write.entity.eleType === 'joistFloor'
-    if (floor && write.entity.nodes.length < 3) return 'A joist floor needs at least three nodes.'
+    // So does an area object's (`lib/areas.ts`).
+    const floor = write.entity.eleType === 'joistFloor' || write.entity.eleType === 'area'
+    if (floor && write.entity.nodes.length < 3) return `A ${write.entity.eleType === 'area' ? 'area' : 'joist floor'} needs at least three nodes.`
+    if (write.entity.eleType === 'area' && ctx.ndm !== 3) return 'Area objects need a 3D model.'
     const count = floor ? write.entity.nodes.length : stations ? 4 + stations.length : grid ? (grid.u?.length ?? 0) * (grid.v?.length ?? 0) : elementNodeCount(elementByType(write.entity.eleType))
     if (write.entity.nodes.length !== count) return `${write.entity.eleType} connects ${count} nodes.`
     if (new Set(write.entity.nodes).size !== count) return 'Element nodes must be distinct.'

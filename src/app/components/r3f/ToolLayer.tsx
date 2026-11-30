@@ -12,6 +12,7 @@ import { bayAt, bayLines, cellAt, gridPoints, inGridSlab, pickSnap, snapPoints, 
 import { levelElevations } from '@/app/lib/levels'
 import { ScreenSize } from './ScreenSize'
 import type { StoryCopy } from '@/app/lib/ops/draw'
+import { areaContaining } from '@/app/lib/areas'
 
 const PICK_SHEET = '#db2777'
 
@@ -123,7 +124,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         return { point: snap?.p ?? (hit ? [hit.x, hit.y, hit.z] : null), snap, bay: null }
       }
       const onPlane: P3 | null = hit ? roundToIncrement([hit.x, hit.y, hit.z], plane.normal, increment) : null
-      if (tool === 'shell') return { point: null, snap: null, bay: null, cell: onPlane ? cellAt(mode, s.gridlines, s.levels, onPlane) : null }
+      if (tool === 'shell' || (tool === 'area' && s.areaShape === 'cell')) return { point: null, snap: null, bay: null, cell: onPlane ? cellAt(mode, s.gridlines, s.levels, onPlane) : null }
       if (tool === 'quickBeam' || (tool === 'quickColumn' && mode.kind !== 'plan')) {
         return { point: null, snap: null, bay: onPlane ? bayAt(tool === 'quickBeam' ? beamLines : columnLines, onPlane, project, cursor, SNAP_PX) : null }
       }
@@ -163,20 +164,33 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         if (cell && t) runOp('draw.shell', { template: t, cell, divisions: s.shellDivisions, story: story() })
         return
       }
-      if (!template && tool !== 'studWall' && tool !== 'floor') return
+      if (tool === 'area' && useAppStore.getState().areaShape === 'cell') {
+        const s = useAppStore.getState(), cell = h.cell, t = s.areaTemplate
+        if (cell && t) runOp('draw.area', { template: t, points: cell, story: story() })
+        return
+      }
+      if (!template && tool !== 'studWall' && tool !== 'floor' && tool !== 'area') return
       if (template && (tool === 'quickBeam' || tool === 'quickColumn')) { if (h.bay) runOp('draw.member', { template, a: h.bay[0], b: h.bay[1], story: story() }); return }
       if (!h.point) return
       place(h.point)
     }
     // A joist floor through the outline's points at the plan's level (coincident nodes merge, so it shares the walls' top corners).
+    // An area (or an opening in the area under it) through the outline's points, in a plan or an elevation.
     const finish = (pts: P3[]) => {
-      const t = useAppStore.getState().floorTemplate
-      if (t && pts.length >= 3) runOp('draw.floor', { template: t, points: pts, story: story() })
+      const s = useAppStore.getState()
+      if (tool === 'area' && pts.length >= 3) {
+        if (s.areaShape === 'opening') {
+          const id = areaContaining(s.model, pts)
+          if (id === null) s.setStatus('Draw the opening inside an area, in its plane.')
+          else runOp('area.opening', { id, points: pts })
+        } else if (s.areaTemplate) runOp('draw.area', { template: s.areaTemplate, points: pts, story: story() })
+      } else if (tool === 'floor' && s.floorTemplate && pts.length >= 3) runOp('draw.floor', { template: s.floorTemplate, points: pts, story: story() })
       setPoly([]); setStart(null)
     }
     const place = (p: P3) => {
-      if (tool === 'floor') {
-        if (mode.kind !== 'plan' || mode.level < 0 || !useAppStore.getState().floorTemplate) return
+      if (tool === 'floor' || tool === 'area') {
+        if (tool === 'floor' && (mode.kind !== 'plan' || mode.level < 0 || !useAppStore.getState().floorTemplate)) return
+        if (tool === 'area' && useAppStore.getState().areaShape !== 'opening' && !useAppStore.getState().areaTemplate) return
         // Clicking the first point again closes the outline.
         const a = poly.length >= 3 ? project(poly[0]) : null, q = project(p)
         if (a && q && Math.hypot(a.x - q.x, a.y - q.y) <= SNAP_PX) { finish(poly); return }
@@ -193,7 +207,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
       setStart(p)
     }
     const onContext = (e: MouseEvent) => {
-      if (tool === 'floor' && poly.length) { e.preventDefault(); if (poly.length >= 3) finish(poly); else { setPoly([]); setStart(null) } return }
+      if ((tool === 'floor' || tool === 'area') && poly.length) { e.preventDefault(); if (poly.length >= 3) finish(poly); else { setPoly([]); setStart(null) } return }
       if (start) { e.preventDefault(); setStart(null) }
     }
     // Typing after the first point of a chain enters a length (`6`, `6 ft`); Enter places the next point that far towards the cursor.
@@ -223,7 +237,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         return
       }
       if (e.key !== 'Escape' && e.key !== 'Enter') return
-      if (tool === 'floor') {
+      if (tool === 'floor' || tool === 'area') {
         if (e.key === 'Enter' && poly.length >= 3) finish(poly)
         else if (poly.length) { setPoly([]); setStart(null) }
         else if (e.key === 'Escape') s.setActiveTool('select')

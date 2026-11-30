@@ -2,6 +2,7 @@ import type { ElementEntity, NodeEntity, PatternEntity, SectionEntity } from '@/
 import { isShell } from '@/app/lib/commands/tables'
 import { eleLoadKind, shellFrame } from '@/app/lib/shells'
 import { isFloorAreaLoad, isJoistFloor, type FloorAreaLoadArgs } from '@/app/lib/floors'
+import { areaLoops, isArea } from '@/app/lib/areas'
 
 type Vec3 = [number, number, number]
 
@@ -46,10 +47,11 @@ export function shellAreaLoads(patterns: PatternEntity[], hiddenPatterns: number
       const a = c.args as { eleTags?: number[]; pressure?: number; bx?: number; by?: number; bz?: number }
       for (const tag of a.eleTags ?? []) {
         const ele = elements.get(tag)
-        if (!ele || !isShell(ele.eleType)) continue
+        if (!ele || !(isShell(ele.eleType) || isArea(ele.eleType))) continue
         let value: number, dir: Vec3
         if (kind === 'pressure') {
-          const xyz = ele.nodes.map((n) => nodes.get(n)?.coords)
+          // An area's pressure acts along its outline's normal.
+          const xyz = (isArea(ele.eleType) ? areaLoops(ele)[0] : ele.nodes).map((n) => nodes.get(n)?.coords)
           const frame = xyz.every(Boolean) ? shellFrame(xyz.map((q) => [q![0] ?? 0, q![1] ?? 0, q![2] ?? 0])) : null
           if (!frame) continue
           value = Number(a.pressure) || 0

@@ -1,4 +1,6 @@
 import { isGeneratedJoist } from '@/app/lib/joistElements'
+import { newell, unit, type V3 } from '@/app/lib/areas'
+import { elementTriangles } from './triangles'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, ExtrudeGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Path, Shape, ShapeUtils, Vector2 } from 'three'
@@ -66,16 +68,21 @@ function ShellSlabs({ index, elements, model, selected, onPick }: { index: Scene
     const pos: number[] = [], col: number[] = [], owner: number[] = []
     const base = new Color(SHELL)
     index.elementIds.forEach((id, e) => {
-      if (index.elementKind[e] !== 'shell') return
+      const kind = index.elementKind[e]
+      if (kind !== 'shell' && kind !== 'area') return
       const h = shellThickness(model, elements.get(id)!)
       if (!h) return
-      const n = index.elementFrames.subarray(e * 9 + 6, e * 9 + 9)
-      const rows = index.elementNodes[e]
+      // An area object's faces are its triangulated polygon (openings cut out), its sides every loop's edges.
+      const loops = kind === 'area' ? index.areaLoops.get(e) ?? [] : [index.elementNodes[e]]
+      if (!loops.length) return
+      const c3 = (r: number): V3 => [index.nodeCoords[r * 3], index.nodeCoords[r * 3 + 1], index.nodeCoords[r * 3 + 2]]
+      const n = kind === 'area' ? unit(newell(loops[0].map(c3))) : index.elementFrames.subarray(e * 9 + 6, e * 9 + 9)
       const at = (r: number, s: number) => [0, 1, 2].map((k) => index.nodeCoords[r * 3 + k] + s * n[k] * h / 2)
       const c = selected.has(id) ? SELECTED : base
       const tri = (a: number[], b: number[], d: number[]) => { pos.push(...a, ...b, ...d); for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b); owner.push(id) }
-      for (const s of [1, -1]) for (let k = 1; k + 1 < rows.length; k++) tri(at(rows[0], s), at(rows[k], s), at(rows[k + 1], s))
-      for (let k = 0; k < rows.length; k++) {
+      const faces = elementTriangles(index, e)
+      for (const s of [1, -1]) for (let k = 0; k < faces.length; k += 3) tri(at(faces[k], s), at(faces[k + 1], s), at(faces[k + 2], s))
+      for (const rows of loops) for (let k = 0; k < rows.length; k++) {
         const a = rows[k], b = rows[(k + 1) % rows.length]
         tri(at(a, 1), at(b, 1), at(b, -1)); tri(at(a, 1), at(b, -1), at(a, -1))
       }

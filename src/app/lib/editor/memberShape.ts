@@ -74,6 +74,6 @@ export function memberShape(model: Model, e: ElementEntity): MemberShape | null 
 
 /** A shell's thickness from its `ElasticMembranePlateSection`, or null. */
 export function shellThickness(model: Model, e: ElementEntity): number | null {
-  if (!isShell(e.eleType)) return null
+  if (!isShell(e.eleType) && e.eleType !== 'area') return null
   return positive(model.sections.get(Number(e.args.secTag))?.args.h)
 }

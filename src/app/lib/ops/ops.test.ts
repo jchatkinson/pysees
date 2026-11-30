@@ -171,3 +171,37 @@ describe('project operations', () => {
     expect(r.project === undefined || r.diagnostics === undefined).toBe(true)
   })
 })
+
+describe('area objects', () => {
+  /** A 3D model with plate section 1 and a Plain pattern 1. */
+  const plate = (): Model => {
+    let m: Model = { ...emptyModel(), config: { ndm: 3, ndf: 6 } }
+    m = applyModelWrite(m, { kind: 'section', entity: { id: 1, secType: 'ElasticMembranePlateSection', args: { secTag: 1, eMod: 30e3, nu: 0.2, h: 0.2, rho: 0 }, children: [] } })
+    return applyModelWrite(m, { kind: 'pattern', entity: { id: 1, patternType: 'Plain', args: {}, children: [] } })
+  }
+  const template = { secTag: 1, meshSize: 1, shellType: 'quad' as const }
+
+  it('draws an area through an outline, edits its mesh and pressure, cuts and removes openings', () => {
+    let c = run(ctxOf(plate()), 'draw.area', { template, points: [[0, 0, 3], [6, 0, 3], [6, 4, 3], [0, 4, 3]] })
+    const area = [...c.project.model.elements.values()].find((e) => e.eleType === 'area')!
+    expect(area).toMatchObject({ nodes: [1, 2, 3, 4], args: { secTag: 1, meshSize: 1, shellType: 'quad' } })
+    c = run(c, 'area.update', { id: area.id, args: { meshSize: 2, label: 'Roof' }, pressures: { 1: -5 } })
+    expect(c.project.model.elements.get(area.id)!.args).toMatchObject({ meshSize: 2, label: 'Roof' })
+    expect(c.project.model.patterns.get(1)!.children).toEqual([{ kind: 'eleLoad', args: { eleTags: [area.id], loadType: 'Shell pressure', pressure: -5 } }])
+    c = run(c, 'area.update', { id: area.id, args: {}, pressures: { 1: undefined } })
+    expect(c.project.model.patterns.get(1)!.children).toEqual([])
+    c = run(c, 'area.opening', { id: area.id, points: [[2, 1, 3], [4, 1, 3], [4, 3, 3], [2, 3, 3]] })
+    expect(c.project.model.elements.get(area.id)).toMatchObject({ nodes: [1, 2, 3, 4, 5, 6, 7, 8], args: { openings: [4] } })
+    c = run(c, 'area.clearOpenings', { id: area.id })
+    expect(c.project.model.elements.get(area.id)!.nodes).toEqual([1, 2, 3, 4])
+    expect(c.project.model.elements.get(area.id)!.args.openings).toBeUndefined()
+  })
+
+  it('refuses an opening outside the area or off its plane, and an area without a plate section', () => {
+    const c = run(ctxOf(plate()), 'draw.area', { template, points: [[0, 0, 0], [6, 0, 0], [6, 4, 0], [0, 4, 0]] })
+    const id = [...c.project.model.elements.values()].find((e) => e.eleType === 'area')!.id
+    expect(executeOp(c, 'area.opening', { id, points: [[5, 1, 0], [8, 1, 0], [8, 3, 0]] }).diagnostics?.[0].message).toMatch(/inside the area/)
+    expect(executeOp(c, 'area.opening', { id, points: [[1, 1, 0], [2, 1, 1], [2, 2, 0]] }).diagnostics?.[0].message).toMatch(/plane/)
+    expect(executeOp(c, 'draw.area', { template: { ...template, secTag: 9 }, points: [[0, 0, 0], [1, 0, 0], [1, 1, 0]] }).diagnostics?.[0].message).toMatch(/ElasticMembranePlateSection/)
+  })
+})

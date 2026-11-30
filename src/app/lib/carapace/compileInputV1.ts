@@ -7,6 +7,7 @@ import { compileAnalysisSequence, type CompileDiagnostic } from '@/app/lib/compi
 import { orientProblem, readOrient } from '@/app/lib/orient'
 import { withLumpedBeamMass } from '@/app/lib/beamMass'
 import { withJoistElements } from '@/app/lib/joistElements'
+import { withAutoMesh } from '@/app/lib/autoMesh'
 import { pathSeries } from '@/app/lib/groundMotion'
 import { eleLoadKind, wallLoadSpec } from '@/app/lib/shells'
 import { diaphragmArgs, isDiaphragm } from '@/app/lib/diaphragms'
@@ -94,6 +95,10 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   }
 
   if (!model.config) return fail('Model is not initialized.')
+  // Area objects meshed into shells, members split where they meet them (the analysis model; `lib/autoMesh.ts`).
+  const meshed = withAutoMesh(model)
+  model = meshed.model
+  for (const p of meshed.problems) diagnostics.push({ severity: p.severity, message: p.message, commandIndex: -1 })
   try { model = withLumpedBeamMass(model) } catch (e) { return fail(e instanceof Error ? e.message : String(e)) }
   // Joist floors in elements mode: their joists as beam-columns tied to their supports, their area loads as beam loads.
   const joisted = withJoistElements(model)

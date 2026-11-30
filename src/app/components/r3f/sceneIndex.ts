@@ -8,6 +8,7 @@ import { wallPiers } from '@/app/lib/studBuilding'
 import type { WallLayoutSpec } from '@/app/carapace/wasm/carapace_wasm'
 import { diaphragmArgs, diaphragmOutline, isDiaphragm } from '@/app/lib/diaphragms'
 import { isJoistFloor } from '@/app/lib/floors'
+import { areaLoops, isArea } from '@/app/lib/areas'
 
 /** A diaphragm's four corner nodes, counter-clockwise. */
 function diaphragmCorners(el: ElementEntity): number[] {
@@ -76,7 +77,9 @@ export const segmentsFor = (kind: ElementKind) => (kind === 'beam' || kind === '
  */
 /** `wall` is a Carapace stud wall: its closed outline through the corners and chord stations, filled like a shell; `diaphragm` a
  * flexible diaphragm's boundary through its edge grid nodes; `floor` a joist floor's plan polygon (any shape), through the wall-top and beam nodes on its edges. */
-export type ElementKind = 'beam' | 'truss' | 'shell' | 'wall' | 'diaphragm' | 'floor' | 'other'
+/** `area` an area object (meshed at compile): its outline then each opening, each loop closed by repeating its first row; its loops are
+ * in `areaLoops`. */
+export type ElementKind = 'beam' | 'truss' | 'shell' | 'wall' | 'diaphragm' | 'floor' | 'area' | 'other'
 
 export interface SceneIndex {
   /** Model dimension: 2D elements live in the XY plane. */
@@ -105,10 +108,12 @@ export interface SceneIndex {
   /** Stud walls, for member results: element row, chords, length, framing top as a fraction of the corner height (below a floor
    * zone), and each opening's edges and head (wall-local length). */
   studWalls: { e: number; chords: WallChords; length: number; framing: number; height: number; openings: { x0: number; x1: number; head: number }[]; layout: WallLayoutSpec }[]
+  /** Area objects by element row: the outline's node rows, then each opening's. */
+  areaLoops: Map<number, number[][]>
 }
 
 /** Line spans of an element: a chain of `n - 1`, or for a shell the closed outline of `n`. */
-export const isClosed = (kind: ElementKind) => kind === 'shell' || kind === 'wall' || kind === 'diaphragm' || kind === 'floor'
+export const isClosed = (kind: ElementKind) => kind === 'shell' || kind === 'wall' || kind === 'diaphragm' || kind === 'floor' || kind === 'area'
 export const spanCount = (kind: ElementKind, nodeCount: number) => (isClosed(kind) ? nodeCount : nodeCount - 1)
 /** The node rows at the ends of span `span`; a shell's last span closes back to its first node. */
 export const spanEnds = (rows: number[], span: number): [number, number] => [rows[span], rows[(span + 1) % rows.length]]
@@ -136,15 +141,24 @@ export function buildSceneIndex(
   let segmentCount = 0
   const wallPierList: SceneIndex['wallPiers'] = []
   const studWallList: SceneIndex['studWalls'] = []
+  const areaLoopList: SceneIndex['areaLoops'] = new Map()
   let carrierIds: number[] | null = null
   const carriers = () => (carrierIds ??= [...new Set([...elements.values()].flatMap((w) => isStudWall(w.eleType) ? [w.nodes[2], w.nodes[3], ...(studWallArgs(w.args).stations ?? []).flatMap((st, i) => (st.chord === 'top' ? [w.nodes[4 + i]] : []))] : /BeamColumn$/i.test(w.eleType) || /^truss$/i.test(w.eleType) ? w.nodes : []))].filter((id) => nodes.has(id)))
   for (const el of [...elements.values()].sort((a, b) => a.id - b.id)) {
-    const wall = isStudWall(el.eleType), diaphragm = isDiaphragm(el.eleType), floor = isJoistFloor(el.eleType)
+    const wall = isStudWall(el.eleType), diaphragm = isDiaphragm(el.eleType), floor = isJoistFloor(el.eleType), area = isArea(el.eleType)
     const chords = wall ? wallChords(el, nodes, elements) : null
-    const outline = chords ? [...chords.bottom, ...chords.top.slice().reverse()].map((c) => c.id) : diaphragm ? diaphragmOutline(el.nodes, diaphragmArgs(el.args).layout) : floor ? floorOutline(el.nodes, nodes, carriers) : el.nodes
+    // An area's loops (outline, openings) each closed by repeating its first node; the spans between loops are skipped below.
+    const loops = area ? areaLoops(el) : null
+    const outline = chords ? [...chords.bottom, ...chords.top.slice().reverse()].map((c) => c.id) : diaphragm ? diaphragmOutline(el.nodes, diaphragmArgs(el.args).layout) : floor ? floorOutline(el.nodes, nodes, carriers) : loops ? loops.flatMap((l) => [...l, l[0]]) : el.nodes
     const rows = outline.map((id) => nodeIndex.get(id)).filter((r): r is number => r !== undefined)
-    if (rows.length < 2 || ((wall || diaphragm || floor || isShell(el.eleType)) && (rows.length !== outline.length || rows.length < 3))) continue
-    const kind: ElementKind = wall ? 'wall' : diaphragm ? 'diaphragm' : floor ? 'floor' : isShell(el.eleType) ? 'shell' : /BeamColumn$/i.test(el.eleType) ? 'beam' : /^truss$/i.test(el.eleType) ? 'truss' : 'other'
+    if (rows.length < 2 || ((wall || diaphragm || floor || area || isShell(el.eleType)) && (rows.length !== outline.length || rows.length < 3))) continue
+    const kind: ElementKind = wall ? 'wall' : diaphragm ? 'diaphragm' : floor ? 'floor' : area ? 'area' : isShell(el.eleType) ? 'shell' : /BeamColumn$/i.test(el.eleType) ? 'beam' : /^truss$/i.test(el.eleType) ? 'truss' : 'other'
+    const gaps = new Set<number>()
+    if (loops) {
+      let at = 0
+      const rowLoops = loops.map((l) => { const r = rows.slice(at, at + l.length); at += l.length + 1; gaps.add(at - 1); return r })
+      areaLoopList.set(elementIds.length, rowLoops)
+    }
     elementIds.push(el.id)
     elementNodes.push(rows)
     elementKind.push(kind)
@@ -155,7 +169,7 @@ export function buildSceneIndex(
     const mine: number[] = []
     for (let span = 0; span < spanCount(kind, rows.length); span++) {
       const key = edge(...spanEnds(rows, span))
-      if (kind === 'shell' && drawn.has(key)) continue
+      if ((kind === 'shell' && drawn.has(key)) || gaps.has(span)) continue
       drawn.add(key)
       mine.push(span)
     }
@@ -176,7 +190,7 @@ export function buildSceneIndex(
   }
   starts.push(segmentCount)
 
-  return hideFromDevTools({ ndm, nodeIds, nodeIndex, nodeCoords, elementIds, elementNodes, elementKind, elementFrames: Float32Array.from(frames), elementSpans: spans, segmentsPerSpan: SEGMENTS_PER_SPAN, elementSegmentStart: Uint32Array.from(starts), segmentCount, wallPiers: wallPierList, studWalls: studWallList })
+  return hideFromDevTools({ ndm, nodeIds, nodeIndex, nodeCoords, elementIds, elementNodes, elementKind, elementFrames: Float32Array.from(frames), elementSpans: spans, segmentsPerSpan: SEGMENTS_PER_SPAN, elementSegmentStart: Uint32Array.from(starts), segmentCount, wallPiers: wallPierList, studWalls: studWallList, areaLoops: areaLoopList })
 }
 
 /**

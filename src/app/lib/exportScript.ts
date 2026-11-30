@@ -2,6 +2,7 @@ import type { Model } from '@/app/types/model'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
 import type { SchemaContext } from '@/app/types/schema'
 import { withLumpedBeamMass } from '@/app/lib/beamMass'
+import { withAutoMesh } from '@/app/lib/autoMesh'
 import { blockPatternTags, resolveAnalysisCommand } from '@/app/lib/analysisBlocks'
 import { encodeModel, encodeOps, encodePattern } from '@/app/lib/commands/encode'
 import { directive } from '@/app/lib/project/annotations'
@@ -22,7 +23,7 @@ function claimingCommand(analysisHistory: AnalysisHistory): Map<number, number> 
 }
 
 /** With `annotate`, each command is wrapped in `# @pysees analysis begin {command} … end`; the authored command is what opening restores and the lowered calls between are skipped. A disabled command keeps an empty block. Patterns it claims stay outside, as ordinary model commands. */
-function encodeAnalysis(analysisHistory: AnalysisHistory, model: Model, ctx: SchemaContext, annotate: boolean): Call[] {
+function encodeAnalysis(analysisHistory: AnalysisHistory, model: Model, ctx: SchemaContext, annotate: boolean, authored: Model): Call[] {
   const calls: Call[] = []
   const claimed = claimingCommand(analysisHistory)
   analysisHistory.commands.forEach((cmd, i) => {
@@ -30,13 +31,13 @@ function encodeAnalysis(analysisHistory: AnalysisHistory, model: Model, ctx: Sch
     // Declare the patterns this stage claims first, so the stage's own commands (e.g. DisplacementControl) can see them.
     for (const [tag, at] of claimed) {
       const pattern = model.patterns.get(tag)
-      if (at === i && pattern) calls.push(encodePattern(pattern, ctx, model, annotate))
+      if (at === i && pattern) calls.push(encodePattern(pattern, ctx, model, annotate, authored.patterns.get(tag)))
     }
     const earthquake = enabled && cmd.type === 'ANALYSIS_BLOCK' && cmd.blockId === 'run-earthquake-analysis'
     const groundTags = earthquake ? [...new Set(blockPatternTags(cmd.params).length ? blockPatternTags(cmd.params) : [...model.patterns.values()].filter((p) => p.patternType === 'UniformExcitation').map((p) => p.id))] : []
     for (const tag of groundTags) {
       const pattern = model.patterns.get(tag)
-      if (pattern) calls.push(encodePattern(pattern, ctx, model, annotate))
+      if (pattern) calls.push(encodePattern(pattern, ctx, model, annotate, authored.patterns.get(tag)))
     }
     if (annotate) calls.push(directive('analysis', { command: cmd }, 'begin'))
     if (enabled) {
@@ -55,11 +56,13 @@ export function scriptCalls(model: Model, analysisHistory: AnalysisHistory, anno
   const enabled = analysisHistory.commands.filter((c) => !c.disabled)
   const earthquake = enabled.some((c) => c.type === 'ANALYSIS_BLOCK' && c.blockId === 'run-earthquake-analysis')
   const authored = model
+  // The analysis model: areas meshed into shells, members split where they meet them (a project keeps the objects).
+  model = withAutoMesh(model).model
   if (earthquake) model = withLumpedBeamMass(model)
   const ctx: SchemaContext = { ndm: model.config?.ndm ?? 3, ndf: model.config?.ndf ?? 6 }
   const deferred = new Set(claimingCommand(analysisHistory).keys())
   if (earthquake) for (const p of model.patterns.values()) if (p.patternType === 'UniformExcitation') deferred.add(p.id)
-  return [{ fn: 'wipe', args: [] }, ...encodeModel(model, deferred, annotate ? { authored } : undefined), ...encodeAnalysis(analysisHistory, model, ctx, annotate)]
+  return [{ fn: 'wipe', args: [] }, ...encodeModel(model, deferred, annotate ? { authored } : undefined), ...encodeAnalysis(analysisHistory, model, ctx, annotate, authored)]
 }
 
 /** Renders the full Model + Analysis state as an executable OpenSeesPy (default) or OpenSees Tcl script. Saved projects (`lib/project`) add annotations to the same output. */

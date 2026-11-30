@@ -5,6 +5,7 @@ import { BufferAttribute, BufferGeometry, DoubleSide, Vector3, ShapeUtils, Vecto
 import type { ElementEntity, GeomTransfEntity, NodeEntity, PatternEntity, SectionEntity } from '@/app/types/model'
 import { alongTotal, loadDirection, shellAreaLoads, type ShellAreaLoad } from '@/app/lib/shellLoads'
 import { isJoistFloor } from '@/app/lib/floors'
+import { areaLoops, canonicalNormal, isArea, newell, planeAxes, unit, type V3 } from '@/app/lib/areas'
 import { rampColor } from '@/app/lib/shellContour'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { useAppStore } from '@/app/store/useAppStore'
@@ -162,10 +163,14 @@ function ShellLoadContour({ loads, patterns, nodeMap, elementMap }: { loads: Map
     for (const q of loads.values()) { min = Math.min(min, q.magnitude); max = Math.max(max, q.magnitude) }
     const position: number[] = [], color: number[] = [], owner: number[] = []
     for (const [tag, q] of loads) {
-      const xyz = elementMap.get(tag)!.nodes.map((n) => toVec3(nodeMap.get(n)?.coords ?? []))
+      const ele = elementMap.get(tag)!, area = isArea(ele.eleType)
+      const loops = (area ? areaLoops(ele) : [ele.nodes]).map((l) => l.map((n) => toVec3(nodeMap.get(n)?.coords ?? [])))
+      const xyz = loops.flat()
       const rgb = rampColor(max - min > 1e-12 * Math.max(1, max) ? (q.magnitude - min) / (max - min) : 0.5)
-      // A floor may be concave: triangulate its plan outline; shells are convex, a fan does.
-      const tris = isJoistFloor(elementMap.get(tag)!.eleType) ? ShapeUtils.triangulateShape(xyz.map((p) => new Vector2(p[0], p[1])), []) : xyz.slice(2).map((_, k) => [0, k + 1, k + 2])
+      // A floor may be concave: triangulate its plan outline; an area (any plane, with openings) in its own plane; shells are convex, a fan does.
+      const { u, v } = planeAxes(canonicalNormal(unit(newell(loops[0] as V3[]))))
+      const flat = (p: number[]) => new Vector2(p[0] * u[0] + p[1] * u[1] + p[2] * u[2], p[0] * v[0] + p[1] * v[1] + p[2] * v[2])
+      const tris = isJoistFloor(ele.eleType) ? ShapeUtils.triangulateShape(xyz.map((p) => new Vector2(p[0], p[1])), []) : area ? ShapeUtils.triangulateShape(loops[0].map(flat), loops.slice(1).map((l) => l.map(flat))) : xyz.slice(2).map((_, k) => [0, k + 1, k + 2])
       for (const [i, j, k] of tris) {
         for (const p of [xyz[i], xyz[j], xyz[k]]) { position.push(...p); color.push(...rgb) }
         owner.push(tag)
@@ -195,7 +200,7 @@ function ShellLoadContour({ loads, patterns, nodeMap, elementMap }: { loads: Map
       </mesh>
       {q && hover && (
         <Html position={hover.point} style={TOOLTIP_STYLE} zIndexRange={[20, 20]}>
-          {[`${isJoistFloor(elementMap.get(hover.tag)?.eleType ?? '') ? 'Floor' : 'Shell'} ${hover.tag}: ${fmt(q.magnitude)} ${loadDirection(q)}`, ...q.parts.map((p) => `${name(p.patternId)} · ${p.kind === 'pressure' ? 'pressure' : p.kind === 'floor' ? 'floor load' : 'self-weight'} ${fmt(alongTotal(p, q))}`)].join('\n')}
+          {[`${isJoistFloor(elementMap.get(hover.tag)?.eleType ?? '') ? 'Floor' : isArea(elementMap.get(hover.tag)?.eleType ?? '') ? 'Area' : 'Shell'} ${hover.tag}: ${fmt(q.magnitude)} ${loadDirection(q)}`, ...q.parts.map((p) => `${name(p.patternId)} · ${p.kind === 'pressure' ? 'pressure' : p.kind === 'floor' ? 'floor load' : 'self-weight'} ${fmt(alongTotal(p, q))}`)].join('\n')}
         </Html>
       )}
     </>
@@ -277,7 +282,7 @@ export function LoadsLayer({ patterns, nodeMap, elementMap, geomTransfs, section
     }
     let minLen = Infinity
     if (memberLoads.length) for (const e of elementMap.values()) {
-      if (isShell(e.eleType)) continue
+      if (isShell(e.eleType) || isArea(e.eleType)) continue
       const n1 = nodeMap.get(e.nodes[0]), n2 = nodeMap.get(e.nodes[1])
       const d = n1 && n2 ? Math.hypot(...[0, 1, 2].map((k) => (n2.coords[k] ?? 0) - (n1.coords[k] ?? 0))) : 0
       if (d > 1e-12) minLen = Math.min(minLen, d) // zero-length springs would collapse every box
