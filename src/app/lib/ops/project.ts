@@ -10,6 +10,8 @@ import type { ProjectDisplay, ProjectDocument } from '@/app/lib/project/types'
 import { serializeProject } from '@/app/lib/project/serialize'
 import { exportScript } from '@/app/lib/exportScript'
 import { matFoundationTemplate } from '@/app/lib/matTemplate'
+import { precastFrameTemplate } from '@/app/lib/precastFrame'
+import { coreFootingTemplate, spreadFootingsTemplate, strapFootingTemplate, wallFootingTemplate, type WallFootingParams } from '@/app/lib/footingTemplate'
 import { cantileverTemplate, frame3dTemplate, frameTemplate, momentCurvatureTemplate, plateTemplate, precastWallTemplate, towerTemplate, type CantileverParams, type FrameParams, type TowerParams } from '@/app/lib/templates'
 import type { PrecastWallParams } from '@/app/lib/precastWall'
 import { studBuildingTemplate } from '@/app/lib/studBuildingTemplate'
@@ -79,6 +81,7 @@ export type TemplateSpec =
   | { name: 'frame3d'; params: Parameters<typeof frame3dTemplate>[0] } | { name: 'plate'; params: Parameters<typeof plateTemplate>[0] }
   | { name: 'precastWall'; params: Partial<PrecastWallParams> } | { name: 'tower'; params: TowerParams }
   | { name: 'studBuilding'; params: Partial<StudBuildingParams> } | { name: 'studTests' } | { name: 'matFoundation' }
+  | { name: 'precastFrame' } | { name: 'spreadFootings' } | { name: 'coreFooting' } | { name: 'strapFooting' } | { name: 'wallFooting'; params: WallFootingParams }
   /** `sheets`: the stored drawing set's hash, when it could be fetched (`putPdf`); its sheets become underlays. */
   | { name: 'rowhouse'; sheets?: string | null }
   | { name: 'grid'; params: GridTemplateParams; units?: BaseUnits }
@@ -95,6 +98,11 @@ export function templateInit(t: TemplateSpec): InitParams {
     case 'precastWall': return { ...base(precastWallTemplate(t.params)), gridlines: undefined, ...SI }
     case 'tower': return { ...base(towerTemplate(t.params)), gridlines: undefined, ...SI }
     case 'matFoundation': return { ...base(matFoundationTemplate()), ...SI }
+    case 'precastFrame': return { ...base(precastFrameTemplate()), ...SI }
+    case 'spreadFootings': return { ...base(spreadFootingsTemplate()), ...SI }
+    case 'coreFooting': return { ...base(coreFootingTemplate()), ...SI }
+    case 'strapFooting': return { ...base(strapFootingTemplate()), ...SI }
+    case 'wallFooting': return { ...base(wallFootingTemplate(t.params)), gridlines: undefined, ...SI }
     case 'studBuilding': { const r = studBuildingTemplate(t.params); return { ndm: 3, ndf: 6, units: { length: 'mm', force: 'N', time: 's' }, ...MM, writes: r.writes, analysisCommands: r.analysisCommands, levels: r.levels, gridlines: r.gridlines } }
     case 'studTests': { const r = loadPathTemplate(); return { ...base(r), units: r.units, ...MM } }
     case 'rowhouse': { const r = rowhouseTemplate(); return { ...base(r), units: r.units, ...MM, ...(t.sheets ? { underlays: r.underlays(t.sheets) } : {}) } }

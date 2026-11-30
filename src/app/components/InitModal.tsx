@@ -6,7 +6,7 @@ import { Label } from '@/app/components/ui/label'
 import { Checkbox } from '@/app/components/ui/checkbox'
 import { Button } from '@/app/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
-import { ArrowLeft, FilePlus, FolderOpen } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FilePlus, FolderOpen } from 'lucide-react'
 import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { UNIT_PRESETS } from '@/app/lib/units/units'
 import { canImport, readScriptFile } from '@/app/lib/project/open'
@@ -32,6 +32,13 @@ import studBuildingImg from '@/app/assets/templates/studBuilding.png'
 import rowhouseImg from '@/app/assets/templates/rowhouse.png'
 import matFoundationImg from '@/app/assets/templates/matFoundation.png'
 import studTestsImg from '@/app/assets/templates/studTests.png'
+import precastFrameImg from '@/app/assets/templates/precastFrame.png'
+import spreadFootingsImg from '@/app/assets/templates/spreadFootings.png'
+import coreFootingImg from '@/app/assets/templates/coreFooting.png'
+import strapFootingImg from '@/app/assets/templates/strapFooting.png'
+import wallFootingImg from '@/app/assets/templates/wallFooting.png'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/app/components/ui/collapsible'
+import { WALL_FOOTING_DEFAULTS, type WallFootingParams } from '@/app/lib/footingTemplate'
 import { StudBuildingForm } from '@/app/components/StudBuildingForm'
 import { GridTemplateForm } from '@/app/components/GridTemplateForm'
 import { ROWHOUSE_PDF } from '@/app/lib/rowhouseTemplate'
@@ -40,7 +47,7 @@ import type { StudBuildingParams } from '@/app/types/model'
 
 const NO_UNITS = 'none'
 
-type Choice = 'new' | 'load' | 'grid' | 'momentCurvature' | 'cantilever' | 'frame' | 'frame3d' | 'plate' | 'precastWall' | 'tower' | 'studBuilding' | 'rowhouse' | 'studTests' | 'matFoundation'
+type Choice = 'new' | 'load' | 'grid' | 'momentCurvature' | 'cantilever' | 'frame' | 'frame3d' | 'plate' | 'precastWall' | 'tower' | 'studBuilding' | 'rowhouse' | 'studTests' | 'matFoundation' | 'precastFrame' | 'spreadFootings' | 'coreFooting' | 'strapFooting' | 'wallFooting'
 
 interface CardProps {
   title: string
@@ -50,6 +57,39 @@ interface CardProps {
   onClick?: () => void
   disabled?: boolean
 }
+
+/** The template gallery, in collapsible sections. */
+const TEMPLATE_SECTIONS: { title: string; cards: { choice: Choice; title: string; description: string; image: string }[] }[] = [
+  { title: 'Basic', cards: [
+    { choice: 'grid', title: 'Grid only', description: 'An empty model on grid lines and story levels you set up, ready to draw on.', image: gridImg },
+    { choice: 'cantilever', title: 'Cantilever Column', description: 'Single column of n elements in y, fixed base.', image: cantileverImg },
+    { choice: 'momentCurvature', title: 'Moment-Curvature', description: 'Two-node zerolength with fiber section (300×500mm, 4 Ø20 bars).', image: momentCurvatureImg },
+  ] },
+  { title: 'Frames', cards: [
+    { choice: 'frame', title: '2D Frame', description: 'Story-bay grid with columns and beams.', image: frame2dImg },
+    { choice: 'frame3d', title: '3D Frame', description: 'Story-bay grid in X and Y (Z up), elastic members, fixed base.', image: frame3dImg },
+  ] },
+  { title: 'Wood-Frame', cards: [
+    { choice: 'studBuilding', title: 'Stud-wall building', description: 'Multistorey light-frame box with floors, openings, anchorage and lateral loads.', image: studBuildingImg },
+    { choice: 'rowhouse', title: 'BC Rowhouse', description: 'Two-unit, two-storey wood-frame rowhouse from a real drawing set, with its plans as underlays.', image: rowhouseImg },
+    { choice: 'studTests', title: 'Stud-wall load paths', description: 'Twenty-two framing scenarios side by side (posts, headers, girders, transfers, waterfalls, a skewed room, a wall on cantilevered joists, a four-wall junction, joists between studs) to check against hand takedowns.', image: studTestsImg },
+  ] },
+  { title: 'Precast', cards: [
+    { choice: 'precastWall', title: 'Precast Wall', description: 'Panels joined by vertical connectors, on a bearing, dowel and friction base.', image: precastWallImg },
+    { choice: 'precastFrame', title: 'Precast portal frame', description: 'Columns cantilevered from socket foundations carrying beams pinned on corbels, under roof, snow and wind.', image: precastFrameImg },
+  ] },
+  { title: 'Concrete', cards: [
+    { choice: 'plate', title: 'Plate', description: 'Cantilever slab of shell elements (Z up) under self-weight and pressure.', image: plateImg },
+    { choice: 'tower', title: 'Tower', description: 'Large flat-slab building: frame plus meshed shell slabs at every level. A stress test.', image: towerImg },
+  ] },
+  { title: 'Foundations', cards: [
+    { choice: 'matFoundation', title: 'Mat foundation', description: 'A combined mat on compression-only soil springs with a C-shaped shear wall core on a thicker pad, a strap beam to a column on its own footing, and an overturning case that lifts one edge.', image: matFoundationImg },
+    { choice: 'spreadFootings', title: 'Spread footings', description: 'A one-storey frame on nine pad footings on compression-only soil; a lateral load rocks them.', image: spreadFootingsImg },
+    { choice: 'coreFooting', title: 'Core on a footing', description: 'Two C-shaped shear walls on one large footing; wind overturns the core and lifts the windward side.', image: coreFootingImg },
+    { choice: 'strapFooting', title: 'Strap footing', description: 'An exterior column at the edge of its pad, strapped to the interior column\'s pad to keep it level.', image: strapFootingImg },
+    { choice: 'wallFooting', title: 'Wall on a pad footing', description: 'A planar wall on its footing on soil springs, with wall, footing, soil and loads set in a form.', image: wallFootingImg },
+  ] },
+]
 
 function Card({ title, description, image, icon, onClick, disabled }: CardProps) {
   return (
@@ -174,6 +214,15 @@ function InitDialog() {
   ]
   const towerCount = useMemo(() => towerSize(tower), [tower])
 
+  // Wall on a pad footing
+  const [wallFooting, setWallFooting] = useState<WallFootingParams>(WALL_FOOTING_DEFAULTS)
+  const wallFootingFields: [Exclude<keyof WallFootingParams, 'compressionOnly'>, string, number, number][] = [
+    ['wallLength', 'Wall length (m)', 0.5, 0.5], ['wallHeight', 'Wall height (m)', 0.5, 0.5], ['wallThickness', 'Wall thickness (m)', 0.1, 0.05],
+    ['footingLength', 'Footing length (m)', 0.5, 0.5], ['footingWidth', 'Footing width (m)', 0.5, 0.25], ['footingThickness', 'Footing thickness (m)', 0.2, 0.1],
+    ['meshSize', 'Mesh size (m)', 0.05, 0.05], ['ks', 'Subgrade modulus ks (MN/m³)', 1, 5], ['dead', 'Dead load on top (kN/m)', 0, 10],
+    ['live', 'Live load on top (kN/m)', 0, 10], ['lateral', 'Lateral load at the top (kN)', 0, 25],
+  ]
+
   function select(c: Choice) {
     setChoice(c)
     setStep(2)
@@ -197,6 +246,8 @@ function InitDialog() {
     } else if (choice === 'rowhouse') void createRowhouse()
     else if (choice === 'studTests') runOp('template.apply', { name: 'studTests' })
     else if (choice === 'matFoundation') runOp('template.apply', { name: 'matFoundation' })
+    else if (choice === 'precastFrame' || choice === 'spreadFootings' || choice === 'coreFooting' || choice === 'strapFooting') runOp('template.apply', { name: choice })
+    else if (choice === 'wallFooting') runOp('template.apply', { name: 'wallFooting', params: wallFooting })
     else if (choice === 'tower') runOp('template.apply', { name: 'tower', params: tower })
   }
 
@@ -222,6 +273,11 @@ function InitDialog() {
     rowhouse: 'BC Rowhouse',
     studTests: 'Stud-wall load paths',
     matFoundation: 'Mat foundation on soil springs',
+    precastFrame: 'Precast portal frame',
+    spreadFootings: 'Spread footings',
+    coreFooting: 'Core on a footing',
+    strapFooting: 'Strap footing',
+    wallFooting: 'Wall on a pad footing',
   }
 
   return (
@@ -245,50 +301,19 @@ function InitDialog() {
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-1">Templates</p>
             {/* The templates scroll; the header and New / Load stay in view however short the window. */}
             <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Card title="Grid only" description="An empty model on grid lines and story levels you set up, ready to draw on." image={gridImg} onClick={() => select('grid')} />
-              <Card
-                title="Moment-Curvature"
-                description="Two-node zerolength with fiber section (300×500mm, 4 Ø20 bars)."
-                image={momentCurvatureImg}
-                onClick={() => select('momentCurvature')}
-              />
-              <Card
-                title="Cantilever Column"
-                description="Single column of n elements in y, fixed base."
-                image={cantileverImg}
-                onClick={() => select('cantilever')}
-              />
-              <Card
-                title="2D Frame"
-                description="Story-bay grid with columns and beams."
-                image={frame2dImg}
-                onClick={() => select('frame')}
-              />
-              <Card
-                title="3D Frame"
-                description="Story-bay grid in X and Y (Z up), elastic members, fixed base."
-                image={frame3dImg}
-                onClick={() => select('frame3d')}
-              />
-              <Card
-                title="Plate"
-                description="Cantilever slab of shell elements (Z up) under self-weight and pressure."
-                image={plateImg}
-                onClick={() => select('plate')}
-              />
-              <Card
-                title="Precast Wall"
-                description="Panels joined by vertical connectors, on a bearing, dowel and friction base."
-                image={precastWallImg}
-                onClick={() => select('precastWall')}
-              />
-              <Card title="Tower" description="Large flat-slab building: frame plus meshed shell slabs at every level. A stress test." image={towerImg} onClick={() => select('tower')} />
-              <Card title="Stud-wall building" description="Multistorey light-frame box with floors, openings, anchorage and lateral loads." image={studBuildingImg} onClick={() => select('studBuilding')} />
-              <Card title="BC Rowhouse" description="Two-unit, two-storey wood-frame rowhouse from a real drawing set, with its plans as underlays." image={rowhouseImg} onClick={() => select('rowhouse')} />
-              <Card title="Mat foundation" description="A combined mat on compression-only soil springs with a C-shaped shear wall core on a thicker pad, a strap beam to a column on its own footing, and an overturning case that lifts one edge." image={matFoundationImg} onClick={() => select('matFoundation')} />
-              <Card title="Stud-wall load paths" description="Twenty-two framing scenarios side by side (posts, headers, girders, transfers, waterfalls, a skewed room, a wall on cantilevered joists, a four-wall junction, joists between studs) to check against hand takedowns." image={studTestsImg} onClick={() => select('studTests')} />
-            </div>
+            {TEMPLATE_SECTIONS.map((section) => (
+              <Collapsible key={section.title} defaultOpen className="pb-2">
+                <CollapsibleTrigger className="group flex w-full items-center gap-1 py-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
+                  <ChevronRight className="size-3.5 transition-transform group-data-[panel-open]:rotate-90" />
+                  {section.title}<span className="font-normal">· {section.cards.length}</span>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-4">
+                    {section.cards.map((c) => <Card key={c.choice} title={c.title} description={c.description} image={c.image} onClick={() => select(c.choice)} />)}
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            ))}
             </div>
           </>
         )}
@@ -635,6 +660,53 @@ function InitDialog() {
                   <li>Not modelled yet: two-sided shear walls (SW2-B), the gable roof and wall self-weight.</li>
                 </ul>
                 {studError && <p className="text-xs text-destructive">{studError}</p>}
+              </div>
+            )}
+
+            {choice === 'wallFooting' && (
+              <div className="grid gap-4 py-2">
+                <div className="grid grid-cols-2 gap-3">
+                  {wallFootingFields.map(([key, label, min, step]) => (
+                    <div key={key} className="grid gap-1.5">
+                      <Label>{label}</Label>
+                      <Input type="number" value={wallFooting[key]} min={min} step={step} onChange={(e) => setWallFooting((p) => ({ ...p, [key]: Math.max(min, Number(e.target.value)) }))} />
+                    </div>
+                  ))}
+                </div>
+                <Label className="flex items-center gap-2 font-normal"><Checkbox checked={wallFooting.compressionOnly} onCheckedChange={(c) => setWallFooting((p) => ({ ...p, compressionOnly: !!c }))} />Compression-only soil (the footing can lift off)</Label>
+                <p className="text-xs text-muted-foreground">
+                  3D model (N, m, Z up): the wall is an area in the X–Z plane, centred on the footing (an area on soil springs); both are meshed when the model runs at the
+                  mesh size, sharing nodes along the wall's base. A beam along the wall top spreads the line loads; the lateral load acts in the wall's plane at one end of
+                  the top. Sliding springs hold the footing in plan. Dead and live are held, then the lateral load: see Contour › Bearing pressure.
+                </p>
+              </div>
+            )}
+
+            {(choice === 'precastFrame' || choice === 'spreadFootings' || choice === 'coreFooting' || choice === 'strapFooting') && (
+              <div className="grid gap-2 py-1 text-sm">
+                <p>{TEMPLATE_SECTIONS.flatMap((g) => g.cards).find((c) => c.choice === choice)?.description}</p>
+                <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-1">
+                  {choice === 'precastFrame' && <>
+                    <li>2D (N, m): three 12 m bays, 7 m precast columns fixed in socket foundations, 0.5 × 1.0 m beams on corbels.</li>
+                    <li>Each beam end has its own node tied to the column top in X and Y (equalDOF 1 2), so the beams are pinned: no moment reaches the columns.</li>
+                    <li>Dead (double tees and topping 4 kPa over an 8 m bay, plus the beams) and snow are held, then wind at the column tops; the columns resist it as cantilevers.</li>
+                  </>}
+                  {choice === 'spreadFootings' && <>
+                    <li>3D (N, m): a 2 × 2-bay, 4 m one-storey frame on nine square pad footings (2.2 m, 3.0 m under the interior column), 0.6 m thick.</li>
+                    <li>Each footing is an area object on compression-only soil springs (ks = 30 MN/m³), meshed at 0.4 m when the model runs; sliding springs at each column base hold the frame in plan.</li>
+                    <li>Gravity is held, then 180 kN per column in X rocks the footings: their windward edges lift. See Contour › Bearing pressure.</li>
+                  </>}
+                  {choice === 'coreFooting' && <>
+                    <li>3D (N, m): two C-shaped 0.3 m walls, 12 m tall (an area per leg), on a 12 × 10 × 1.5 m footing on compression-only springs (ks = 30 MN/m³), meshed at 0.5 m.</li>
+                    <li>Top beams carry 6 MN dead and 1.5 MN live from the floors; coupling beams span the 2 m opening between the Cs.</li>
+                    <li>Gravity is held, then 2.4 MN of wind at the top overturns the core: the windward part of the footing lifts and the pressure piles up under the leeward edge.</li>
+                  </>}
+                  {choice === 'strapFooting' && <>
+                    <li>3D (N, m): an exterior column on the property line at the edge of its 2.5 × 3 m pad, strapped (0.6 × 1.2 m beam) to the interior column's 3 × 3 m pad 7 m away.</li>
+                    <li>Both pads are 0.7 m area objects on compression-only springs (ks = 30 MN/m³), meshed at 0.25 m; the strap lies on them and bears on nothing between them.</li>
+                    <li>Dead and live are held, then a little wind. Compare the exterior pad's bearing pressure with and without the strap (delete it and run again).</li>
+                  </>}
+                </ul>
               </div>
             )}
 

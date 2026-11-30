@@ -137,13 +137,31 @@ if (want('studTests-card')) {
 // Mat foundation: run, then the settlement contour (displacement Z) on the deformed shape under overturning (the west edge lifted).
 if (want('matFoundation-card')) {
   const { ctx, page } = await studio('Mat foundation')
-  await hide(page, ['Nodes', 'Supports', 'Ground', 'Grids', 'Levels'])
+  await hide(page, ['Supports', 'Ground', 'Grids', 'Levels'])
   await run(page); await settle(page)
   await tab(page, 'Results')
   await ribbon(page, 'Contour').click(); await settle(page, 1200)
   await page.getByRole('combobox').filter({ hasText: /Bending Mx|Displacement/ }).first().click()
   await page.getByRole('option', { name: 'Displacement Z' }).click()
   await tab(page, 'View'); await frame(page, 0); await card(page, 'matFoundation-card')
+  await ctx.close()
+}
+
+// The other foundation templates: bearing pressure after the run (the last step); the precast frame as drawn.
+for (const [title, name, bearing, out] of [['Precast portal frame', 'precastFrame', false, 0], ['Spread footings', 'spreadFootings', true, 0], ['Core on a footing', 'coreFooting', true, 1], ['Strap footing', 'strapFooting', true, 2], ['Wall on a pad footing', 'wallFooting', true, 2]]) {
+  if (!want(`${name}-card`)) continue
+  const { ctx, page } = await studio(title)
+  await hide(page, ['Supports', 'Ground', 'Grids', 'Levels', ...(bearing ? [] : ['Extrude'])])
+  if (bearing) {
+    await run(page); await settle(page)
+    await tab(page, 'Results')
+    await ribbon(page, 'Contour').click(); await settle(page, 1200)
+    await page.getByRole('button', { name: 'Last step' }).click(); await settle(page, 800)
+    await page.getByRole('combobox').filter({ hasText: /Bending Mx|Displacement|Bearing/ }).first().click()
+    await page.getByRole('option', { name: /Bearing pressure/ }).click()
+    await tab(page, 'View')
+  }
+  await frame(page, out); await card(page, `${name}-card`)
   await ctx.close()
 }
 
