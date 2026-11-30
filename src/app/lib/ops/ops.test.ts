@@ -205,3 +205,26 @@ describe('area objects', () => {
     expect(executeOp(c, 'draw.area', { template: { ...template, secTag: 9 }, points: [[0, 0, 0], [1, 0, 0], [1, 1, 0]] }).diagnostics?.[0].message).toMatch(/ElasticMembranePlateSection/)
   })
 })
+
+describe('springs and auto mesh', () => {
+  it('assigns and removes soil springs on members, frame auto mesh, and node springs', () => {
+    let c = run(ctxOf(frame()), 'assign.soil', { elements: [2], kind: 'line', spring: { k: 50, behavior: 'compression', dir: 'z' } })
+    expect(c.project.model.elements.get(2)!.args.soil).toEqual({ k: 50, behavior: 'compression', dir: 'z' })
+    expect(executeOp(c, 'assign.soil', { elements: [2], kind: 'area', spring: { k: 50, behavior: 'linear' } }).diagnostics?.[0].message).toMatch(/areas or shells/)
+    c = run(c, 'assign.soil', { elements: [2], kind: 'line', spring: null })
+    expect(c.project.model.elements.get(2)!.args.soil).toBeUndefined()
+    c = run(c, 'assign.frameMesh', { elements: [1, 2], atIntersections: true, maxLength: 1 })
+    expect(c.project.model.elements.get(2)!.args.autoMesh).toEqual({ atIntersections: true, maxLength: 1 })
+    c = run(c, 'assign.frameMesh', { elements: [1], atIntersections: false, off: true })
+    expect(c.project.model.elements.get(1)!.args.autoMesh).toBeUndefined()
+    const before = c.project.model
+    c = run(c, 'assign.nodeSpring', { nodes: [3], k: 1e4, dir: 'z', behavior: 'compression' })
+    const spring = [...c.project.model.elements.values()].find((e) => e.eleType === 'zeroLength')!
+    const ground = spring.nodes[0]
+    expect(before.nodes.has(ground)).toBe(false)
+    expect(c.project.model.nodes.get(ground)!.coords).toEqual(c.project.model.nodes.get(3)!.coords)
+    expect(c.project.model.fixes.get(ground)!.dofs).toEqual([1, 2, 3, 4, 5, 6])
+    expect(c.project.model.materials.get((spring.args.mat as number[])[0])).toMatchObject({ matType: 'ENT', args: { e: 1e4 }, usage: 'force-deformation' })
+    expect(spring.args.dir).toEqual([3])
+  })
+})

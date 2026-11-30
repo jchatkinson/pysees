@@ -32,6 +32,9 @@ export interface EncodeAnnotation { authored: Model }
 /** A generated block: `header` is the authoritative authored definition; the enclosed calls are only the executable equivalent, skipped when opening. */
 const generated = (header: Record<string, unknown>, enclosed: Call[]): Call[] => [directive('generated', header, 'begin'), ...enclosed, directive('generated', undefined, 'end')]
 
+/** Element args only PySees reads (not part of any OpenSees command): saved in the element's entity annotation. */
+const APP_ARGS = ['autoMesh', 'soil'] as const
+
 const byId = <T extends { id: number }>(m: Map<number, T>) => [...m.values()].sort((a, b) => a.id - b.id)
 
 /** A schema-described command from a stored entity. `type` restores the schema's discriminator for entities that predate it in `args`. */
@@ -194,6 +197,8 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
       continue
     }
     const call = schemaCall(m.kind === 'nD' ? 'nDMaterial' : 'uniaxialMaterial', m.matType, m.args, ctx)
+    // A soil spring's material (made at compile): skipped on opening.
+    if (annotate && !annotate.authored.materials.has(m.id)) { calls.push(...generated({ kind: 'autoMesh', writes: [] }, [call])); continue }
     if (annotate && m.usage) call.before = [directive('entity', { kind: 'material', id: m.id, usage: m.usage })]
     calls.push(call)
   }
@@ -219,6 +224,7 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
   for (const gt of byId(model.geomTransfs)) calls.push(schemaCall('geomTransf', gt.transfType, gt.args, ctx))
   for (const bi of byId(model.beamIntegrations)) calls.push(schemaCall('beamIntegration', bi.intType, bi.args, ctx))
   const studWalls = studWallExport(model)
+  const derivedOwners = new Set([...model.elements.values()].filter(isMeshPiece).map(meshOwner))
   for (const e of byId(model.elements)) {
     if (isStudWall(e.eleType) || isDiaphragm(e.eleType) || isJoistFloor(e.eleType)) {
       // A joist floor has no OpenSees counterpart (its loads are exported as wall reactions); a project keeps it in a generated block.
@@ -226,19 +232,22 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
       calls.push(...(annotate ? generated({ kind: 'carapaceOnly', writes: [{ kind: 'element', entity: e }] }, shells) : shells))
       continue
     }
-    // An area object, or a member split where it meets one: its pieces in one block, headed by the object as authored.
+    // An area object, or a member split where it meets one or with soil springs: its pieces in one block, headed by the object as authored.
     const owner = meshOwner(e), object = annotate?.authored.elements.get(owner)
-    if (annotate && object && (isArea(object.eleType) || isMeshPiece(e) || JSON.stringify(object.nodes) !== JSON.stringify(e.nodes))) {
+    if (annotate && object && (isArea(object.eleType) || derivedOwners.has(owner))) {
       if (e.id === owner || !model.elements.has(owner)) calls.push(...generated({ kind: 'autoMesh', writes: [{ kind: 'element', entity: object }] }, byId(model.elements).filter((x) => meshOwner(x) === owner).flatMap((x) => elementCalls(x, ctx).calls)))
       continue
     }
     const { calls: own, call } = elementCalls(e, ctx)
     if (!call) { calls.push(...own); continue }
+    // PySees-only args (auto mesh, soil springs) ride in the element's annotation.
+    const app = Object.fromEntries(APP_ARGS.filter((k) => e.args[k] !== undefined).map((k) => [k, e.args[k]]))
+    if (annotate && Object.keys(app).length) call.before = [directive('entity', { kind: 'element', id: e.id, args: app })]
     // Coulomb friction is a Carapace feature (shear that slides against the normal force on the same element); OpenSees' zeroLength has none.
     if (e.eleType === 'zeroLength' && e.args.friction !== undefined && e.args.friction !== null) {
       if (annotate) {
         call.comment = 'Friction is kept in the project annotation; OpenSees would read this element without it.'
-        call.before = [directive('entity', { kind: 'element', id: e.id, friction: e.args.friction })]
+        call.before = [directive('entity', { kind: 'element', id: e.id, friction: e.args.friction, ...(Object.keys(app).length ? { args: app } : {}) })]
       } else call.comment = 'WARNING: this element has Coulomb friction, which OpenSees cannot represent here; it is written without it.'
     }
     const authored = annotate?.authored.elements.get(e.id)
@@ -281,7 +290,8 @@ function encodeRest(model: Model, calls: Call[], ctx: SchemaContext, deferredPat
     const dofs = [...(authored?.dofs ?? []), ...extra]
     const call: Call = { fn: 'fix', args: [id, ...Array.from({ length: ctx.ndf }, (_, i) => (dofs.includes(i + 1) ? 1 : 0))] }
     // DOFs nothing stiffens once stud walls are shells (OpenSees would be singular); a project restores only the authored fix.
-    if (!extra.length) calls.push(call)
+    if (annotate && !annotate.authored.fixes.has(id) && !extra.length) calls.push(...generated({ kind: 'autoMesh', writes: [] }, [call])) // a soil spring's ground
+    else if (!extra.length) calls.push(call)
     else {
       call.comment = `Also fixes DOF ${extra.join(', ')}, which no element stiffens in the OpenSees stand-in for the stud walls.`
       calls.push(...(annotate ? generated({ kind: 'carapaceOnly', writes: authored ? [{ kind: 'fix', entity: authored }] : [] }, [call]) : [call]))

@@ -4,7 +4,9 @@ import { assignDiaphragms, copySelection, divideMembers, memberLoadWrite, mergeN
 import { meshShells, type MeshOptions } from '@/app/lib/editor/meshShells'
 import { DrawBatch, isFrameTemplate, supportDofs, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
 import { deriveProperties, templateKey, templateOf } from '@/app/lib/editor/properties'
-import { applyModelWrites } from '@/app/lib/modelWrite'
+import { applyModelWrite, applyModelWrites } from '@/app/lib/modelWrite'
+import { takesSoil, type SoilSpring } from '@/app/lib/soilSprings'
+import { isArea } from '@/app/lib/areas'
 import { assignFlexibleDiaphragms, removeFlexibleDiaphragms } from '@/app/lib/diaphragms'
 import { error, plural, type Diagnostic, type OpContext, type OpDef, type SceneSelection } from './types'
 
@@ -80,6 +82,51 @@ export const assignFrameMesh = op<{ elements: number[]; atIntersections: boolean
   },
 })
 const isFrameMember = (m: Model, id: number) => { const e = m.elements.get(id); return !!e && e.nodes.length === 2 && (/BeamColumn$/i.test(e.eleType) || /^truss$/i.test(e.eleType)) }
+
+/** Soil springs (`lib/soilSprings.ts`) on the selected areas and shells (`area`: a subgrade modulus) or members (`line`: per length),
+ * made at the mesh nodes when the model runs; null removes them. */
+export const assignSoil = op<{ elements: number[]; kind: 'area' | 'line'; spring: SoilSpring | null }>({
+  id: 'assign.soil', label: 'Soil springs', tip: 'Winkler soil springs on the selected areas, shells or members (a subgrade modulus, made at the mesh nodes when the model runs)', history: 'snapshot',
+  enabled: (c) => (scene(c).elements.some((id) => { const e = c.project.model.elements.get(id); return !!e && takesSoil(e) }) ? true : 'Select areas, shells or members first.'),
+  validate: (c, p) => [...(soilTargets(c.project.model, p.elements, p.kind).length ? [] : [error(p.kind === 'area' ? 'Select areas or shells first.' : 'Select members first.', 'elements')]),
+    ...(p.spring === null || p.spring.k > 0 ? [] : [error('The modulus must be positive.', 'spring')]),
+    ...(p.spring && p.kind === 'line' && p.spring.dir === 'normal' ? [error('A member spring acts along a global axis.', 'spring')] : [])],
+  apply: ({ project: { model } }, p) => {
+    const elements = new Map(model.elements), ids = soilTargets(model, p.elements, p.kind)
+    for (const id of ids) {
+      const e = elements.get(id)!
+      const { soil: _s, ...rest } = e.args
+      void _s
+      elements.set(id, { ...e, args: p.spring ? { ...rest, soil: p.spring } : rest })
+    }
+    return { project: { model: { ...model, elements } }, message: `${p.spring ? 'Soil springs on' : 'Soil springs removed from'} ${plural(ids.length, p.kind === 'area' ? 'surface element' : 'member')}.` }
+  },
+})
+const soilTargets = (m: Model, ids: number[], kind: 'area' | 'line') => ids.filter((id) => { const e = m.elements.get(id); return !!e && takesSoil(e) && (kind === 'area') === (e.nodes.length !== 2 || isArea(e.eleType)) })
+
+/** A spring from each selected node to a new fixed node at its place (a zero-length with an Elastic, or ENT for compression only, of
+ * stiffness `k`): compression is the node moving toward the negative side of the axis. Stored as ordinary elements. */
+export const assignNodeSpring = op<{ nodes: number[]; k: number; dir: 'x' | 'y' | 'z'; behavior: 'linear' | 'compression' }, number[]>({
+  id: 'assign.nodeSpring', label: 'Node springs', tip: 'A spring from each selected node to the ground (a zero-length element to a fixed node at its place)', history: 'snapshot',
+  enabled: (c) => (scene(c).nodes.length ? true : 'Select nodes first.'),
+  validate: (c, p) => [...some(p.nodes, 'nodes', 'nodes'), ...(p.k > 0 ? [] : [error('The stiffness must be positive.', 'k')]), ...(p.dir === 'z' && ndmOf(c.project.model) !== 3 ? [error('A 2D model has no z.', 'dir')] : [])],
+  apply: ({ project: { model } }, p) => {
+    let m = model
+    const type = p.behavior === 'compression' ? 'ENT' : 'Elastic'
+    let mat = [...m.materials.values()].find((x) => x.matType === type && Number(x.args.e) === p.k && x.usage === 'force-deformation' && Object.keys(x.args).every((k) => ['matTag', 'matType', 'e', 'type'].includes(k)))?.id
+    if (mat === undefined) { mat = m.nextIds.material; m = applyModelWrite(m, { kind: 'material', entity: { id: mat, kind: 'uniaxial', matType: type, args: { matTag: mat, matType: type, e: p.k }, usage: 'force-deformation' } }) }
+    const ndf = m.config?.ndf ?? 6, made: number[] = []
+    for (const id of nodesOf(m, p.nodes)) {
+      const ground = m.nextIds.node
+      m = applyModelWrite(m, { kind: 'node', entity: { id: ground, coords: [...m.nodes.get(id)!.coords] } })
+      m = applyModelWrite(m, { kind: 'fix', entity: { nodeId: ground, dofs: Array.from({ length: ndf }, (_, i) => i + 1) } })
+      const eid = m.nextIds.element
+      m = applyModelWrite(m, { kind: 'element', entity: { id: eid, eleType: 'zeroLength', nodes: [ground, id], args: { mat: [mat], dir: [['x', 'y', 'z'].indexOf(p.dir) + 1] } } })
+      made.push(eid)
+    }
+    return { project: { model: m }, output: made, message: `Springs on ${plural(made.length, 'node')}.` }
+  },
+})
 
 export const editMesh = op<{ elements: number[]; options: MeshOptions }, number[]>({
   id: 'edit.mesh', label: 'Mesh', tip: 'Mesh the selected shells: n × n or to a target size, quads or triangles, optionally connected to members crossing them', history: 'snapshot',

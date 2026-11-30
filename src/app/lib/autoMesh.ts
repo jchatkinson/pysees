@@ -31,15 +31,10 @@ export interface AutoMesh {
 
 const cache = new WeakMap<Model, AutoMesh>()
 
-/** The object a derived element came from (itself for anything authored). */
-export const meshOwner = (e: ElementEntity): number => (typeof e.args.meshOf === 'number' ? e.args.meshOf : e.id)
-export const isMeshPiece = (e: ElementEntity) => typeof e.args.meshOf === 'number'
-/** The authored object an element id of the analysis model stands for (picking a meshed shell or a member piece in results selects it). */
-export function objectOf(model: Model, id: number): number {
-  if (model.elements.has(id)) return id
-  const e = withAutoMesh(model).model.elements.get(id)
-  return e ? meshOwner(e) : id
-}
+/** The object a derived element came from: a mesh piece's area or member, a soil spring's area, shell or member (itself for anything
+ * authored). */
+export const meshOwner = (e: ElementEntity): number => (typeof e.args.meshOf === 'number' ? e.args.meshOf : typeof e.args.springOf === 'number' ? e.args.springOf : e.id)
+export const isMeshPiece = (e: ElementEntity) => typeof e.args.meshOf === 'number' || typeof e.args.springOf === 'number'
 
 interface AreaGeo { e: ElementEntity; a: AreaArgs; outline: V3[]; holes: V3[][]; n: V3 }
 interface Plane { n: V3; d: number; o: V3; u: V3; v: V3; areas: AreaGeo[] }

@@ -58,8 +58,18 @@ const areaFixture = (): Fixture => {
   return { name: 'area slab', model, history: { commands: [recorder, gravity], cursor: 1 } }
 }
 
+/** The area slab on compression-only soil springs, its beam on line springs and meshed at compile into pieces under 10 (so not
+ * split by that), and a node spring. */
+const soilFixture = (): Fixture => {
+  const f = areaFixture()
+  const elements = new Map(f.model.elements)
+  elements.set(1, { ...elements.get(1)!, args: { ...elements.get(1)!.args, soil: { k: 5000, behavior: 'compression' } } })
+  elements.set(2, { ...elements.get(2)!, args: { ...elements.get(2)!.args, autoMesh: { atIntersections: true, maxLength: 10 }, soil: { k: 50, behavior: 'linear', dir: 'z' } } })
+  return { ...f, name: 'soil slab', model: { ...f.model, elements } }
+}
+
 describe('save then open restores the authored project', () => {
-  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture()])('$name', (f) => {
+  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture(), soilFixture()])('$name', (f) => {
     const doc = docOf(f)
     const { project } = roundTrip(doc)
     expect(state(project)).toEqual(state(doc))
@@ -208,6 +218,16 @@ describe('area objects', () => {
   })
 })
 
+describe('soil springs', () => {
+  it('save the springs on the objects, the made springs in generated blocks, and members\' PySees-only args', () => {
+    const f = soilFixture()
+    const { project, text } = roundTrip(docOf(f))
+    expect(state({ ...docOf(f), model: project.model }).model).toEqual(state(docOf(f)).model)
+    expect(text).toContain("ops.element('zeroLength'")
+    expect(text).toContain("ops.uniaxialMaterial('ENT'")
+  })
+})
+
 describe('invalid projects block opening', () => {
   const good = () => serializeProject(docOf(earthquakeFixture()))
   const bad = (text: string) => { const r = parseProject(text); expect(r.project).toBeUndefined(); return r.diagnostics.filter((d) => d.severity === 'error') }
@@ -248,7 +268,7 @@ describe('opening files', () => {
 })
 
 describe.skipIf(!opensesAvailable)('saved scripts run in real OpenSeesPy', () => {
-  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture()])('$name', (f) => {
+  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture(), soilFixture()])('$name', (f) => {
     const doc = docOf(f)
     const saved = runOpenSees(serializeProject(doc)), plainRun = runOpenSees(exportScript(f.model, f.history))
     expect(saved.failures, saved.stderr).toEqual([])

@@ -33,6 +33,8 @@ export const CATEGORIES = {
   forcePerLength: { label: 'Force / length (line load, stiffness)', dim: { L: -1, F: 1, T: 0 } },
   stress: { label: 'Stress, pressure', dim: { L: -2, F: 1, T: 0 } },
   unitWeight: { label: 'Unit weight', dim: { L: -3, F: 1, T: 0 } },
+  subgradeModulus: { label: 'Subgrade modulus (area spring)', dim: { L: -3, F: 1, T: 0 } },
+  lineStiffness: { label: 'Line spring (per length)', dim: { L: -2, F: 1, T: 0 } },
   mass: { label: 'Mass', dim: { L: -1, F: 1, T: 2 } },
   massPerLength: { label: 'Mass / length', dim: { L: -2, F: 1, T: 2 } },
   density: { label: 'Mass density', dim: { L: -4, F: 1, T: 2 } },
@@ -64,6 +66,9 @@ function compoundSymbol(dim: Dim, l: string, f: string, t: string): string {
 const sameDim = (a: Dim, b: Dim) => a.L === b.L && a.F === b.F && a.T === b.T
 const siOf = (dim: Dim, l: number, f: number, t: number) => l ** dim.L * f ** dim.F * t ** dim.T
 
+/** Categories that share a dimension with a stress but read as a product (a line spring in kN/m², not kPa). */
+const NO_ALIAS: readonly Category[] = ['lineStiffness']
+
 /** Named units that are not just a product of the three (ksi, MPa, tonne, ...). */
 const ALIASES: Unit[] = [
   { sym: 'Pa', dim: CATEGORIES.stress.dim, si: 1 }, { sym: 'kPa', dim: CATEGORIES.stress.dim, si: 1e3 }, { sym: 'MPa', dim: CATEGORIES.stress.dim, si: 1e6 }, { sym: 'GPa', dim: CATEGORIES.stress.dim, si: 1e9 },
@@ -86,7 +91,7 @@ const PLAIN: Record<'length' | 'force' | 'time', Unit[]> = {
 export function unitOptions(cat: Category): Unit[] {
   if (cat === 'length' || cat === 'force') return PLAIN[cat]
   const dim: Dim = CATEGORIES[cat].dim
-  const aliases = ALIASES.filter((a) => sameDim(a.dim, dim))
+  const aliases = NO_ALIAS.includes(cat) ? [] : ALIASES.filter((a) => sameDim(a.dim, dim))
   if (cat === 'time') return [...PLAIN.time, ...aliases]
   const products: Unit[] = []
   for (const l of LENGTH_UNITS) for (const f of FORCE_UNITS) {
@@ -104,7 +109,7 @@ export function derivedUnit(cat: Category, l: LengthUnit, f: ForceUnit, t: TimeU
   if (cat === 'length') return PLAIN.length.find((u) => u.sym === l)!
   if (cat === 'force') return PLAIN.force.find((u) => u.sym === f)!
   if (cat === 'time') return PLAIN.time[0]
-  const alias = ALIASES.find((a) => sameDim(a.dim, dim) && a.sym !== 'g' && Math.abs(a.si / si - 1) < 1e-9)
+  const alias = NO_ALIAS.includes(cat) ? undefined : ALIASES.find((a) => sameDim(a.dim, dim) && a.sym !== 'g' && Math.abs(a.si / si - 1) < 1e-9)
   return alias ?? { sym: compoundSymbol(dim, l, f, t), dim, si }
 }
 

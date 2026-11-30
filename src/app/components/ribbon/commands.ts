@@ -85,7 +85,7 @@ const quickOk = (s: AppStore, tool: 'quickBeam' | 'quickColumn') => {
 }
 const hasSelection = (s: AppStore) => hasModel(s) && s.selectedNodeIds.length + s.selectedElementIds.length > 0
 /** The operation each Edit / Assign dialog gathers parameters for. */
-export const EDIT_DIALOG_OPS: Record<EditDialogKind, OpId> = { move: 'edit.move', copy: 'edit.copy', mirror: 'edit.mirror', divide: 'edit.divide', mesh: 'edit.mesh', frameMesh: 'assign.frameMesh', nodalLoad: 'assign.nodalLoad', memberLoad: 'assign.memberLoad' }
+export const EDIT_DIALOG_OPS: Record<EditDialogKind, OpId> = { move: 'edit.move', copy: 'edit.copy', mirror: 'edit.mirror', divide: 'edit.divide', mesh: 'edit.mesh', frameMesh: 'assign.frameMesh', soil: 'assign.soil', nodeSpring: 'assign.nodeSpring', nodalLoad: 'assign.nodalLoad', memberLoad: 'assign.memberLoad' }
 const opOk = (s: AppStore, id: OpId) => opEnabled(opContext(s), id) === true
 const dialog = (kind: EditDialogKind, label: string, icon: LucideIcon, hotkey?: string[], extra: (s: AppStore) => boolean = () => true): RibbonCommand => {
   const op = EDIT_DIALOG_OPS[kind]
@@ -144,6 +144,8 @@ const COMMAND_TABLE = {
   editDivide: dialog('divide', 'Divide', Scissors, ['shift+d']),
   editMesh: dialog('mesh', 'Mesh', Grid2x2Plus, ['shift+h'], (s) => s.selectedElementIds.some((id) => isShell(s.model.elements.get(id)?.eleType ?? ''))),
   editFrameMesh: dialog('frameMesh', 'Auto mesh', Spline, ['shift+k']),
+  assignSoil: dialog('soil', 'Soil springs', Waves, ['shift+o']),
+  assignNodeSpring: dialog('nodeSpring', 'Node springs', ArrowDownToDot, ['shift+p']),
   editMerge: opCommand('edit.merge', Merge, { hotkey: ['shift+j'] }),
   assignNodalLoad: dialog('nodalLoad', 'Nodal', ArrowDownToDot, ['shift+n']),
   assignMemberLoad: dialog('memberLoad', 'Member', ArrowDownWideNarrow, ['shift+l']),
@@ -184,7 +186,7 @@ const COMMAND_TABLE = {
   zoomOut: { id: 'zoomOut', label: 'Zoom out', icon: ZoomOut, hotkey: ['-'], run: (s) => s.requestViewportAction('zoomOut') },
   fit: { id: 'fit', label: 'Fit', icon: Maximize2, tip: 'Zoom to fit the view', hotkey: ['f'], run: (s) => s.requestViewportAction('fit') },
   showExtruded: viewToggle('extruded', 'Extrude', Cuboid, 'Extruded view: members at their section shape, shells at their thickness', ['x']),
-  showAnalysisMesh: { ...viewToggle('showAnalysisMesh', 'Mesh', Grid3x3, 'Show the shells areas are meshed into when the model runs', ['shift+g']), visible: (s) => [...s.model.elements.values()].some((e) => e.eleType === 'area') },
+  showAnalysisMesh: { ...viewToggle('showAnalysisMesh', 'Analysis', Grid3x3, 'Show what the model becomes when it runs: the shells areas are meshed into, where members split, and soil springs', ['shift+g']), visible: (s) => [...s.model.elements.values()].some((e) => e.eleType === 'area' || e.args.autoMesh !== undefined || e.args.soil !== undefined) },
   showNodes: viewToggle('showNodes', 'Nodes', CircleDot),
   showElements: viewToggle('showElements', 'Elements', Minus),
   showSupports: viewToggle('showSupports', 'Supports', Anchor),
@@ -264,7 +266,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection', 'isolate'], custom: 'selectBy' },
     { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'editMerge'] },
     { label: 'Assign loads', commands: ['assignNodalLoad', 'assignMemberLoad'] },
-    { label: 'Supports', commands: ['assignSupport', 'removeSupport', 'diaphragmRigid', 'diaphragmRemove'] },
+    { label: 'Supports', commands: ['assignSupport', 'removeSupport', 'assignSoil', 'assignNodeSpring', 'diaphragmRigid', 'diaphragmRemove'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },
   ] },
   { id: 'view', label: 'View', groups: [

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ElementEntity, Model } from '@/app/types/model'
 import { areaArgs, areaLoops, areaOf, type AreaArgs } from '@/app/lib/areas'
 import { withAutoMesh } from '@/app/lib/autoMesh'
+import { soilOf } from '@/app/lib/soilSprings'
 import { sectionName } from '@/app/lib/editor/properties'
 import { fmt } from '@/app/lib/studWallForm'
 import { useUnits } from '@/app/lib/units/useUnits'
@@ -11,6 +12,11 @@ import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 
+const soilText = (e: ElementEntity, u: UnitContext) => {
+  const s = soilOf(e)
+  if (!s) return 'none (Edit › Soil springs)'
+  return `${fmt(u.toDisplay('subgradeModulus', s.k))}${u.active ? ` ${u.symbol('subgradeModulus')}` : ''}, ${s.behavior === 'compression' ? 'compression only' : 'both ways'}, along ${s.dir && s.dir !== 'normal' ? s.dir.toUpperCase() : 'the normal'}`
+}
 const Row = ({ k, v }: { k: string; v: string }) => <><span className="text-muted-foreground">{k}</span><span className="tabular-nums">{v}</span></>
 
 /** A pattern's pressure on exactly this area (the first `Shell pressure` load listing only it), or undefined. */
@@ -97,6 +103,7 @@ function AreaEditor({ element }: { element: ElementEntity }) {
         <Row k="Area" v={`${fmt(u.toDisplay('area', areaOf(model, element)))}${u.active ? ` ${u.symbol('area')}` : ''}`} />
         <Row k="Corners" v={String(loops[0].length)} />
         <Row k="Openings" v={String(loops.length - 1)} />
+        <Row k="Soil springs" v={soilText(element, u)} />
         <Row k="Analysis mesh" v={pieces.length ? `${shellCount.filter((t) => t === 'ShellMITC4').length} quads, ${shellCount.filter((t) => t === 'ShellDKGT').length} triangles` : '—'} />
       </div>
       {problems.map((p) => <p key={p.message} className={p.severity === 'error' ? 'text-destructive' : 'text-amber-700'}>{p.message}</p>)}

@@ -2,7 +2,7 @@ import type { Model } from '@/app/types/model'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
 import type { SchemaContext } from '@/app/types/schema'
 import { withLumpedBeamMass } from '@/app/lib/beamMass'
-import { withAutoMesh } from '@/app/lib/autoMesh'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { blockPatternTags, resolveAnalysisCommand } from '@/app/lib/analysisBlocks'
 import { encodeModel, encodeOps, encodePattern } from '@/app/lib/commands/encode'
 import { directive } from '@/app/lib/project/annotations'
@@ -56,8 +56,8 @@ export function scriptCalls(model: Model, analysisHistory: AnalysisHistory, anno
   const enabled = analysisHistory.commands.filter((c) => !c.disabled)
   const earthquake = enabled.some((c) => c.type === 'ANALYSIS_BLOCK' && c.blockId === 'run-earthquake-analysis')
   const authored = model
-  // The analysis model: areas meshed into shells, members split where they meet them (a project keeps the objects).
-  model = withAutoMesh(model).model
+  // The analysis model: areas meshed into shells, members split where they meet them, soil springs (a project keeps the objects).
+  model = withAnalysisModel(model).model
   if (earthquake) model = withLumpedBeamMass(model)
   const ctx: SchemaContext = { ndm: model.config?.ndm ?? 3, ndf: model.config?.ndf ?? 6 }
   const deferred = new Set(claimingCommand(analysisHistory).keys())

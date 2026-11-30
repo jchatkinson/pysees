@@ -146,9 +146,11 @@ export function parseProject(text: string): ImportResult {
         model = { ...model, sections: new Map(model.sections).set(section.id, { ...section, args, ...(hasTemplate ? { template: data.template as unknown as SectionTemplateMeta } : {}) }) }
       }
     } else if (data.kind === 'element') {
+      // Coulomb friction (a zeroLength), and PySees-only args (auto mesh, soil springs).
       const element = isInt(data.id) ? model.elements.get(data.id) : undefined
-      if (!element || element.eleType !== 'zeroLength' || !isRec(data.friction)) error(`Element annotation does not match a zeroLength element (id ${String(data.id)}).`, line)
-      else model = { ...model, elements: new Map(model.elements).set(element.id, { ...element, args: { ...element.args, friction: data.friction } }) }
+      const friction = data.friction !== undefined, extra = data.args !== undefined
+      if (!element || (!friction && !extra) || (friction && (element.eleType !== 'zeroLength' || !isRec(data.friction))) || (extra && !isRec(data.args))) error(`Element annotation does not match its element (id ${String(data.id)}).`, line)
+      else model = { ...model, elements: new Map(model.elements).set(element.id, { ...element, args: { ...element.args, ...(friction ? { friction: data.friction } : {}), ...(extra ? (data.args as Rec) : {}) } }) }
     } else if (data.kind === 'material') {
       const material = isInt(data.id) ? model.materials.get(data.id) : undefined
       if (!material || material.kind !== 'uniaxial' || !(MATERIAL_USAGES as readonly unknown[]).includes(data.usage)) error(`Material annotation does not match a uniaxial material (id ${String(data.id)}).`, line)

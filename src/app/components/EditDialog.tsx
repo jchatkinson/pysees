@@ -20,6 +20,8 @@ const TITLES: Record<EditDialogKind, [string, string]> = {
   mirror: ['Mirror', 'Copy the selection reflected across a plane.'],
   divide: ['Divide members', 'Split each selected member into equal parts. Element loads move to the parts.'],
   mesh: ['Mesh shells', 'Re-mesh the selected shells. Selected neighbours keep sharing their nodes; element loads move to the parts.'],
+  soil: ['Soil springs', 'Winkler springs on the selected areas and shells (a subgrade modulus) or members (per length), made at the analysis mesh nodes when the model runs: each node gets the modulus times its tributary area or length, to a fixed ground node. Compression-only springs let the structure lift off.'],
+  nodeSpring: ['Node springs', 'A spring from each selected node to a new fixed node at its place (a zero-length element). Compression-only resists the node moving toward the negative side of the axis.'],
   frameMesh: ['Auto mesh members', 'Split the selected members when the model runs (they stay whole here): where other auto-meshed members cross them and nodes lie on them, and into pieces no longer than a maximum length. Areas always split the members that meet them.'],
   nodalLoad: ['Nodal load', 'Add a load to each selected node in a load pattern (global directions).'],
   memberLoad: ['Member load', 'Add a uniform load on the selected members in a load pattern (local axes: wy, wz across, wx along).'],
@@ -71,6 +73,16 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const [text, setText] = useState<Record<string, string>>(() => lastText(kind, last, units, ndm, ndf))
   const [frameJoints, setFrameJoints] = useState(() => (last as ParamsOf<'assign.frameMesh'> | undefined)?.atIntersections ?? true)
   const [frameOff, setFrameOff] = useState(false)
+  // Soil springs: on the selected areas and shells, or members; the axis or the shell normal; linear or compression only.
+  const hasSurface = sel.elements.some((id) => { const e = s.model.elements.get(id); return !!e && (e.eleType === 'area' || /^Shell/.test(e.eleType)) })
+  const [soilKind, setSoilKind] = useState<'area' | 'line'>(() => (hasSurface ? 'area' : 'line'))
+  const [soilDir, setSoilDir] = useState<string>(() => (last as { spring?: { dir?: string }; dir?: string } | undefined)?.spring?.dir ?? (last as { dir?: string } | undefined)?.dir ?? 'normal')
+  const [soilBehavior, setSoilBehavior] = useState<'linear' | 'compression'>(() => (last as { spring?: { behavior?: 'linear' | 'compression' }; behavior?: 'linear' | 'compression' } | undefined)?.spring?.behavior ?? (last as { behavior?: 'linear' | 'compression' } | undefined)?.behavior ?? 'compression')
+  const [soilFront, setSoilFront] = useState(false)
+  // The directions the spring can take here (a shell normal only for areas and shells), and the chosen one, or the last axis.
+  const dirs = [...(kind === 'soil' && soilKind === 'area' ? [{ value: 'normal', label: 'Shell normal' }] : []), ...(ndm === 3 ? ['x', 'y', 'z'] : ['x', 'y']).map((a) => ({ value: a, label: `Global ${a.toUpperCase()}` }))]
+  const springDir = dirs.some((d) => d.value === soilDir) ? soilDir : dirs[dirs.length - 1].value
+  const [soilOff, setSoilOff] = useState(false)
   const [mesh, setMesh] = useState<Pick<MeshOptions, 'mode' | 'shape' | 'connect'>>(() => { const o = (last as ParamsOf<'edit.mesh'> | undefined)?.options; return o ? { mode: o.mode, shape: o.shape, connect: o.connect } : { mode: 'divide', shape: 'quad', connect: true } })
   const [patternId, setPatternId] = useState(() => { const lp = (last as { pattern?: number } | undefined)?.pattern; return String(lp !== undefined && s.model.patterns.has(lp) ? lp : [...s.model.patterns.keys()][0] ?? '') })
   const [error, setError] = useState('')
@@ -101,6 +113,19 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
       return run(runOp('edit.mirror', { ...sel, axis: Number(text.axis) as 0 | 1 | 2, at: c }))
     }
     if (kind === 'divide') return run(runOp('edit.divide', { elements: sel.elements, n: Math.round(Number(text.n)) }))
+    if (kind === 'soil') {
+      const dir = springDir
+      if (soilOff) return run(runOp('assign.soil', { elements: sel.elements, kind: soilKind, spring: null }))
+      const k = num('k', soilKind === 'area' ? 'subgradeModulus' : 'lineStiffness')
+      if (k === null || !(k > 0)) return setError('Enter a positive modulus.')
+      return run(runOp('assign.soil', { elements: sel.elements, kind: soilKind, spring: { k, behavior: soilBehavior, dir: dir as 'normal' | 'x' | 'y' | 'z', ...(soilFront && dir === 'normal' ? { front: true } : {}) } }))
+    }
+    if (kind === 'nodeSpring') {
+      const k = num('k', 'forcePerLength')
+      if (k === null || !(k > 0)) return setError('Enter a positive stiffness.')
+      const dir = springDir as 'x' | 'y' | 'z'
+      return run(runOp('assign.nodeSpring', { nodes: sel.nodes, k, dir, behavior: soilBehavior }))
+    }
     if (kind === 'frameMesh') {
       const max = text.max?.trim() ? num('max', 'length') : undefined
       if (max === null) return setError('Enter a positive maximum length, or leave it blank.')
@@ -140,6 +165,49 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
         </>
       )}
       {kind === 'divide' && field('n', 'Parts', null)}
+      {(kind === 'soil' || kind === 'nodeSpring') && (() => {
+        const dir = springDir
+        return (
+          <>
+            {kind === 'soil' && (
+              <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+                <span>On</span>
+                <ToggleGroup variant="outline" size="sm" className="w-full" value={[soilKind]} onValueChange={(v) => v[0] && setSoilKind(v[0] as 'area' | 'line')}>
+                  <ToggleGroupItem value="area" className="h-7 flex-1 text-xs">Areas, shells</ToggleGroupItem><ToggleGroupItem value="line" className="h-7 flex-1 text-xs">Members</ToggleGroupItem>
+                </ToggleGroup>
+              </label>
+            )}
+            {kind === 'soil' && (
+              <label className="flex items-start gap-2 text-xs">
+                <Checkbox className="mt-0.5" checked={soilOff} onCheckedChange={(c) => setSoilOff(!!c)} />
+                <span>Remove their soil springs</span>
+              </label>
+            )}
+            {!soilOff && <>
+              {field('k', kind === 'nodeSpring' ? 'k' : soilKind === 'area' ? 'ks' : 'k / length', kind === 'nodeSpring' ? 'forcePerLength' : soilKind === 'area' ? 'subgradeModulus' : 'lineStiffness')}
+              <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+                <span>Along</span>
+                <Select items={dirs} value={dir} onValueChange={(v) => v && setSoilDir(v)}>
+                  <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>{dirs.map((d) => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}</SelectContent>
+                </Select>
+              </label>
+              <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+                <span>Acts in</span>
+                <ToggleGroup variant="outline" size="sm" className="w-full" value={[soilBehavior]} onValueChange={(v) => v[0] && setSoilBehavior(v[0] as 'linear' | 'compression')}>
+                  <ToggleGroupItem value="compression" className="h-7 flex-1 text-xs">Compression only</ToggleGroupItem><ToggleGroupItem value="linear" className="h-7 flex-1 text-xs">Both ways</ToggleGroupItem>
+                </ToggleGroup>
+              </label>
+              {kind === 'soil' && dir === 'normal' && (
+                <label className="flex items-start gap-2 text-xs">
+                  <Checkbox className="mt-0.5" checked={soilFront} onCheckedChange={(c) => setSoilFront(!!c)} />
+                  <span>Soil on the front face (default: behind the back face, below a slab drawn counter-clockwise from above)</span>
+                </label>
+              )}
+            </>}
+          </>
+        )
+      })()}
       {kind === 'frameMesh' && (
         <>
           <label className="flex items-start gap-2 text-xs">
