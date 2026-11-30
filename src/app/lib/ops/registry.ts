@@ -9,7 +9,7 @@ import { error, hasErrors, type Diagnostic, type OpContext, type OpDef, type OpR
 
 /** Every operation, by id. `runOp(id, params)` is typed from this table. */
 export const OPS = {
-  'edit.move': edit.editMove, 'edit.copy': edit.editCopy, 'edit.mirror': edit.editMirror, 'edit.divide': edit.editDivide, 'edit.mesh': edit.editMesh,
+  'edit.move': edit.editMove, 'edit.copy': edit.editCopy, 'edit.mirror': edit.editMirror, 'edit.divide': edit.editDivide, 'edit.mesh': edit.editMesh, 'edit.toArea': edit.editToArea, 'edit.explode': edit.editExplode,
   'edit.merge': edit.editMerge, 'edit.delete': edit.editDelete,
   'assign.nodalLoad': edit.assignNodalLoad, 'assign.memberLoad': edit.assignMemberLoad, 'assign.support': edit.assignSupport, 'support.remove': edit.removeSupport,
   'assign.property': edit.assignProperty, 'assign.frameMesh': edit.assignFrameMesh, 'assign.soil': edit.assignSoil, 'assign.nodeSpring': edit.assignNodeSpring, 'diaphragm.rigid': edit.diaphragmRigid, 'diaphragm.flexible': edit.diaphragmFlexible, 'diaphragm.remove': edit.diaphragmRemove,

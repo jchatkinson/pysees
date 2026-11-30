@@ -7,6 +7,8 @@ import { deriveProperties, templateKey, templateOf } from '@/app/lib/editor/prop
 import { applyModelWrite, applyModelWrites } from '@/app/lib/modelWrite'
 import { takesSoil, type SoilSpring } from '@/app/lib/soilSprings'
 import { isArea } from '@/app/lib/areas'
+import { explodeAreas, mergeIntoArea } from '@/app/lib/areaEdit'
+import { isShell } from '@/app/lib/commands/tables'
 import { assignFlexibleDiaphragms, removeFlexibleDiaphragms } from '@/app/lib/diaphragms'
 import { error, plural, type Diagnostic, type OpContext, type OpDef, type SceneSelection } from './types'
 
@@ -125,6 +127,28 @@ export const assignNodeSpring = op<{ nodes: number[]; k: number; dir: 'x' | 'y' 
       made.push(eid)
     }
     return { project: { model: m }, output: made, message: `Springs on ${plural(made.length, 'node')}.` }
+  },
+})
+
+export const editToArea = op<{ elements: number[] }, number>({
+  id: 'edit.toArea', label: 'Merge into area', tip: 'Merge the selected shells into one area object, meshed when the model runs', history: 'snapshot',
+  enabled: (c) => (scene(c).elements.some((id) => isShell(c.project.model.elements.get(id)?.eleType ?? '')) ? true : 'Select shells first.'),
+  defaults: (c) => ({ elements: [...scene(c).elements] }),
+  validate: (c, p) => { const r = mergeIntoArea(c.project.model, p.elements); return 'error' in r ? [error(r.error, 'elements')] : [] },
+  apply: ({ project: { model } }, p) => {
+    const r = mergeIntoArea(model, p.elements) as { model: Model; id: number }
+    return { project: { model: r.model }, output: r.id, selection: { scene: { nodes: [], elements: [r.id] } }, message: `Merged into area ${r.id}.` }
+  },
+})
+
+export const editExplode = op<{ elements: number[] }, number[]>({
+  id: 'edit.explode', label: 'Explode to shells', tip: 'Turn the selected areas into the shells they mesh into, to edit them one by one', history: 'snapshot',
+  enabled: (c) => (scene(c).elements.some((id) => isArea(c.project.model.elements.get(id)?.eleType ?? '')) ? true : 'Select areas first.'),
+  defaults: (c) => ({ elements: [...scene(c).elements] }),
+  validate: (c, p) => (p.elements.some((id) => isArea(c.project.model.elements.get(id)?.eleType ?? '')) ? [] : [error('Select areas first.', 'elements')]),
+  apply: ({ project: { model } }, p) => {
+    const r = explodeAreas(model, p.elements)
+    return { project: { model: r.model }, output: r.elements, selection: { scene: { nodes: [], elements: r.elements } }, message: `Exploded into ${plural(r.elements.length, 'shell')}.` }
   },
 })
 

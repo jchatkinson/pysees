@@ -144,6 +144,8 @@ const COMMAND_TABLE = {
   editDivide: dialog('divide', 'Divide', Scissors, ['shift+d']),
   editMesh: dialog('mesh', 'Mesh', Grid2x2Plus, ['shift+h'], (s) => s.selectedElementIds.some((id) => isShell(s.model.elements.get(id)?.eleType ?? ''))),
   editFrameMesh: dialog('frameMesh', 'Auto mesh', Spline, ['shift+k']),
+  editToArea: opCommand('edit.toArea', Pentagon, { hotkey: ['shift+u'] }),
+  editExplode: opCommand('edit.explode', Grid2x2, { hotkey: ['shift+e'] }),
   assignSoil: dialog('soil', 'Soil springs', Waves, ['shift+o']),
   assignNodeSpring: dialog('nodeSpring', 'Node springs', ArrowDownToDot, ['shift+p']),
   editMerge: opCommand('edit.merge', Merge, { hotkey: ['shift+j'] }),
@@ -264,7 +266,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
   { id: 'edit', label: 'Edit', groups: [
     { label: 'History', commands: ['undo', 'redo', 'repeatLast'] },
     { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection', 'isolate'], custom: 'selectBy' },
-    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'editMerge'] },
+    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'editToArea', 'editExplode', 'editMerge'] },
     { label: 'Assign loads', commands: ['assignNodalLoad', 'assignMemberLoad'] },
     { label: 'Supports', commands: ['assignSupport', 'removeSupport', 'assignSoil', 'assignNodeSpring', 'diaphragmRigid', 'diaphragmRemove'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },
