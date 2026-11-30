@@ -165,6 +165,8 @@ export function buildSceneIndex(
   let carrierIds: number[] | null = null
   const carriers = () => (carrierIds ??= [...new Set([...elements.values()].flatMap((w) => isStudWall(w.eleType) ? [w.nodes[2], w.nodes[3], ...(studWallArgs(w.args).stations ?? []).flatMap((st, i) => (st.chord === 'top' ? [w.nodes[4 + i]] : []))] : /BeamColumn$/i.test(w.eleType) || /^truss$/i.test(w.eleType) ? w.nodes : []))].filter((id) => nodes.has(id)))
   for (const el of [...elements.values()].sort((a, b) => a.id - b.id)) {
+    // Generated soil springs aren't drawn: displaced, each would be a line from its fixed ground node up to the mesh (`bearing` reads them).
+    if (typeof el.args.springOf === 'number') continue
     const wall = isStudWall(el.eleType), diaphragm = isDiaphragm(el.eleType), floor = isJoistFloor(el.eleType), area = isArea(el.eleType)
     const chords = wall ? wallChords(el, nodes, elements) : null
     // An area's loops (outline, openings) each closed by repeating its first node; the spans between loops are skipped below.

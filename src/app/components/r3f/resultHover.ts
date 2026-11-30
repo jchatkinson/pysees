@@ -7,6 +7,9 @@ import { isStudWall, studWallArgs, studWallFrame } from '@/app/lib/studWalls'
 import { readWallMembers } from '@/app/lib/studBuilding'
 import { wallPierForces } from '@/app/lib/studWallPierForces'
 import { memberName } from '@/app/lib/studWallTakedown'
+import { isShell } from '@/app/lib/commands/tables'
+import { SHELL_GAUSS_POINTS, SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
+import type { ElementEntity } from '@/app/types/model'
 
 export type Point = [number, number, number]
 /** The element under the pointer while results are shown, and where. */
@@ -28,7 +31,7 @@ export function hoverHandlers(idOf: (e: ThreeEvent<PointerEvent>) => number | nu
   }
 }
 
-type Cat = 'force' | 'moment' | 'length'
+type Cat = 'force' | 'moment' | 'length' | 'stress' | 'forcePerLength'
 /** A hover tooltip as small tables: each section a header row and value rows (the last cell a unit). */
 export interface HoverTable { title: string; sections: { head: string[]; rows: string[][]; note?: string }[] }
 
@@ -59,6 +62,7 @@ export function hoverTable(model: Pick<Model, 'nodes' | 'elements'>, layout: Run
     }
     return out
   }
+  if (isShell(el.eleType)) return shellHover(model, layout, row, el, point, fmt, unit)
   const force = layout.columns.force.get(id)
   if (!force) return null
   const value = (l: string) => { const k = force.labels.indexOf(l); return k < 0 ? NaN : row[force.offset + k] }
@@ -73,3 +77,41 @@ export function hoverTable(model: Pick<Model, 'nodes' | 'elements'>, layout: Run
   const dropped = quantities.length - rows.length
   return { title: typeof el.args.label === 'string' ? el.args.label : `${el.eleType} ${id}`, sections: [{ head: ['', 'End i', 'End j', ''], rows, ...(dropped ? { note: rows.length ? `${quantities.filter((q) => !rows.some((r) => r[0] === q)).join(', ')} zero` : 'All end forces zero' } : {}) }] }
 }
+
+/**
+ * A shell (on its own or a piece of an area object): at the mesh node nearest the pointer, its displacement and, on soil springs, the
+ * bearing pressure there (the spring's ground reaction along its axis over its tributary area); then the shell's stress resultants at
+ * its centre (the mean of its Gauss points), per unit length in its local axes.
+ */
+function shellHover(model: Pick<Model, 'nodes' | 'elements'>, layout: RunLayout, row: Float64Array, el: ElementEntity, point: Point, fmt: (cat: Cat, v: number) => string, unit: (cat: Cat) => string): HoverTable {
+  const owner = typeof el.args.meshOf === 'number' ? model.elements.get(el.args.meshOf) : undefined
+  const ownerName = owner ? (typeof owner.args.label === 'string' ? `${owner.args.label} (area ${owner.id})` : `Area ${owner.id}`) : null
+  const out: HoverTable = { title: ownerName ? `${ownerName} · shell ${el.id}` : `${el.eleType} ${el.id}`, sections: [] }
+  const near = el.nodes.map((n) => ({ n, c: model.nodes.get(n)?.coords ?? [] })).reduce((b, x) => (dist(x.c, point) < dist(b.c, point) ? x : b))
+  const disp = layout.columns.disp.get(near.n)
+  const rows: string[][] = []
+  if (disp) {
+    const d = (l: string) => { const k = disp.labels.indexOf(l); return k < 0 ? NaN : row[disp.offset + k] }
+    const u = ['dx', 'dy', 'dz'].map(d)
+    ;(['X', 'Y', 'Z'] as const).forEach((a, k) => { if (Number.isFinite(u[k])) rows.push([`U${a.toLowerCase()}`, fmt('length', u[k]), unit('length')]) })
+    if (u.every(Number.isFinite)) rows.push(['|U|', fmt('length', Math.hypot(...u)), unit('length')])
+  }
+  for (const e of model.elements.values()) {
+    const b = e.args.bearing as { node: number; ground: number; area: number; axis: number[] } | undefined
+    if (!b || b.node !== near.n) continue
+    const r = layout.columns.reaction.get(b.ground)
+    if (!r) continue
+    const f = ['Fx', 'Fy', 'Fz'].reduce((sum, l, k) => { const c = r.labels.indexOf(l); return sum + (c < 0 ? 0 : row[r.offset + c] * b.axis[k]) }, 0)
+    rows.push(['Bearing', fmt('stress', f / b.area), unit('stress')])
+  }
+  if (rows.length) out.sections.push({ head: [`Node ${near.n}`, '', ''], rows })
+  const shell = layout.columns.shell.get(el.id)
+  if (shell) {
+    const mean = (r: number) => Array.from({ length: SHELL_GAUSS_POINTS }, (_, g) => row[shell.offset + g * SHELL_RESULTANTS.length + r]).reduce((a, v) => a + v, 0) / SHELL_GAUSS_POINTS
+    // A moment per length reads as a force in any length unit (kN·m/m = kN), so it formats as a force under a moment-per-length label.
+    const moment = `${unit('moment')}/${unit('length')}`.replace(/^\/$/, '')
+    out.sections.push({ head: ['Centre', '', ''], rows: SHELL_RESULTANTS.map((q, r) => (q.startsWith('M') ? [q, fmt('force', mean(r)), moment] : [q, fmt('forcePerLength', mean(r)), unit('forcePerLength')])), note: 'local axes, per unit length' })
+  }
+  return out
+}
+const dist = (a: number[], b: Point) => Math.hypot((a[0] ?? 0) - b[0], (a[1] ?? 0) - b[1], (a[2] ?? 0) - b[2])
