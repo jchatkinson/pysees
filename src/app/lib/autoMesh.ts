@@ -311,15 +311,24 @@ function decompose(idx: number[], pts: P2[], quads: boolean): Split {
 
 /** Node lookup by position (existing nodes first), within `tol`. */
 class NodeGrid {
-  private cells = new Map<string, number[]>()
+  // Cells of side 2 tol keyed by a numeric hash (collisions only cost a distance check); a point's neighbours are in the 8 cells
+  // around the cell corner nearest it.
+  private cells = new Map<number, number[]>()
+  private h: number
   private tol: number
   private coords: (id: number) => V3
-  constructor(tol: number, coords: (id: number) => V3) { this.tol = tol; this.coords = coords }
-  private key(x: V3, d = [0, 0, 0]) { return `${Math.round(x[0] / this.tol) + d[0]},${Math.round(x[1] / this.tol) + d[1]},${Math.round(x[2] / this.tol) + d[2]}` }
-  add(id: number, x: V3) { const k = this.key(x); const c = this.cells.get(k); if (c) c.push(id); else this.cells.set(k, [id]) }
+  constructor(tol: number, coords: (id: number) => V3) { this.tol = tol; this.h = 2 * tol; this.coords = coords }
+  private static hash(i: number, j: number, k: number) { return ((i * 73856093) ^ (j * 19349663) ^ (k * 83492791)) | 0 }
+  add(id: number, x: V3) {
+    const key = NodeGrid.hash(Math.floor(x[0] / this.h), Math.floor(x[1] / this.h), Math.floor(x[2] / this.h))
+    const c = this.cells.get(key)
+    if (c) c.push(id); else this.cells.set(key, [id])
+  }
   find(x: V3): number | undefined {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
-      for (const id of this.cells.get(this.key(x, [i, j, k])) ?? []) if (len(sub(this.coords(id), x)) <= this.tol) return id
+    const b = x.map((v) => Math.round(v / this.h) - 1)
+    for (let i = 0; i <= 1; i++) for (let j = 0; j <= 1; j++) for (let k = 0; k <= 1; k++) {
+      const c = this.cells.get(NodeGrid.hash(b[0] + i, b[1] + j, b[2] + k))
+      if (c) for (const id of c) { const p = this.coords(id); if (Math.abs(p[0] - x[0]) <= this.tol && Math.abs(p[1] - x[1]) <= this.tol && Math.abs(p[2] - x[2]) <= this.tol && len(sub(p, x)) <= this.tol) return id }
     }
     return undefined
   }
@@ -345,7 +354,8 @@ function meshPlanes(model: Model, planes: Plane[], extra: P2[][], meets: [V3, V3
   // Member id → nodes to split it at.
   const splits = new Map<number, Set<number>>()
   const members = [...model.elements.values()].filter(isMember)
-  const memberEnds = (e: ElementEntity) => [model.nodes.get(e.nodes[0])?.coords, model.nodes.get(e.nodes[1])?.coords].map((c) => (c ? v3(c) : null))
+  const endsOf = new Map(members.map((e) => [e.id, [model.nodes.get(e.nodes[0])?.coords, model.nodes.get(e.nodes[1])?.coords].map((c) => (c ? v3(c) : null))]))
+  const memberEnds = (e: ElementEntity) => endsOf.get(e.id)!
 
   planes.forEach((p, pi) => {
     const polys = p.areas.map((g) => ({ g, outline: g.outline.map((x) => to2(p, x)), holes: g.holes.map((h) => h.map((x) => to2(p, x))) }))
@@ -453,10 +463,15 @@ function meshPlanes(model: Model, planes: Plane[], extra: P2[][], meets: [V3, V3
 
     // Members in the plane split at the mesh nodes on them; members crossing it at the crossing.
     const meshPts = [...used].map((id) => ({ id, q: to2(p, v3(nodes.get(id)!.coords)) }))
+    // Mesh nodes bucketed by u and by v, so a member along a mesh line only looks at the nodes on that line.
+    const bucket = (k: 0 | 1) => { const m = new Map<number, typeof meshPts>(); for (const x of meshPts) { const key = Math.round(x.q[k] / tol), list = m.get(key); if (list) list.push(x); else m.set(key, [x]) } return m }
+    const byU = bucket(0), byV = bucket(1)
+    const near = (m: Map<number, typeof meshPts>, v: number) => { const key = Math.round(v / tol); return [...(m.get(key - 1) ?? []), ...(m.get(key) ?? []), ...(m.get(key + 1) ?? [])] }
     for (const e of inPlane) {
       const [a, b] = memberEnds(e)
       const A = to2(p, a!), B = to2(p, b!), d: P2 = [B[0] - A[0], B[1] - A[1]], L2 = d[0] * d[0] + d[1] * d[1]
-      for (const { id, q } of meshPts) {
+      const candidates = Math.abs(d[1]) <= tol ? near(byV, A[1]) : Math.abs(d[0]) <= tol ? near(byU, A[0]) : meshPts
+      for (const { id, q } of candidates) {
         if (id === e.nodes[0] || id === e.nodes[1]) continue
         const t = ((q[0] - A[0]) * d[0] + (q[1] - A[1]) * d[1]) / L2
         if (t > 1e-9 && t < 1 - 1e-9 && Math.hypot(A[0] + t * d[0] - q[0], A[1] + t * d[1] - q[1]) <= tol) splits.set(e.id, (splits.get(e.id) ?? new Set()).add(id))

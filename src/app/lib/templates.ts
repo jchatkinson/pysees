@@ -445,8 +445,54 @@ export { precastWallTemplate, PRECAST_WALL_DEFAULTS, type PrecastWallParams } fr
 // `mesh`×`mesh` per bay at every level. Beams are split at the slab mesh so they share its nodes. With `core`, two C-shaped elastic shell walls
 // around the plan centre, facing each other across an opening spanned by coupling beams at every floor. Sized to stress the app and Carapace.
 // ---------------------------------------------------------------------------
-export interface TowerParams { stories: number; storyH: number; baysX: number; bayX: number; baysY: number; bayY: number; mesh: number; core?: boolean }
+/** `areas`: each floor's slab one area object (the core shaft its opening) and each straight leg of a core wall one area over the full
+ * height, meshed when the model runs (`lib/autoMesh.ts`) at the slab's `mesh` per bay, instead of hand-meshed shells. */
+export interface TowerParams { stories: number; storyH: number; baysX: number; bayX: number; baysY: number; bayY: number; mesh: number; core?: boolean; areas?: boolean }
 export const TOWER_DEFAULTS: TowerParams = { stories: 20, storyH: 4, baysX: 6, bayX: 8, baysY: 4, bayY: 8, mesh: 4, core: true }
+
+/**
+ * The tower's hand-meshed slabs and walls (in `writes`) replaced by area objects: a slab per floor through the plan's corners with the
+ * core box as its opening, and an area per straight leg of each C over the full height. Members, supports and the wall base nodes stay;
+ * nodes nothing uses any more go; the dead load moves to the areas.
+ */
+function towerAreas(writes: ModelWrite[], t: { stories: number; nx: number; ny: number; bayX: number; bayY: number; storyH: number; mesh: number; core: ReturnType<typeof towerCore>; walls: number[][][]; nodeId: (i: number, k: number, j: number) => number; shellTags: Set<number> }) {
+  const kept = writes.filter((w) => !(w.kind === 'element' && t.shellTags.has(w.entity.id)))
+  let id = Math.max(...writes.flatMap((w) => (w.kind === 'element' ? [w.entity.id] : []))) + 1
+  const slabs: number[] = [], walls: number[] = [], corners = new Set<number>()
+  const area = (nodes: number[], secTag: number, meshSize: number, openings?: number[]) => {
+    nodes.forEach((n) => corners.add(n))
+    kept.push({ kind: 'element', entity: { id, eleType: 'area', nodes, args: { secTag, meshSize, shellType: 'quad', ...(openings ? { openings } : {}) } } })
+    return id++
+  }
+  const slabSize = Math.min(t.bayX, t.bayY) / t.mesh
+  for (let j = 1; j <= t.stories; j++) {
+    const c = t.core, box = c ? [t.nodeId(c.x0, c.y0, j), t.nodeId(c.x0, c.y1, j), t.nodeId(c.x1, c.y1, j), t.nodeId(c.x1, c.y0, j)] : []
+    slabs.push(area([t.nodeId(0, 0, j), t.nodeId(t.nx, 0, j), t.nodeId(t.nx, t.ny, j), t.nodeId(0, t.ny, j), ...box], 1, slabSize, c ? [4] : undefined))
+  }
+  for (const line of t.walls) {
+    // Straight legs: runs of the polyline in one direction.
+    let from = 0
+    for (let s = 1; s < line.length; s++) {
+      const turn = s + 1 < line.length && (line[s + 1][0] - line[s][0] !== line[s][0] - line[s - 1][0] || line[s + 1][1] - line[s][1] !== line[s][1] - line[s - 1][1])
+      if (!turn && s + 1 < line.length) continue
+      const a = line[from], b = line[s], along = a[1] === b[1] ? t.bayX : t.bayY
+      walls.push(area([t.nodeId(a[0], a[1], 0), t.nodeId(b[0], b[1], 0), t.nodeId(b[0], b[1], t.stories), t.nodeId(a[0], a[1], t.stories)], 2, along / t.mesh))
+      from = s
+    }
+  }
+  const used = new Set<number>(corners)
+  for (const w of kept) {
+    if (w.kind === 'element') w.entity.nodes.forEach((n) => used.add(n))
+    if (w.kind === 'fix') used.add(w.entity.nodeId)
+  }
+  const out = kept.filter((w) => w.kind !== 'node' || used.has(w.entity.id)).map((w): ModelWrite => {
+    if (w.kind !== 'pattern') return w
+    // Slab loads (self-weight, imposed) on the slab areas, the wall self-weight on the wall areas.
+    const children = w.entity.children.map((c, n) => (c.kind === 'eleLoad' ? { ...c, args: { ...c.args, eleTags: n < 2 ? slabs : walls } } : c))
+    return { ...w, entity: { ...w.entity, children } }
+  })
+  writes.splice(0, writes.length, ...out)
+}
 
 /** Node, element and free-DOF counts of `towerTemplate`, for showing the size before building it. */
 export function towerSize(p: TowerParams) {
@@ -554,6 +600,7 @@ export function towerTemplate(params: TowerParams): TemplateResult {
   )
   const levels: LevelEntity[] = [{ id: 1, label: 'A', height: 0 }]
   for (let j = 1; j <= stories; j++) levels.push({ id: j + 1, label: alphaLabel(j), height: storyH })
+  if (params.areas) towerAreas(writes, { stories, nx, ny, bayX, bayY, storyH, mesh, core, walls, nodeId, shellTags: new Set([...shellTags, ...wallTags]) })
   const analysisCommands: AnalysisCommand[] = [
     { type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: { directory: 'out' } },
     { type: 'ANALYSIS_BLOCK', blockId: 'run-eigen-analysis', params: { modes: 6 } },

@@ -166,7 +166,7 @@ function InitDialog() {
 
   // Tower (the stress-test model)
   const [tower, setTower] = useState<TowerParams>(TOWER_DEFAULTS)
-  const towerFields: [Exclude<keyof TowerParams, 'core'>, string, number, number][] = [
+  const towerFields: [Exclude<keyof TowerParams, 'core' | 'areas'>, string, number, number][] = [
     ['stories', 'Stories', 1, 1], ['storyH', 'Story height (m)', 0.1, 0.5], ['baysX', 'Bays in X', 1, 1], ['bayX', 'Bay width in X (m)', 0.1, 0.5],
     ['baysY', 'Bays in Y', 1, 1], ['bayY', 'Bay width in Y (m)', 0.1, 0.5], ['mesh', 'Slab elements per bay side', 1, 1],
   ]
@@ -509,6 +509,7 @@ function InitDialog() {
                   ))}
                 </div>
                 <Label className="flex items-center gap-2 font-normal"><Checkbox checked={tower.core !== false} onCheckedChange={(c) => setTower((t) => ({ ...t, core: !!c }))} />Concrete core: two C-shaped shear walls with coupling beams</Label>
+                <Label className="flex items-center gap-2 font-normal"><Checkbox checked={!!tower.areas} onCheckedChange={(c) => setTower((t) => ({ ...t, areas: !!c }))} />Slabs and walls as area objects, meshed when the model runs</Label>
                 <p className="text-xs text-muted-foreground">
                   3D model (ndm=3, ndf=6), Z up: 600×600 columns, 400×700 beams on every gridline, a 200 mm ShellMITC4 slab per level under self-weight
                   and 3.5 kPa. The core (when the plan has a bay to spare on every side of it) sits at the plan centre: 300 mm elastic shell walls, a shaft
