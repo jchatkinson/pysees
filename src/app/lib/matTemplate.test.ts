@@ -20,8 +20,9 @@ describe('mat foundation template', () => {
     const shells = [...analysis.model.elements.values()].filter((e) => e.eleType === 'ShellMITC4')
     expect(shells.length).toBe(30 * 20)
     const springs = [...analysis.model.elements.values()].filter((e) => typeof e.args.springOf === 'number')
-    // Every mesh node of the mat and pad, plus the strap's pieces' nodes.
-    expect(springs.length).toBe(31 * 21 + 12)
+    // Every mesh node of the mat and pad, plus the strap's pieces' nodes (its end on the mat's edge gets its own line spring, apart
+    // from the mat's area spring there, so the bearing pressure is the mat's alone).
+    expect(springs.length).toBe(31 * 21 + 13)
   })
 
   it('runs, balances the vertical load with the soil and the pile, and lifts the west edge under overturning', () => {
