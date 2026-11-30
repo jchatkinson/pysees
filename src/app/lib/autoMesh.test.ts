@@ -131,6 +131,24 @@ describe('mesh at compile', () => {
     expect(areaOfShells(r.model)).toBeCloseTo(24, 9)
   })
 
+  it('conforms a skew wall standing in a slab and a wall passing through one', () => {
+    // A wall along the slab's diagonal, standing on the ground and carrying it (its top edge inside the slab).
+    const skew = withAutoMesh(build([[0, 0, 3], [4, 0, 3], [4, 4, 3], [0, 4, 3], [0, 0, 0], [4, 4, 0]], [{ id: 10, nodes: [1, 2, 3, 4] }, { id: 11, nodes: [5, 6, 3, 1], args: { meshSize: 0.8 } }]))
+    expect(skew.problems).toEqual([])
+    expect(hanging(skew.model)).toBe(0)
+    expect(areaOfShells(skew.model)).toBeCloseTo(16 + 3 * Math.hypot(4, 4), 9)
+    // A wall at y = 1.7 rising through a slab at z = 3 (from z = 0 to 5).
+    const through = withAutoMesh(build([[0, 0, 3], [4, 0, 3], [4, 3, 3], [0, 3, 3], [0, 1.7, 0], [4, 1.7, 0], [4, 1.7, 5], [0, 1.7, 5]], [{ id: 10, nodes: [1, 2, 3, 4] }, { id: 11, nodes: [5, 6, 7, 8] }]))
+    expect(through.problems).toEqual([])
+    expect(hanging(through.model)).toBe(0)
+    expect(areaOfShells(through.model)).toBeCloseTo(12 + 20, 9)
+  })
+
+  it('warns about a hand-meshed shell its mesh leaves hanging', () => {
+    const r = withAutoMesh(build([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0], [4, 0, 0], [4, 2, 0]], [{ id: 10, nodes: [1, 2, 3, 4], args: { meshSize: 0.5 } }], [{ kind: 'element', entity: { id: 11, eleType: 'ShellMITC4', nodes: [2, 5, 6, 3], args: { secTag: 1 } } }]))
+    expect(r.problems.map((p) => p.message)).toEqual([expect.stringMatching(/Shell 11 meets an area's mesh with 3 nodes/)])
+  })
+
   it('reports what it cannot mesh', () => {
     expect(withAutoMesh(build([[0, 0, 0], [1, 0, 0], [1, 1, 0.5], [0, 1, 0]], [{ id: 10, nodes: [1, 2, 3, 4] }])).problems[0].message).toMatch(/not planar/)
     expect(withAutoMesh(build([[0, 0, 0], [1, 0, 0], [1, 1, 0]], [{ id: 10, nodes: [1, 2, 3], args: { meshSize: 0 } }])).problems[0].message).toMatch(/mesh size/)

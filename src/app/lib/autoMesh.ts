@@ -1,6 +1,7 @@
 import type { ElementEntity, LoadAssignment, Model, NodeEntity, PatternEntity } from '@/app/types/model'
 import { mergeTolerance } from '@/app/lib/editor/draw'
-import { AREA_ONLY_KEYS, areaArgs, areaPolygon, canonicalNormal, dot, inPolygon, isArea, len, newell, planeAxes, scale, sub, add, unit, v3, type AreaArgs, type P2, type V3 } from '@/app/lib/areas'
+import { isShell } from '@/app/lib/commands/tables'
+import { AREA_ONLY_KEYS, areaArgs, areaPolygon, canonicalNormal, cross, dot, inPolygon, isArea, len, newell, planeAxes, scale, sub, add, unit, v3, type AreaArgs, type P2, type V3 } from '@/app/lib/areas'
 
 /**
  * Mesh at compile: the analysis model of a model with area objects. Never stored (like joist elements): the compiler, the results
@@ -90,11 +91,12 @@ function meshAreas(model: Model): AutoMesh {
 
   // Points other planes put on a shared line, per plane (2D). Two passes settle it: the second only adds the first's points.
   let extra = planes.map(() => [] as P2[])
-  let result = meshPlanes(model, planes, extra, tol)
+  const meets = planes.map((_, i) => meetingLines(planes, i, tol))
+  let result = meshPlanes(model, planes, extra, meets, tol)
   if (planes.length > 1) {
     const before = extra.map((e) => e.length)
     extra = sharedLinePoints(planes, result.planeNodes, tol)
-    if (extra.some((e, i) => e.length !== before[i])) result = meshPlanes(model, planes, extra, tol)
+    if (extra.some((e, i) => e.length !== before[i])) result = meshPlanes(model, planes, extra, meets, tol)
   }
   problems.push(...result.problems)
   // An area that could not be meshed is left out of the analysis model (its error stops a run).
@@ -105,6 +107,32 @@ function meshAreas(model: Model): AutoMesh {
 
 const to2 = (p: Plane, x: V3): P2 => { const r = sub(x, p.o); return [dot(r, p.u), dot(r, p.v)] }
 const to3 = (p: Plane, q: P2): V3 => add(add(p.o, scale(p.u, q[0])), add(scale(p.v, q[1]), scale(p.n, p.d - dot(p.n, p.o))))
+
+/**
+ * Where other planes' areas meet plane `i`: their outline edges lying in it, and the chords where an area passes through it (a wall
+ * standing in a slab's interior, or crossing it). The mesh of plane `i` follows them, so the shared line has nodes on both sides.
+ */
+function meetingLines(planes: Plane[], i: number, tol: number): [V3, V3][] {
+  const p = planes[i], out: [V3, V3][] = []
+  planes.forEach((q, j) => {
+    if (j === i || Math.abs(dot(p.n, q.n)) > 1 - 1e-9) return
+    const dir = unit(cross(p.n, q.n))
+    for (const g of q.areas) {
+      const pts = g.outline, s = pts.map((x) => dot(p.n, x) - p.d), on = s.map((v) => Math.abs(v) <= tol)
+      const chord: V3[] = []
+      pts.forEach((a, k) => {
+        const m = (k + 1) % pts.length, b = pts[m]
+        if (on[k] && on[m]) out.push([a, b])
+        // A corner on the plane between corners on either side, or an edge crossing it.
+        if (on[k]) { const prev = s[(k + pts.length - 1) % pts.length], next = s[m]; if (!on[(k + pts.length - 1) % pts.length] && !on[m] && prev * next < 0) chord.push(a) }
+        else if (!on[m] && s[k] * s[m] < 0) chord.push(add(a, scale(sub(b, a), s[k] / (s[k] - s[m]))))
+      })
+      chord.sort((x, y) => dot(x, dir) - dot(y, dir))
+      for (let k = 0; k + 1 < chord.length; k += 2) out.push([chord[k], chord[k + 1]])
+    }
+  })
+  return out
+}
 
 /** Points where another plane's mesh nodes lie on this plane's areas (the line two planes share), per plane. */
 function sharedLinePoints(planes: Plane[], planeNodes: V3[][], tol: number): P2[][] {
@@ -216,7 +244,7 @@ class NodeGrid {
   }
 }
 
-function meshPlanes(model: Model, planes: Plane[], extra: P2[][], tol: number) {
+function meshPlanes(model: Model, planes: Plane[], extra: P2[][], meets: [V3, V3][][], tol: number) {
   const problems: MeshProblem[] = []
   const nodes = new Map(model.nodes), elements = new Map(model.elements)
   const nextIds = { ...model.nextIds }
@@ -232,7 +260,7 @@ function meshPlanes(model: Model, planes: Plane[], extra: P2[][], tol: number) {
     return id
   }
   const pieces = new Map<number, number[]>()
-  const planeNodes: V3[][] = []
+  const planeNodes: V3[][] = [], planeNodeIds: number[][] = []
   // Member id → nodes to split it at.
   const splits = new Map<number, Set<number>>()
   const members = [...model.elements.values()].filter(isMember)
@@ -249,21 +277,27 @@ function meshPlanes(model: Model, planes: Plane[], extra: P2[][], tol: number) {
       if (Math.abs(dot(p.n, x) - p.d) <= tol) { const q = to2(p, x); if (inAny(q)) hard(q) }
     }
     const edges = polys.flatMap((poly) => [poly.outline, ...poly.holes].flatMap((loop) => loop.map((a, i): [P2, P2] => [a, loop[(i + 1) % loop.length]])))
+    // A line the mesh must follow (a member in the plane, where another plane's area meets this one): a u or v line when aligned,
+    // else a cut, with where it crosses an outline and its ends inside an area as points. False when it misses every area.
+    const follow = (A: P2, B: P2): boolean => {
+      const xs = edges.map(([c, d]) => crossing(A, B, c, d)).filter((q): q is P2 => !!q)
+      const ts = [0, ...xs.map((q) => Math.hypot(q[0] - A[0], q[1] - A[1]) / (Math.hypot(B[0] - A[0], B[1] - A[1]) || 1)), 1].sort((x, y) => x - y)
+      const overlaps = ts.slice(1).some((t, i) => { const m = (t + ts[i]) / 2; return inAny([A[0] + m * (B[0] - A[0]), A[1] + m * (B[1] - A[1])]) })
+      if (!overlaps) return false
+      for (const q of [A, B]) if (inAny(q)) hard(q)
+      if (Math.abs(B[1] - A[1]) <= tol) vs.push(A[1])
+      else if (Math.abs(B[0] - A[0]) <= tol) us.push(A[0])
+      else { cuts.push([A, B]); xs.forEach(hard) }
+      return true
+    }
+    for (const [a, b] of meets[pi]) follow(to2(p, a), to2(p, b))
     const inPlane: ElementEntity[] = [], crossingMembers: { e: ElementEntity; q: P2 }[] = []
     for (const e of members) {
       const [a, b] = memberEnds(e)
       if (!a || !b) continue
       const sa = dot(p.n, a) - p.d, sb = dot(p.n, b) - p.d
       if (Math.abs(sa) <= tol && Math.abs(sb) <= tol) {
-        const A = to2(p, a), B = to2(p, b)
-        const xs = edges.map(([c, d]) => crossing(A, B, c, d)).filter((q): q is P2 => !!q)
-        const ts = [0, ...xs.map((q) => Math.hypot(q[0] - A[0], q[1] - A[1]) / (Math.hypot(B[0] - A[0], B[1] - A[1]) || 1)), 1].sort((x, y) => x - y)
-        const overlaps = ts.slice(1).some((t, i) => { const m = (t + ts[i]) / 2; return inAny([A[0] + m * (B[0] - A[0]), A[1] + m * (B[1] - A[1])]) })
-        if (!overlaps) continue
-        inPlane.push(e)
-        if (Math.abs(B[1] - A[1]) <= tol) vs.push(A[1])
-        else if (Math.abs(B[0] - A[0]) <= tol) us.push(A[0])
-        else { cuts.push([A, B]); xs.forEach(hard) }
+        if (follow(to2(p, a), to2(p, b))) inPlane.push(e)
       } else if ((sa > tol && sb < -tol) || (sa < -tol && sb > tol)) {
         const x = add(a, scale(sub(b, a), sa / (sa - sb))), q = to2(p, x)
         if (inAny(q)) { hard(q); crossingMembers.push({ e, q }) }
@@ -334,6 +368,7 @@ function meshPlanes(model: Model, planes: Plane[], extra: P2[][], tol: number) {
       else { elements.delete(g.e.id); problems.push({ severity: 'error', message: `Area ${g.e.id} produced no shells.` }) }
     }
     planeNodes.push([...used].map((id) => v3(nodes.get(id)!.coords)))
+    planeNodeIds.push([...used])
 
     // Members in the plane split at the mesh nodes on them; members crossing it at the crossing.
     const meshPts = [...used].map((id) => ({ id, q: to2(p, v3(nodes.get(id)!.coords)) }))
@@ -351,6 +386,23 @@ function meshPlanes(model: Model, planes: Plane[], extra: P2[][], tol: number) {
       if (id !== undefined && used.has(id) && !e.nodes.includes(id)) splits.set(e.id, (splits.get(e.id) ?? new Set()).add(id))
     }
   })
+
+  // A hand-meshed shell beside an area: mesh nodes inside one of its edges are hanging (the shell doesn't use them).
+  const meshNodes = new Set(planeNodeIds.flat())
+  for (const sh of model.elements.values()) {
+    if (!isShell(sh.eleType) || !sh.nodes.some((n) => meshNodes.has(n))) continue
+    const c = sh.nodes.map((n) => model.nodes.get(n)?.coords).filter((x): x is number[] => !!x).map(v3)
+    if (c.length !== sh.nodes.length) continue
+    const lo = [0, 1, 2].map((k) => Math.min(...c.map((x) => x[k])) - tol), hi = [0, 1, 2].map((k) => Math.max(...c.map((x) => x[k])) + tol)
+    let hangingAt = 0
+    for (const id of meshNodes) {
+      if (sh.nodes.includes(id)) continue
+      const x = v3(nodes.get(id)!.coords)
+      if (x.some((v, k) => v < lo[k] || v > hi[k])) continue
+      if (c.some((a, k) => { const b = c[(k + 1) % c.length], d = sub(b, a), t = dot(sub(x, a), d) / dot(d, d); return t > 1e-9 && t < 1 - 1e-9 && len(sub(add(a, scale(d, t)), x)) <= tol })) hangingAt++
+    }
+    if (hangingAt) problems.push({ severity: 'warning', message: `Shell ${sh.id} meets an area's mesh with ${hangingAt} node${hangingAt > 1 ? 's' : ''} inside its edges that it doesn't connect to (draw it as an area too, or mesh it to match).` })
+  }
 
   for (const [eid, at] of [...splits].sort((x, y) => x[0] - y[0])) {
     const e = elements.get(eid)!
