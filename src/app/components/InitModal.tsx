@@ -286,7 +286,7 @@ function InitDialog() {
               <Card title="Tower" description="Large flat-slab building: frame plus meshed shell slabs at every level. A stress test." image={towerImg} onClick={() => select('tower')} />
               <Card title="Stud-wall building" description="Multistorey light-frame box with floors, openings, anchorage and lateral loads." image={studBuildingImg} onClick={() => select('studBuilding')} />
               <Card title="BC Rowhouse" description="Two-unit, two-storey wood-frame rowhouse from a real drawing set, with its plans as underlays." image={rowhouseImg} onClick={() => select('rowhouse')} />
-              <Card title="Mat foundation" description="A combined mat on compression-only soil springs with a thicker core pad, a strap beam on line springs to a piled column, and an overturning case that lifts one edge." image={matFoundationImg} onClick={() => select('matFoundation')} />
+              <Card title="Mat foundation" description="A combined mat on compression-only soil springs with a C-shaped shear wall core on a thicker pad, a strap beam to a column on its own footing, and an overturning case that lifts one edge." image={matFoundationImg} onClick={() => select('matFoundation')} />
               <Card title="Stud-wall load paths" description="Twenty-two framing scenarios side by side (posts, headers, girders, transfers, waterfalls, a skewed room, a wall on cantilevered joists, a four-wall junction, joists between studs) to check against hand takedowns." image={studTestsImg} onClick={() => select('studTests')} />
             </div>
             </div>
@@ -643,10 +643,10 @@ function InitDialog() {
                 <p>A combined mat foundation on Winkler soil springs, in N, m (3D, Z up), to try the area objects and soil springs.</p>
                 <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-1">
                   <li>Mat: one 30 × 20 × 1.2 m area object; core pad: a 6 × 6 × 2.0 m area in the mat's opening. Both on compression-only springs, ks = 20 MN/m³ along their normal, meshed at 1 m when the model runs (View › Analysis shows the mesh and the springs).</li>
-                  <li>Fifteen 0.6 m columns, 4 m tall, on a 6 × 7 m grid (gridlines 1–5, A–C); the core column carries 9 MN dead.</li>
-                  <li>Gridline 6: an exterior column on a pile (a node spring, 500 MN/m both ways), tied to the mat by a 0.6 × 1.2 m strap beam on line springs (ks × 0.6 m, compression only), meshed at compile into 0.5 m pieces.</li>
+                  <li>Fourteen 0.6 m columns, 4 m tall, on a 6 × 7 m grid (gridlines 1–5, A–C), and a core on the pad: two C-shaped 0.3 m walls (an area per leg) facing each other across a 2 m opening, with top and coupling beams carrying the core's 9 MN dead load.</li>
+                  <li>Gridline 6: an exterior column on a 4 × 4 × 0.8 m pad footing (an area on the same springs), tied to the mat by a 0.6 × 1.2 m strap beam on line springs (ks × 0.6 m, compression only) up to the footing, meshed at compile into 0.5 m pieces.</li>
                   <li>Corner node springs along X and Y (100 MN/m) hold the mat in plan.</li>
-                  <li>Dead and live are held, then Overturning (6 MN up on line 1, 6 MN down on line 5, 300 kN per column in X) lifts the west edge off the soil. Look at the deformed shape and reactions, and at the strap in the member detail panel.</li>
+                  <li>Dead and live are held, then Overturning (6 MN up on line 1, 6 MN down on line 5, 300 kN per column and 2 MN on the core in X) lifts the west edge off the soil. Look at Contour › Bearing pressure, the deformed shape, and the strap in the member detail panel.</li>
                 </ul>
               </div>
             )}

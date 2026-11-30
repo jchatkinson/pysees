@@ -15,17 +15,26 @@ describe('mat foundation template', () => {
   const history = { commands: t.analysisCommands, cursor: t.analysisCommands.length - 1 }
   const analysis = withAnalysisModel(model)
 
-  it('meshes the mat and pad together and puts a spring at every mesh node', () => {
+  it('meshes the mat, pad, footing and core walls together and puts a spring at every soil-bearing mesh node', () => {
     expect(analysis.problems).toEqual([])
-    const shells = [...analysis.model.elements.values()].filter((e) => e.eleType === 'ShellMITC4')
-    expect(shells.length).toBe(30 * 20)
-    const springs = [...analysis.model.elements.values()].filter((e) => typeof e.args.springOf === 'number')
-    // Every mesh node of the mat and pad, plus the strap's pieces' nodes (its end on the mat's edge gets its own line spring, apart
-    // from the mat's area spring there, so the bearing pressure is the mat's alone).
-    expect(springs.length).toBe(31 * 21 + 13)
+    const els = [...analysis.model.elements.values()]
+    const shells = els.filter((e) => e.eleType === 'ShellMITC4')
+    // Mat and pad 30 × 20 at 1 m, the footing 4 × 4, the core walls 2 × (1 + 4 + 1) × 4.
+    expect(shells.length).toBe(30 * 20 + 16 + 2 * 6 * 4)
+    const springs = els.filter((e) => typeof e.args.springOf === 'number')
+    // A spring at every node of a shell on soil, and every node of the strap's sprung pieces (its end on the mat's edge and on the
+    // footing's get line springs apart from the area springs there, so the bearing pressure is the areas' alone).
+    const nodesOf = (f: (e: (typeof els)[number]) => boolean) => new Set(els.filter(f).flatMap((e) => e.nodes)).size
+    expect(springs.length).toBe(nodesOf((e) => e.eleType === 'ShellMITC4' && !!e.args.soil) + nodesOf((e) => e.eleType === 'ElasticBeamColumn' && !!e.args.soil))
+    expect(springs.length).toBe(31 * 21 + 25 + 9)
+    // The core walls stand on the pad: their base nodes are mesh nodes of the pad.
+    const padNodes = new Set(els.filter((e) => e.args.meshOf === 2 || e.id === 2).flatMap((e) => e.nodes))
+    const wallBase = els.filter((e) => e.eleType === 'ShellMITC4' && Number(e.args.secTag) === 3).flatMap((e) => e.nodes).filter((n) => analysis.model.nodes.get(n)!.coords[2] === 0)
+    expect(wallBase.length).toBeGreaterThan(0)
+    expect(wallBase.every((n) => padNodes.has(n))).toBe(true)
   })
 
-  it('runs, balances the vertical load with the soil and the pile, and lifts the west edge under overturning', () => {
+  it('runs, balances the vertical load with the soil, and lifts the west edge under overturning', () => {
     const run = runCarapace(model, history)
     expect(run.error).toBeNull()
     expect(run.compile.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
@@ -39,7 +48,9 @@ describe('mat foundation template', () => {
     // Reactions at the fixed ground nodes balance the applied vertical load.
     const ground = [...m.fixes.keys()]
     const rz = (step: number) => ground.reduce((s, id) => { const p = run.compile.recorderPlans.find((q) => q.kind === 'reaction' && q.targetTag === id); return s + (p ? run.columns[p.columnOffset + 2][step] : 0) }, 0)
-    const weight = (30 * 20 * 1.2 - 36 * 1.2 + 36 * 2.0) * 2400 * 9.81
+    // Mat, pad, core walls (12 m × 4 m × 0.3) and footing (4 × 4 × 0.8).
+    const weight = (30 * 20 * 1.2 - 36 * 1.2 + 36 * 2.0 + 12 * 4 * 0.3 + 16 * 0.8) * 2400 * 9.81
+    // Columns (corner, edge, interior), the core's load on its top beams, the exterior column.
     const columns = (4 * 1200 + 8 * 2000 + 2 * 3200 + 9000 + 2500 + 4 * 400 + 8 * 700 + 2 * 1200 + 2500 + 800) * 1e3
     expect(rz(gravityEnd) / (weight + columns)).toBeCloseTo(1, 6)
     // Overturning: the west edge lifts (its springs carry nothing), the east edge goes down further.
