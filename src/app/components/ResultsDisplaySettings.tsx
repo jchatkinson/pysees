@@ -16,7 +16,7 @@ import { modeFrequencyHz, modePeriod, modeTimingText, modeTranslationPeak } from
 import { autoModeScale, autoScale, modelMetrics } from '@/app/lib/resultsScale'
 import type { RunExtents } from '@/app/types/resultsStorage'
 import type { ScaleKey } from '@/app/types/resultsView'
-import { RAMP_CSS, SHELL_RESULTANTS, SHELL_RESULTANT_LABELS, type ShellResultant } from '@/app/lib/shellContour'
+import { CONTOUR_QUANTITIES, RAMP_CSS, SHELL_RESULTANT_LABELS, type ContourQuantity } from '@/app/lib/shellContour'
 import { StudWallResults } from '@/app/components/StudWallResults'
 
 const DIRECTIONS = ['UX', 'UY', 'UZ']
@@ -83,13 +83,13 @@ export function ResultsDisplaySettings() {
       </div>
 
       {rv.type === 'contour' && <>
-        <Select items={SHELL_RESULTANTS.map((r) => ({ value: r, label: SHELL_RESULTANT_LABELS[r] }))} value={rv.contour} onValueChange={(v) => set({ contour: v as ShellResultant })}>
+        <Select items={CONTOUR_QUANTITIES.map((r) => ({ value: r, label: SHELL_RESULTANT_LABELS[r] }))} value={rv.contour} onValueChange={(v) => set({ contour: v as ContourQuantity })}>
           <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
-          <SelectContent>{SHELL_RESULTANTS.map((r) => <SelectItem key={r} value={r}>{SHELL_RESULTANT_LABELS[r]}</SelectItem>)}</SelectContent>
+          <SelectContent>{CONTOUR_QUANTITIES.map((r) => <SelectItem key={r} value={r}>{SHELL_RESULTANT_LABELS[r]}</SelectItem>)}</SelectContent>
         </Select>
         <Check checked={rv.contourDeformed} onChange={(c) => set({ contourDeformed: c })}>Plot on deformed shape</Check>
         <div className="h-2.5 w-full rounded-sm" style={{ background: RAMP_CSS }} />
-        <div className="flex justify-between text-[10px] text-muted-foreground"><span>{contourRange ? fmt(contourRange.min) : '–'}</span><span>local axes, per unit length</span><span>{contourRange ? fmt(contourRange.max) : '–'}</span></div>
+        <div className="flex justify-between text-[10px] text-muted-foreground"><span>{contourRange ? fmt(contourRange.min) : '–'}</span><span>{rv.contour.startsWith('U') ? 'global' : 'local axes, per unit length'}</span><span>{contourRange ? fmt(contourRange.max) : '–'}</span></div>
       </>}
 
       {rv.type === 'mode' && stage && <>

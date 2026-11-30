@@ -4,9 +4,18 @@ import { SHELL_GAUSS_POINTS, SHELL_RESULTANTS } from '@/app/lib/carapace/compile
 
 export type ShellResultant = (typeof SHELL_RESULTANTS)[number]
 export { SHELL_RESULTANTS }
+/** Displacement contours: a global component or the total, at the shells' nodes. */
+export const DISPLACEMENT_CONTOURS = ['Uz', 'Ux', 'Uy', 'U'] as const
+export type DisplacementContour = (typeof DISPLACEMENT_CONTOURS)[number]
+/** What the contour view can colour the shells by. */
+export type ContourQuantity = ShellResultant | DisplacementContour
+export const CONTOUR_QUANTITIES: readonly ContourQuantity[] = [...DISPLACEMENT_CONTOURS, ...SHELL_RESULTANTS]
+export const isDisplacementContour = (q: ContourQuantity): q is DisplacementContour => (DISPLACEMENT_CONTOURS as readonly string[]).includes(q)
 
-/** What each resultant is, for the picker: membrane force, plate moment, transverse shear, per unit length in the shell's local axes. */
-export const SHELL_RESULTANT_LABELS: Record<ShellResultant, string> = {
+/** What each quantity is, for the picker: displacement (global), or a resultant: membrane force, plate moment, transverse shear, per
+ * unit length in the shell's local axes. */
+export const SHELL_RESULTANT_LABELS: Record<ContourQuantity, string> = {
+  Uz: 'Displacement Z', Ux: 'Displacement X', Uy: 'Displacement Y', U: 'Displacement (total)',
   Nx: 'Membrane Nx', Ny: 'Membrane Ny', Nxy: 'Membrane shear Nxy', Mx: 'Bending Mx', My: 'Bending My', Mxy: 'Twisting Mxy', Qx: 'Shear Qx', Qy: 'Shear Qy',
 }
 
@@ -33,12 +42,28 @@ export function extrapolateToCorners(gauss: ArrayLike<number>, corners: 3 | 4): 
  * and the corner values at a shared node are averaged. `out` has one entry per node (NaN where no shell with recorded
  * resultants touches it). Returns the range over the nodes that have a value.
  */
-export function shellNodalValues(index: SceneIndex, layout: RunLayout, row: Float64Array, component: ShellResultant, out: Float32Array, counts: Uint16Array): { min: number; max: number } | null {
+export function shellNodalValues(index: SceneIndex, layout: RunLayout, row: Float64Array, component: ContourQuantity, out: Float32Array, counts: Uint16Array): { min: number; max: number } | null {
   out.fill(0)
   counts.fill(0)
-  const c = SHELL_RESULTANTS.indexOf(component)
+  if (isDisplacementContour(component)) {
+    // The node's own displacement, at every node of a shell.
+    const axes = component === 'U' ? ['dx', 'dy', 'dz'] : [`d${component[1].toLowerCase()}`]
+    index.elementIds.forEach((_, e) => {
+      if (index.elementKind[e] !== 'shell') return
+      for (const r of index.elementNodes[e]) {
+        if (counts[r]) continue
+        const entry = layout.columns.disp.get(index.nodeIds[r])
+        if (!entry) continue
+        const v = axes.map((a) => entry.labels.indexOf(a)).filter((k) => k >= 0).map((k) => row[entry.offset + k])
+        if (!v.length) continue
+        out[r] = component === 'U' ? Math.hypot(...v) : v[0]
+        counts[r] = 1
+      }
+    })
+  }
+  const c = SHELL_RESULTANTS.indexOf(component as ShellResultant)
   index.elementIds.forEach((id, e) => {
-    if (index.elementKind[e] !== 'shell') return
+    if (c < 0 || index.elementKind[e] !== 'shell') return
     const entry = layout.columns.shell.get(id)
     if (!entry) return
     const rows = index.elementNodes[e]

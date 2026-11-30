@@ -4,7 +4,7 @@ import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } 
 import { useAppStore } from '@/app/store/useAppStore'
 import type { DisplayBuffers } from './displayBuffers'
 import { menuHandler } from './sceneMenu'
-import { isClosed, type SceneIndex } from './sceneIndex'
+import { isClosed, withPieces, type SceneIndex } from './sceneIndex'
 import { elementTriangles } from './triangles'
 
 const SURFACE_COLOR = 0x93c5fd
@@ -51,7 +51,7 @@ export function ShellSurfaces({ index, buffers }: { index: SceneIndex; buffers: 
   const selectedGeometry = useMemo(() => {
     const triangles: number[] = []
     const rowOf = new Map(index.elementIds.map((id, j) => [id, j]))
-    for (const id of selectedIds) {
+    for (const id of withPieces(index, selectedIds)) {
       const row = rowOf.get(id)
       if (row === undefined || !isClosed(index.elementKind[row])) continue
       triangles.push(...elementTriangles(index, row))

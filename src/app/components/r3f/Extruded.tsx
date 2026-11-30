@@ -12,7 +12,7 @@ import { framingUnit, wallFraming, type FramingPart } from '@/app/lib/editor/wal
 import { studWallArgs } from '@/app/lib/studWalls'
 import { guessFraming, lumberScale } from '@/app/lib/lumber'
 import { floorFramingBoxes } from '@/app/lib/floors'
-import type { SceneIndex } from './sceneIndex'
+import { withPieces, type SceneIndex } from './sceneIndex'
 import type { DisplayBuffers } from './displayBuffers'
 import type { WallMemberForce } from '@/app/lib/studBuilding'
 import { menuHandler } from './sceneMenu'
@@ -201,7 +201,7 @@ export function ExtrudedLayer({ index, elements, buffers }: { index: SceneIndex;
   const model = useAppStore((s) => s.model)
   const selectedIds = useAppStore((s) => s.selectedElementIds)
   const selectElementFromScene = useAppStore((s) => s.selectElementFromScene)
-  const selected = useMemo(() => new Set(selectedIds), [selectedIds])
+  const selected = useMemo(() => withPieces(index, selectedIds), [index, selectedIds])
 
   const groups = useMemo(() => {
     const byKey = new Map<string, Group>()

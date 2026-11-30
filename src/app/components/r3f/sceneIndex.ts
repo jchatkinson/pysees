@@ -110,6 +110,15 @@ export interface SceneIndex {
   studWalls: { e: number; chords: WallChords; length: number; framing: number; height: number; openings: { x0: number; x1: number; head: number }[]; layout: WallLayoutSpec }[]
   /** Area objects by element row: the outline's node rows, then each opening's. */
   areaLoops: Map<number, number[][]>
+  /** In the analysis model: an object's id → the ids of the pieces it was meshed into (other than itself), so selecting it highlights all. */
+  pieces: Map<number, number[]>
+}
+
+/** The selected ids with every piece of each selected object (`SceneIndex.pieces`). */
+export function withPieces(index: SceneIndex, ids: Iterable<number>): Set<number> {
+  const out = new Set<number>()
+  for (const id of ids) { out.add(id); for (const p of index.pieces.get(id) ?? []) out.add(p) }
+  return out
 }
 
 /** Line spans of an element: a chain of `n - 1`, or for a shell the closed outline of `n`. */
@@ -142,6 +151,11 @@ export function buildSceneIndex(
   const wallPierList: SceneIndex['wallPiers'] = []
   const studWallList: SceneIndex['studWalls'] = []
   const areaLoopList: SceneIndex['areaLoops'] = new Map()
+  const pieces: SceneIndex['pieces'] = new Map()
+  for (const el of elements.values()) {
+    const owner = typeof el.args.meshOf === 'number' ? el.args.meshOf : typeof el.args.springOf === 'number' ? el.args.springOf : null
+    if (owner !== null && owner !== el.id) pieces.set(owner, [...(pieces.get(owner) ?? []), el.id])
+  }
   let carrierIds: number[] | null = null
   const carriers = () => (carrierIds ??= [...new Set([...elements.values()].flatMap((w) => isStudWall(w.eleType) ? [w.nodes[2], w.nodes[3], ...(studWallArgs(w.args).stations ?? []).flatMap((st, i) => (st.chord === 'top' ? [w.nodes[4 + i]] : []))] : /BeamColumn$/i.test(w.eleType) || /^truss$/i.test(w.eleType) ? w.nodes : []))].filter((id) => nodes.has(id)))
   for (const el of [...elements.values()].sort((a, b) => a.id - b.id)) {
@@ -190,7 +204,7 @@ export function buildSceneIndex(
   }
   starts.push(segmentCount)
 
-  return hideFromDevTools({ ndm, nodeIds, nodeIndex, nodeCoords, elementIds, elementNodes, elementKind, elementFrames: Float32Array.from(frames), elementSpans: spans, segmentsPerSpan: SEGMENTS_PER_SPAN, elementSegmentStart: Uint32Array.from(starts), segmentCount, wallPiers: wallPierList, studWalls: studWallList, areaLoops: areaLoopList })
+  return hideFromDevTools({ ndm, nodeIds, nodeIndex, nodeCoords, elementIds, elementNodes, elementKind, elementFrames: Float32Array.from(frames), elementSpans: spans, segmentsPerSpan: SEGMENTS_PER_SPAN, elementSegmentStart: Uint32Array.from(starts), segmentCount, wallPiers: wallPierList, studWalls: studWallList, areaLoops: areaLoopList, pieces })
 }
 
 /**

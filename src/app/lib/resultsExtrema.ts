@@ -2,7 +2,7 @@ import type { RunLayout, StepFrame } from './resultsStorage/stepFrames'
 import type { ResultType } from '@/app/types/resultsView'
 import type { SceneIndex } from '@/app/components/r3f/sceneIndex'
 import { sectionForces } from '@/app/components/r3f/diagrams'
-import { shellNodalValues, type ShellResultant } from './shellContour'
+import { shellNodalValues, type ContourQuantity } from './shellContour'
 import { readWallHeaders, readWallMembers } from './studBuilding'
 import { wallPierForces, type WallResultsMode } from './studWallPierForces'
 
@@ -11,7 +11,7 @@ export interface ResultExtrema { min: ResultExtreme; max: ResultExtreme }
 export type ExtremaResultType = Exclude<ResultType, 'none' | 'mode'>
 
 /** Same physical values and signs as the viewport, without its visual amplification. */
-export function createExtremaAccumulator(index: SceneIndex, layout: RunLayout, type: ExtremaResultType, contour: ShellResultant, walls: WallResultsMode = 'wall') {
+export function createExtremaAccumulator(index: SceneIndex, layout: RunLayout, type: ExtremaResultType, contour: ContourQuantity, walls: WallResultsMode = 'wall') {
   let extrema: ResultExtrema | null = null
   const contourValues = new Float32Array(index.nodeIds.length), counts = new Uint16Array(index.nodeIds.length)
   const observe = (value: number, frame: StepFrame, target: ResultExtreme['target'], id: number) => {
@@ -80,7 +80,7 @@ export function createExtremaAccumulator(index: SceneIndex, layout: RunLayout, t
 }
 
 /** Scan a case through the bounded block cache; never retain the run's full dense result table. */
-export async function caseResultExtrema(source: { layout: RunLayout; get: (step: number) => Promise<StepFrame | null> }, index: SceneIndex, first: number, count: number, type: ExtremaResultType, contour: ShellResultant, signal?: AbortSignal, walls: WallResultsMode = 'wall'): Promise<ResultExtrema | null> {
+export async function caseResultExtrema(source: { layout: RunLayout; get: (step: number) => Promise<StepFrame | null> }, index: SceneIndex, first: number, count: number, type: ExtremaResultType, contour: ContourQuantity, signal?: AbortSignal, walls: WallResultsMode = 'wall'): Promise<ResultExtrema | null> {
   const accumulator = createExtremaAccumulator(index, source.layout, type, contour, walls)
   for (let step = first; step < first + count; step++) {
     if (signal?.aborted) return null

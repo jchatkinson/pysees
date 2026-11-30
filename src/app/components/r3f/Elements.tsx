@@ -5,7 +5,7 @@ import { LineMaterial, LineSegments2, LineSegmentsGeometry } from 'three-stdlib'
 import { useAppStore } from '@/app/store/useAppStore'
 import { BufferLines } from './BufferLines'
 import type { DisplayBuffers } from './displayBuffers'
-import { fillSegmentPositions, isClosed, type SceneIndex } from './sceneIndex'
+import { fillSegmentPositions, isClosed, withPieces, type SceneIndex } from './sceneIndex'
 import { ShellSurfaces } from './Shells'
 import { LABEL_LIMIT } from './utils'
 import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
@@ -69,7 +69,7 @@ function SelectedElements({ index }: { index: SceneIndex }) {
     const out: [number, number, number][] = []
     const at = (r: number): [number, number, number] => [index.nodeCoords[r * 3], index.nodeCoords[r * 3 + 1], index.nodeCoords[r * 3 + 2]]
     const row = new Map(index.elementIds.map((id, j) => [id, j]))
-    for (const id of ids) {
+    for (const id of withPieces(index, ids)) {
       const e = row.get(id)
       if (e === undefined) continue
       const rows = index.elementNodes[e]

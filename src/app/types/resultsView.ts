@@ -1,10 +1,10 @@
-import type { ShellResultant } from '@/app/lib/shellContour'
+import type { ContourQuantity } from '@/app/lib/shellContour'
 import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 
 /** Force diagrams: in 2D `shear`/`moment` are V and M; in 3D Vy and Mz, with `shearZ`/`momentY` the x–z plane and `torsion` T. */
 export const DIAGRAM_TYPES = ['axial', 'shear', 'shearZ', 'torsion', 'moment', 'momentY'] as const
 export type DiagramType = typeof DIAGRAM_TYPES[number]
-/** `contour` colours the shells by one stress resultant (`ResultsView.contour`) on the deformed shape. */
+/** `contour` colours the shells by a displacement or a stress resultant (`ResultsView.contour`) on the deformed shape. */
 export type ResultType = 'none' | 'deformed' | DiagramType | 'mode' | 'contour'
 export const isDiagramType = (t: ResultType): t is DiagramType => (DIAGRAM_TYPES as readonly string[]).includes(t)
 
@@ -38,7 +38,7 @@ export interface ResultsView {
   /** Mode-shape animation speed in cycles per second. */
   modeSpeed: number
   /** The shell resultant the contour view colours by. */
-  contour: ShellResultant
+  contour: ContourQuantity
   /** Draw the contour on the deformed shape (at the deformed scale) rather than the undeformed one. */
   contourDeformed: boolean
   showUndeformed: boolean

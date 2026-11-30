@@ -219,7 +219,7 @@ const COMMAND_TABLE = {
   resultMoment: resultType('moment', 'M', Sigma, 'Bending moment (Mz in 3D)', '4'),
   resultMomentY: resultType('momentY', 'My', Sigma, 'Bending moment My', '6', { visible: only3d }),
   resultTorsion: resultType('torsion', 'T', RotateCw, 'Torsion', '7', { visible: only3d }),
-  resultContour: resultType('contour', 'Contour', Palette, 'Shell stress resultants', '8', { visible: (s) => only3d(s) && [...s.model.elements.values()].some((e) => isShell(e.eleType)) }),
+  resultContour: resultType('contour', 'Contour', Palette, 'Shell displacements and stress resultants', '8', { visible: (s) => only3d(s) && [...s.model.elements.values()].some((e) => isShell(e.eleType) || e.eleType === 'area') }),
   resultMode: resultType('mode', 'Modes', Waves, 'Mode shapes (modal case)', '9'),
   resultReactions: { id: 'resultReactions', label: 'Reactions', icon: Anchor, tip: 'Support reactions at the current step', hotkey: ['r'], isActive: (s) => s.resultsView.showReactions, enabled: (s) => hasRun(s), run: (s) => s.setResultsView({ showReactions: !s.resultsView.showReactions }) },
   resultValues: { id: 'resultValues', label: 'Values', icon: Hash, tip: 'Value labels on results', hotkey: ['n'], isActive: (s) => s.resultsView.showValues, enabled: hasRun, run: (s) => s.setResultsView({ showValues: !s.resultsView.showValues }) },

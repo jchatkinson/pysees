@@ -1,4 +1,4 @@
-import type { ShellResultant } from '@/app/lib/shellContour'
+import type { ContourQuantity } from '@/app/lib/shellContour'
 import type { DiagramType, ResultType } from '@/app/types/resultsView'
 import type { UnitContext } from './units'
 
@@ -13,9 +13,10 @@ const unitOf = (u: UnitContext, cat: 'length' | 'force' | 'moment' | 'forcePerLe
 
 /** The unit a result type's values are shown in: |u| a length, diagrams a force or moment, shell membrane/shear resultants a force per length
  * and plate moments a moment per length (shown as `kN·m/m`, not reduced to a force). */
-export function resultUnit(u: UnitContext, type: ResultType, contour: ShellResultant): ResultUnit {
+export function resultUnit(u: UnitContext, type: ResultType, contour: ContourQuantity): ResultUnit {
   if (type === 'deformed') return unitOf(u, 'length')
   if (type === 'contour') {
+    if (contour.startsWith('U')) return unitOf(u, 'length')
     if (!contour.startsWith('M')) return unitOf(u, 'forcePerLength')
     const perLength = u.toDisplay('length', 1)
     return { toDisplay: (v) => u.toDisplay('moment', v) / perLength, symbol: u.active ? `${u.symbol('moment')}/${u.symbol('length')}` : '' }
