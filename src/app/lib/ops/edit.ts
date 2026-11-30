@@ -60,6 +60,27 @@ export const editDivide = op<{ elements: number[]; n: number }, number[]>({
   },
 })
 
+/** Members meshed when the model runs (`lib/autoMesh.ts`): split at intersections with other such members and nodes on them, and/or
+ * under a maximum length; `off` clears it. The stored members stay whole. */
+export const assignFrameMesh = op<{ elements: number[]; atIntersections: boolean; maxLength?: number; off?: boolean }>({
+  id: 'assign.frameMesh', label: 'Auto mesh', tip: 'Mesh the selected members when the model runs: at intersections and under a maximum length', history: 'snapshot',
+  enabled: (c) => (scene(c).elements.some((id) => isFrameMember(c.project.model, id)) ? true : 'Select members first.'),
+  validate: (c, p) => [...(p.elements.some((id) => isFrameMember(c.project.model, id)) ? [] : [error('Select members first.', 'elements')]),
+    ...(p.off || p.atIntersections || (p.maxLength ?? 0) > 0 ? [] : [error('Mesh at intersections, give a maximum length, or turn auto mesh off.', 'maxLength')]),
+    ...(p.maxLength === undefined || p.maxLength > 0 ? [] : [error('The maximum length must be positive.', 'maxLength')])],
+  apply: ({ project: { model } }, p) => {
+    const elements = new Map(model.elements), ids = p.elements.filter((id) => isFrameMember(model, id))
+    for (const id of ids) {
+      const e = elements.get(id)!
+      const { autoMesh: _a, ...rest } = e.args
+      void _a
+      elements.set(id, { ...e, args: p.off ? rest : { ...rest, autoMesh: { atIntersections: p.atIntersections, ...(p.maxLength ? { maxLength: p.maxLength } : {}) } } })
+    }
+    return { project: { model: { ...model, elements } }, message: `${p.off ? 'Auto mesh off for' : 'Auto mesh on'} ${plural(ids.length, 'member')}.` }
+  },
+})
+const isFrameMember = (m: Model, id: number) => { const e = m.elements.get(id); return !!e && e.nodes.length === 2 && (/BeamColumn$/i.test(e.eleType) || /^truss$/i.test(e.eleType)) }
+
 export const editMesh = op<{ elements: number[]; options: MeshOptions }, number[]>({
   id: 'edit.mesh', label: 'Mesh', tip: 'Mesh the selected shells: n × n or to a target size, quads or triangles, optionally connected to members crossing them', history: 'snapshot',
   enabled: (c) => (scene(c).elements.length ? true : 'Select shells first.'),

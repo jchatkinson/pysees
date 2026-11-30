@@ -20,6 +20,7 @@ const TITLES: Record<EditDialogKind, [string, string]> = {
   mirror: ['Mirror', 'Copy the selection reflected across a plane.'],
   divide: ['Divide members', 'Split each selected member into equal parts. Element loads move to the parts.'],
   mesh: ['Mesh shells', 'Re-mesh the selected shells. Selected neighbours keep sharing their nodes; element loads move to the parts.'],
+  frameMesh: ['Auto mesh members', 'Split the selected members when the model runs (they stay whole here): where other auto-meshed members cross them and nodes lie on them, and into pieces no longer than a maximum length. Areas always split the members that meet them.'],
   nodalLoad: ['Nodal load', 'Add a load to each selected node in a load pattern (global directions).'],
   memberLoad: ['Member load', 'Add a uniform load on the selected members in a load pattern (local axes: wy, wz across, wx along).'],
 }
@@ -34,6 +35,7 @@ function lastText(kind: EditDialogKind, last: unknown, u: UnitContext, ndm: 2 | 
   if (kind === 'copy' && p.count) t.count = String(p.count)
   if (kind === 'mirror' && p.axis !== undefined && p.at !== undefined) { t.axis = String(p.axis); t.c = len(p.at) }
   if (kind === 'divide' && p.n) t.n = String(p.n)
+  if (kind === 'frameMesh' && (last as ParamsOf<'assign.frameMesh'>).maxLength) t.max = len((last as ParamsOf<'assign.frameMesh'>).maxLength!)
   if (kind === 'mesh' && p.options) { t.n = String(p.options.n); if (p.options.size) t.size = len(p.options.size) }
   if (kind === 'nodalLoad') { const v = (last as ParamsOf<'assign.nodalLoad'>).values; (ndm === 2 ? ['Fx', 'Fy', 'Mz'] : ['Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz']).slice(0, ndf).forEach((l, i) => { if (v?.[i] !== undefined) t[l] = String(Number(u.toDisplay(i < ndm ? 'force' : 'moment', v[i]).toPrecision(12))) }) }
   if (kind === 'memberLoad') { const w = (last as ParamsOf<'assign.memberLoad'>).w; if (w) for (const k of ['wy', 'wz', 'wx'] as const) t[k] = String(Number(u.toDisplay('forcePerLength', w[k]).toPrecision(12))) }
@@ -67,6 +69,8 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const sel = { nodes: s.selectedNodeIds, elements: s.selectedElementIds }
   const last = s.lastParams[EDIT_DIALOG_OPS[kind]]
   const [text, setText] = useState<Record<string, string>>(() => lastText(kind, last, units, ndm, ndf))
+  const [frameJoints, setFrameJoints] = useState(() => (last as ParamsOf<'assign.frameMesh'> | undefined)?.atIntersections ?? true)
+  const [frameOff, setFrameOff] = useState(false)
   const [mesh, setMesh] = useState<Pick<MeshOptions, 'mode' | 'shape' | 'connect'>>(() => { const o = (last as ParamsOf<'edit.mesh'> | undefined)?.options; return o ? { mode: o.mode, shape: o.shape, connect: o.connect } : { mode: 'divide', shape: 'quad', connect: true } })
   const [patternId, setPatternId] = useState(() => { const lp = (last as { pattern?: number } | undefined)?.pattern; return String(lp !== undefined && s.model.patterns.has(lp) ? lp : [...s.model.patterns.keys()][0] ?? '') })
   const [error, setError] = useState('')
@@ -97,6 +101,11 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
       return run(runOp('edit.mirror', { ...sel, axis: Number(text.axis) as 0 | 1 | 2, at: c }))
     }
     if (kind === 'divide') return run(runOp('edit.divide', { elements: sel.elements, n: Math.round(Number(text.n)) }))
+    if (kind === 'frameMesh') {
+      const max = text.max?.trim() ? num('max', 'length') : undefined
+      if (max === null) return setError('Enter a positive maximum length, or leave it blank.')
+      return run(runOp('assign.frameMesh', { elements: sel.elements, atIntersections: frameJoints, maxLength: max, off: frameOff }))
+    }
     if (kind === 'mesh') {
       const size = num('size', 'length')
       if (mesh.mode === 'size' && size === null) return setError('Enter a positive element size.')
@@ -131,6 +140,21 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
         </>
       )}
       {kind === 'divide' && field('n', 'Parts', null)}
+      {kind === 'frameMesh' && (
+        <>
+          <label className="flex items-start gap-2 text-xs">
+            <Checkbox className="mt-0.5" checked={frameOff} onCheckedChange={(c) => setFrameOff(!!c)} />
+            <span>Turn auto mesh off</span>
+          </label>
+          {!frameOff && <>
+            <label className="flex items-start gap-2 text-xs">
+              <Checkbox className="mt-0.5" checked={frameJoints} onCheckedChange={(c) => setFrameJoints(!!c)} />
+              <span>At intersections: a node where another auto-meshed member crosses, and at nodes lying on the member</span>
+            </label>
+            {field('max', 'Max length', 'length')}
+          </>}
+        </>
+      )}
       {kind === 'mesh' && (
         <>
           <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">

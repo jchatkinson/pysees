@@ -155,6 +155,36 @@ describe('mesh at compile', () => {
   })
 })
 
+describe('members meshed at compile', () => {
+  const beam = (id: number, i: number, j: number, mesh?: Record<string, unknown>): ModelWrite => ({ kind: 'element', entity: { id, eleType: 'ElasticBeamColumn', nodes: [i, j], args: { A: 1, E: 1, G: 1, J: 1, Iy: 1, Iz: 1, transfTag: 1, ...(mesh ? { autoMesh: mesh } : {}) } } })
+  const frame = (pts: XYZ[], more: ModelWrite[]) => build(pts, [], [{ kind: 'geomTransf', entity: { id: 1, transfType: 'Linear', args: { transfTag: 1, vecxz: [0, 0, 1] } } }, ...more])
+
+  it('splits crossing auto-meshed members at a shared node, and at nodes lying on them', () => {
+    const m = frame([[0, 0, 0], [4, 0, 0], [1, -1, 0], [1, 3, 0], [3, 0, 0]], [beam(1, 1, 2, { atIntersections: true }), beam(2, 3, 4, { atIntersections: true })])
+    const r = withAutoMesh(m)
+    expect(r.pieces.get(1)).toHaveLength(3) // at the crossing (1, 0) and at node 5 (3, 0)
+    expect(r.pieces.get(2)).toHaveLength(2)
+    const shared = r.model.elements.get(1)!.nodes[1]
+    expect(r.model.nodes.get(shared)!.coords).toEqual([1, 0, 0])
+    expect(r.model.elements.get(2)!.nodes[1]).toBe(shared)
+    // A member without auto mesh is left whole even where an auto-meshed one crosses it.
+    const one = withAutoMesh(frame([[0, 0, 0], [4, 0, 0], [1, -1, 0], [1, 3, 0]], [beam(1, 1, 2, { atIntersections: true }), beam(2, 3, 4)]))
+    expect(one.pieces.size).toBe(0)
+  })
+
+  it('divides under a maximum length, and areas split the pieces further, all owned by the member', () => {
+    const r = withAutoMesh(frame([[0, 0, 0], [5, 0, 0]], [beam(1, 1, 2, { maxLength: 2 })]))
+    expect(r.pieces.get(1)).toHaveLength(3)
+    expect([...r.model.elements.values()].filter((e) => e.args.meshOf === 1)).toHaveLength(2)
+    // A beam along a slab's edge with max length 2.5 (pieces at 0, 2.5, 5), then split again by the slab's 1 m mesh.
+    const slab = build([[0, 0, 0], [5, 0, 0], [5, 2, 0], [0, 2, 0]], [{ id: 10, nodes: [1, 2, 3, 4] }], [{ kind: 'geomTransf', entity: { id: 1, transfType: 'Linear', args: { transfTag: 1, vecxz: [0, 0, 1] } } }, beam(1, 1, 2, { maxLength: 2.5 })])
+    const s = withAutoMesh(slab)
+    expect(s.pieces.get(1)).toHaveLength(6)
+    expect(s.pieces.get(1)!.every((id) => id === 1 || s.model.elements.get(id)!.args.meshOf === 1)).toBe(true)
+    expect(hanging(s.model)).toBe(0)
+  })
+})
+
 describe('an area slab in analysis', () => {
   const history: AnalysisHistory = { commands: [{ type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: { directory: 'out' } }, { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: [1], steps: 1 } }], cursor: 1 }
   const loads = (tags: number[]): ModelWrite[] => [

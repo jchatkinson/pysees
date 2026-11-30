@@ -48,9 +48,95 @@ const isMember = (e: ElementEntity) => e.nodes.length === 2 && (/BeamColumn$/i.t
 export function withAutoMesh(model: Model): AutoMesh {
   const hit = cache.get(model)
   if (hit) return hit
-  const out = meshAreas(model)
+  // Frames first, so their new nodes are points the area mesh passes through; then areas, which may split those pieces again.
+  const frames = divideFrames(model)
+  const areas = meshAreas(frames.model)
+  const pieces = new Map<number, number[]>()
+  const inner = new Set([...frames.pieces.values()].flat())
+  for (const [id, ids] of frames.pieces) pieces.set(id, ids.flatMap((x) => areas.pieces.get(x) ?? [x]))
+  for (const [id, ids] of areas.pieces) if (!inner.has(id)) pieces.set(id, ids)
+  const out = { model: areas.model, problems: [...frames.problems, ...areas.problems], pieces }
   cache.set(model, out)
   return out
+}
+
+/** How a member is meshed at compile: split where other auto-meshed members cross it and where nodes lie on it, and/or into pieces no
+ * longer than `maxLength`. */
+export interface FrameMesh { atIntersections?: boolean; maxLength?: number }
+export const frameMesh = (e: ElementEntity): FrameMesh | null => {
+  const m = e.args.autoMesh as FrameMesh | undefined
+  return m && (m.atIntersections || Number(m.maxLength) > 0) ? m : null
+}
+
+/** Members with `autoMesh` split at compile: at nodes lying on them and where two such members cross (a node made there), then into
+ * equal parts under `maxLength`. The first piece keeps the member's id; loads move to the pieces. */
+function divideFrames(model: Model): AutoMesh {
+  const auto = [...model.elements.values()].filter((e) => isMember(e) && frameMesh(e)).sort((a, b) => a.id - b.id)
+  if (!auto.length) return { model, problems: [], pieces: new Map() }
+  const tol = mergeTolerance(model) * 10
+  const nodes = new Map(model.nodes), elements = new Map(model.elements), nextIds = { ...model.nextIds }
+  const grid = new NodeGrid(tol, (id) => v3(nodes.get(id)!.coords))
+  for (const n of model.nodes.values()) grid.add(n.id, v3(n.coords))
+  const nodeAt = (x: V3): number => {
+    const found = grid.find(x)
+    if (found !== undefined) return found
+    const id = nextIds.node++, c = x.map((v) => (Math.abs(v) < tol ? 0 : Number(v.toPrecision(12))))
+    nodes.set(id, { id, coords: c })
+    grid.add(id, c as V3)
+    return id
+  }
+  const ends = (e: ElementEntity) => [v3(model.nodes.get(e.nodes[0])!.coords), v3(model.nodes.get(e.nodes[1])!.coords)] as const
+  const at = new Map(auto.map((e) => [e.id, new Set<number>()]))
+  const joints = auto.filter((e) => frameMesh(e)!.atIntersections && e.nodes.every((n) => model.nodes.has(n)))
+  for (const e of joints) {
+    const [a, b] = ends(e), d = sub(b, a), L2 = dot(d, d)
+    const lo = [0, 1, 2].map((k) => Math.min(a[k], b[k]) - tol), hi = [0, 1, 2].map((k) => Math.max(a[k], b[k]) + tol)
+    for (const n of model.nodes.values()) {
+      if (e.nodes.includes(n.id)) continue
+      const x = v3(n.coords)
+      if (x.some((v, k) => v < lo[k] || v > hi[k])) continue
+      const t = dot(sub(x, a), d) / L2
+      if (t > 1e-9 && t < 1 - 1e-9 && len(sub(add(a, scale(d, t)), x)) <= tol) at.get(e.id)!.add(n.id)
+    }
+  }
+  // Crossings: the closest points of two segments, when they meet inside both (not at a shared end).
+  for (let i = 0; i < joints.length; i++) for (let j = i + 1; j < joints.length; j++) {
+    const e = joints[i], f = joints[j]
+    const [a, b] = ends(e), [c, d] = ends(f), r = sub(b, a), q = sub(d, c), w = sub(a, c)
+    const A = dot(r, r), B = dot(r, q), C = dot(q, q), D = dot(r, w), E = dot(q, w), den = A * C - B * B
+    if (den <= 1e-12 * A * C) continue
+    const s = (B * E - C * D) / den, t = (A * E - B * D) / den
+    if (s <= 1e-9 || s >= 1 - 1e-9 || t <= 1e-9 || t >= 1 - 1e-9) continue
+    const x = add(a, scale(r, s))
+    if (len(sub(x, add(c, scale(q, t)))) > tol) continue
+    const id = nodeAt(x)
+    at.get(e.id)!.add(id); at.get(f.id)!.add(id)
+  }
+  const pieces = new Map<number, number[]>()
+  for (const e of auto) {
+    if (!e.nodes.every((n) => model.nodes.has(n))) continue
+    const [a, b] = ends(e), d = sub(b, a), L2 = dot(d, d), max = Number(frameMesh(e)!.maxLength) || 0
+    const ts = [0, ...[...at.get(e.id)!].map((id) => dot(sub(v3(nodes.get(id)!.coords), a), d) / L2).sort((x, y) => x - y), 1]
+    let chain = [e.nodes[0], ...[...at.get(e.id)!].sort((x, y) => dot(sub(v3(nodes.get(x)!.coords), a), d) - dot(sub(v3(nodes.get(y)!.coords), a), d)), e.nodes[1]]
+    if (max > 0) {
+      const L = Math.sqrt(L2), out = [chain[0]]
+      for (let k = 0; k + 1 < chain.length; k++) {
+        const m = Math.max(1, Math.ceil(((ts[k + 1] - ts[k]) * L) / max - 1e-9))
+        for (let j = 1; j < m; j++) out.push(nodeAt(add(a, scale(d, ts[k] + ((ts[k + 1] - ts[k]) * j) / m))))
+        out.push(chain[k + 1])
+      }
+      chain = out
+    }
+    if (chain.length < 3) continue
+    const ids: number[] = []
+    for (let k = 0; k + 1 < chain.length; k++) {
+      const id = k === 0 ? e.id : nextIds.element++
+      elements.set(id, { ...e, id, nodes: [chain[k], chain[k + 1]], args: k === 0 ? e.args : { ...e.args, meshOf: e.id } })
+      ids.push(id)
+    }
+    pieces.set(e.id, ids)
+  }
+  return { model: { ...model, nodes, elements, nextIds, patterns: remapLoads(model.patterns, pieces) }, problems: [], pieces }
 }
 
 function meshAreas(model: Model): AutoMesh {
@@ -411,7 +497,7 @@ function meshPlanes(model: Model, planes: Plane[], extra: P2[][], meets: [V3, V3
     const ids: number[] = []
     for (let k = 0; k + 1 < chain.length; k++) {
       const id = k === 0 ? e.id : nextIds.element++
-      elements.set(id, { ...e, id, nodes: [chain[k], chain[k + 1]], args: k === 0 ? e.args : { ...e.args, meshOf: e.id } })
+      elements.set(id, { ...e, id, nodes: [chain[k], chain[k + 1]], args: k === 0 ? e.args : { ...e.args, meshOf: meshOwner(e) } })
       ids.push(id)
     }
     pieces.set(e.id, ids)

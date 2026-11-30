@@ -21,12 +21,43 @@ export function seriesExtremes(x: Float64Array, v: Float64Array) {
   return { max: { x: x[hi], value: v[hi] }, min: { x: x[lo], value: v[lo] } }
 }
 
-/** Linear interpolation of a series at `at` (stations are evenly spaced). */
+/** Linear interpolation of a series at `at` (stations in increasing order; at a station repeated where two pieces join, the first). */
 export function seriesAt(x: Float64Array, v: Float64Array, at: number): number {
-  const n = x.length - 1, L = x[n]
-  if (!(L > 0)) return v[0]
-  const t = Math.min(n, Math.max(0, (at / L) * n)), k = Math.min(n - 1, Math.floor(t))
-  return v[k] + (t - k) * (v[k + 1] - v[k])
+  const n = x.length - 1
+  if (!(x[n] > x[0])) return v[0]
+  let lo = 0, hi = n
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (x[m] < at) lo = m; else hi = m }
+  const span = x[hi] - x[lo]
+  return span > 0 ? v[lo] + (Math.min(1, Math.max(0, (at - x[lo]) / span))) * (v[hi] - v[lo]) : v[lo]
+}
+
+/**
+ * `memberDetail` along a whole member the analysis model split into pieces (where it meets areas or other members, or by its auto mesh):
+ * the pieces' stations joined end to end from the member's first node, so N, V, M and deflection read along the member as drawn.
+ */
+export function memberDetailOf(index: SceneIndex, layout: RunLayout, row: Float64Array, elements: Map<number, ElementEntity>, id: number, n = 60): MemberDetail | null {
+  const parts = [...elements.values()].filter((e) => e.id === id || e.args.meshOf === id)
+  const first = elements.get(id)
+  if (!first || parts.length < 2) return first ? memberDetail(index, layout, row, first, n) : null
+  // Pieces keep the member's direction: chain them from the one starting at the member's first node.
+  const next = new Map(parts.map((p) => [p.nodes[0], p]))
+  const chain: ElementEntity[] = []
+  for (let p: ElementEntity | undefined = first; p && chain.length < parts.length; p = next.get(p.nodes[1])) chain.push(p)
+  const coords = (nodeId: number) => { const r = index.nodeIndex.get(nodeId); return r === undefined ? null : [index.nodeCoords[r * 3], index.nodeCoords[r * 3 + 1], index.nodeCoords[r * 3 + 2]] }
+  const lens = chain.map((p) => { const a = coords(p.nodes[0]), b = coords(p.nodes[1]); return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) : 0 })
+  const total = lens.reduce((s, l) => s + l, 0)
+  const details = chain.map((p, k) => memberDetail(index, layout, row, p, Math.max(4, Math.round((n * lens[k]) / (total || 1)))))
+  if (details.some((d) => !d)) return null
+  let offset = 0
+  const xs: number[] = [], series = new Map<string, { s: DetailSeries; v: number[] }>()
+  details.forEach((d, k) => {
+    d!.x.forEach((x) => xs.push(offset + x))
+    for (const s of d!.series) { const e = series.get(s.key) ?? { s, v: [] }; e.v.push(...s.values); series.set(s.key, e) }
+    offset += lens[k]
+  })
+  const notes = [...new Set(details.map((d) => d!.note).filter(Boolean))]
+  const keys = details[0]!.series.map((s) => s.key).filter((k) => series.get(k)!.v.length === xs.length)
+  return { length: total, x: Float64Array.from(xs), series: keys.map((k) => ({ ...series.get(k)!.s, values: Float64Array.from(series.get(k)!.v) })), ...(notes.length ? { note: notes.join(' ') } : {}) }
 }
 
 /**

@@ -32,7 +32,7 @@ import type { ImportPreview } from '@/app/components/ImportScriptDialog'
 import { executeOp, opDef, type OpId, type OutputOf, type ParamsOf } from '@/app/lib/ops/registry'
 import { hasErrors, type HistoryPolicy, type OpContext, type OpResult, type ProjectState } from '@/app/lib/ops/types'
 
-export type EditDialogKind = 'move' | 'copy' | 'mirror' | 'divide' | 'mesh' | 'nodalLoad' | 'memberLoad'
+export type EditDialogKind = 'move' | 'copy' | 'mirror' | 'divide' | 'mesh' | 'frameMesh' | 'nodalLoad' | 'memberLoad'
 export type ToolId = 'select' | 'frame' | 'quickBeam' | 'quickColumn' | 'shell' | 'area' | 'studWall' | 'floor' | 'support' | 'underlay'
 /** Points picked in the viewport to calibrate, align or crop an underlay (world X–Y on its level). Align alternates sheet point, target point. */
 export interface UnderlayPick { id: number; kind: 'calibrate' | 'align' | 'crop'; points: [number, number][]; keepScale: boolean }

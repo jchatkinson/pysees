@@ -85,7 +85,7 @@ const quickOk = (s: AppStore, tool: 'quickBeam' | 'quickColumn') => {
 }
 const hasSelection = (s: AppStore) => hasModel(s) && s.selectedNodeIds.length + s.selectedElementIds.length > 0
 /** The operation each Edit / Assign dialog gathers parameters for. */
-export const EDIT_DIALOG_OPS: Record<EditDialogKind, OpId> = { move: 'edit.move', copy: 'edit.copy', mirror: 'edit.mirror', divide: 'edit.divide', mesh: 'edit.mesh', nodalLoad: 'assign.nodalLoad', memberLoad: 'assign.memberLoad' }
+export const EDIT_DIALOG_OPS: Record<EditDialogKind, OpId> = { move: 'edit.move', copy: 'edit.copy', mirror: 'edit.mirror', divide: 'edit.divide', mesh: 'edit.mesh', frameMesh: 'assign.frameMesh', nodalLoad: 'assign.nodalLoad', memberLoad: 'assign.memberLoad' }
 const opOk = (s: AppStore, id: OpId) => opEnabled(opContext(s), id) === true
 const dialog = (kind: EditDialogKind, label: string, icon: LucideIcon, hotkey?: string[], extra: (s: AppStore) => boolean = () => true): RibbonCommand => {
   const op = EDIT_DIALOG_OPS[kind]
@@ -143,6 +143,7 @@ const COMMAND_TABLE = {
   editMirror: dialog('mirror', 'Mirror', FlipHorizontal2, ['shift+m']),
   editDivide: dialog('divide', 'Divide', Scissors, ['shift+d']),
   editMesh: dialog('mesh', 'Mesh', Grid2x2Plus, ['shift+h'], (s) => s.selectedElementIds.some((id) => isShell(s.model.elements.get(id)?.eleType ?? ''))),
+  editFrameMesh: dialog('frameMesh', 'Auto mesh', Spline, ['shift+k']),
   editMerge: opCommand('edit.merge', Merge, { hotkey: ['shift+j'] }),
   assignNodalLoad: dialog('nodalLoad', 'Nodal', ArrowDownToDot, ['shift+n']),
   assignMemberLoad: dialog('memberLoad', 'Member', ArrowDownWideNarrow, ['shift+l']),
@@ -261,7 +262,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
   { id: 'edit', label: 'Edit', groups: [
     { label: 'History', commands: ['undo', 'redo', 'repeatLast'] },
     { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection', 'isolate'], custom: 'selectBy' },
-    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editMerge'] },
+    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'editMerge'] },
     { label: 'Assign loads', commands: ['assignNodalLoad', 'assignMemberLoad'] },
     { label: 'Supports', commands: ['assignSupport', 'removeSupport', 'diaphragmRigid', 'diaphragmRemove'] },
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },

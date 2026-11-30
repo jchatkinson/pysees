@@ -6,7 +6,7 @@ import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
 import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
 import { buildSceneIndex } from './r3f/sceneIndex'
-import { memberDetail, seriesAt, seriesExtremes, type DetailSeries } from '@/app/lib/memberDetail'
+import { memberDetailOf, seriesAt, seriesExtremes, type DetailSeries } from '@/app/lib/memberDetail'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { useResultFormat } from '@/app/lib/useResultFormat'
 import { niceTicks } from '@/app/lib/plot/geometry'
@@ -71,7 +71,7 @@ export function MemberDetailPanel() {
     return () => { live = false }
   }, [source, step, query, key, id])
   const element = id !== null ? model.elements.get(id) : undefined
-  const detail = useMemo(() => (index && source && element && frame?.key === key ? memberDetail(index, source.layout, frame.row, element) : null), [index, source, element, frame, key])
+  const detail = useMemo(() => (index && source && element && frame?.key === key ? memberDetailOf(index, source.layout, frame.row, model.elements, element.id) : null), [index, source, element, frame, key, model])
   const [cursor, setCursor] = useState<{ id: number | null; x: number }>({ id: null, x: 0 })
   if (id === null || !element) return null
   const at = cursor.id === id && detail ? Math.min(cursor.x, detail.length) : (detail?.length ?? 0) / 2
