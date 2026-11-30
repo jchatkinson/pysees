@@ -6,7 +6,7 @@ import { Label } from '@/app/components/ui/label'
 import { Checkbox } from '@/app/components/ui/checkbox'
 import { Button } from '@/app/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
-import { ArrowLeft, ClipboardCheck, FilePlus, FolderOpen, Layers } from 'lucide-react'
+import { ArrowLeft, FilePlus, FolderOpen } from 'lucide-react'
 import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { UNIT_PRESETS } from '@/app/lib/units/units'
 import { canImport, readScriptFile } from '@/app/lib/project/open'
@@ -30,6 +30,8 @@ import gridImg from '@/app/assets/templates/grid.png'
 import towerImg from '@/app/assets/templates/tower.png'
 import studBuildingImg from '@/app/assets/templates/studBuilding.png'
 import rowhouseImg from '@/app/assets/templates/rowhouse.png'
+import matFoundationImg from '@/app/assets/templates/matFoundation.png'
+import studTestsImg from '@/app/assets/templates/studTests.png'
 import { StudBuildingForm } from '@/app/components/StudBuildingForm'
 import { GridTemplateForm } from '@/app/components/GridTemplateForm'
 import { ROWHOUSE_PDF } from '@/app/lib/rowhouseTemplate'
@@ -284,8 +286,8 @@ function InitDialog() {
               <Card title="Tower" description="Large flat-slab building: frame plus meshed shell slabs at every level. A stress test." image={towerImg} onClick={() => select('tower')} />
               <Card title="Stud-wall building" description="Multistorey light-frame box with floors, openings, anchorage and lateral loads." image={studBuildingImg} onClick={() => select('studBuilding')} />
               <Card title="BC Rowhouse" description="Two-unit, two-storey wood-frame rowhouse from a real drawing set, with its plans as underlays." image={rowhouseImg} onClick={() => select('rowhouse')} />
-              <Card title="Mat foundation" description="A combined mat on compression-only soil springs with a thicker core pad, a strap beam on line springs to a piled column, and an overturning case that lifts one edge." icon={<Layers />} onClick={() => select('matFoundation')} />
-              <Card title="Stud-wall load paths" description="Twenty-two framing scenarios side by side (posts, headers, girders, transfers, waterfalls, a skewed room, a wall on cantilevered joists, a four-wall junction, joists between studs) to check against hand takedowns." icon={<ClipboardCheck />} onClick={() => select('studTests')} />
+              <Card title="Mat foundation" description="A combined mat on compression-only soil springs with a thicker core pad, a strap beam on line springs to a piled column, and an overturning case that lifts one edge." image={matFoundationImg} onClick={() => select('matFoundation')} />
+              <Card title="Stud-wall load paths" description="Twenty-two framing scenarios side by side (posts, headers, girders, transfers, waterfalls, a skewed room, a wall on cantilevered joists, a four-wall junction, joists between studs) to check against hand takedowns." image={studTestsImg} onClick={() => select('studTests')} />
             </div>
             </div>
           </>

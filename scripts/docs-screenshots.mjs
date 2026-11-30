@@ -106,19 +106,44 @@ if (['rowhouse-3d', 'rowhouse-plan', 'underlays-dialog', 'stud-wall-card', 'floo
   await ctx.close()
 }
 
-// The BC Rowhouse card in the New Model dialog: the extruded model alone, 16:9. Saved full size; scale it to 640×360 into
-// src/app/assets/templates/rowhouse.png (the script prints the path).
-if (want('rowhouse-card')) {
-  const { ctx, page } = await studio('BC Rowhouse')
-  await tab(page, 'View')
-  for (const name of ['Nodes', 'Supports', 'Ground', 'Grids', 'Levels', 'Sheets']) await ribbon(page, name).click()
-  await ribbon(page, 'Extrude').click()
-  await page.keyboard.press('f'); await settle(page, 1500); await ribbon(page, 'Zoom out').click(); await settle(page, 2500)
+// Template cards in the New Model dialog: the model alone, 16:9, the middle of the viewport. Saved full size to `$TMPDIR/<name>.png`;
+// scale to 640×360 into src/app/assets/templates/ (the script prints the path).
+async function card(page, name) {
   const box = await page.locator('canvas').first().boundingBox()
   const w = Math.min(box.width, box.height * 16 / 9) * 0.92, h = w * 9 / 16
-  const path = `${process.env.TMPDIR ?? '/tmp'}/rowhouse-card.png`
+  const path = `${process.env.TMPDIR ?? '/tmp'}/${name}.png`
   await page.screenshot({ path, clip: { x: box.x + (box.width - w) / 2, y: box.y + (box.height - h) / 2, width: w, height: h } })
   console.log('saved', path)
+}
+const hide = async (page, names) => { await tab(page, 'View'); for (const name of names) { const b = ribbon(page, name); if (await b.isVisible().catch(() => false)) await b.click() } }
+const frame = async (page, zoomOut = 1) => { await page.keyboard.press('f'); await settle(page, 1500); for (let k = 0; k < zoomOut; k++) await ribbon(page, 'Zoom out').click(); await settle(page, 2500) }
+
+// BC Rowhouse and the stud-wall load paths: extruded framing.
+if (want('rowhouse-card')) {
+  const { ctx, page } = await studio('BC Rowhouse')
+  await hide(page, ['Nodes', 'Supports', 'Ground', 'Grids', 'Levels', 'Sheets', 'Extrude'])
+  await frame(page); await card(page, 'rowhouse-card')
+  await ctx.close()
+}
+if (want('studTests-card')) {
+  const { ctx, page } = await studio('Stud-wall load paths')
+  await hide(page, ['Nodes', 'Supports', 'Ground', 'Grids', 'Levels', 'Extrude'])
+  // The rig is a long row: the middle few scenarios, up close.
+  await frame(page, 0); for (let k = 0; k < 7; k++) await ribbon(page, 'Zoom in').click()
+  await settle(page, 2500); await card(page, 'studTests-card')
+  await ctx.close()
+}
+
+// Mat foundation: run, then the settlement contour (displacement Z) on the deformed shape under overturning (the west edge lifted).
+if (want('matFoundation-card')) {
+  const { ctx, page } = await studio('Mat foundation')
+  await hide(page, ['Nodes', 'Supports', 'Ground', 'Grids', 'Levels'])
+  await run(page); await settle(page)
+  await tab(page, 'Results')
+  await ribbon(page, 'Contour').click(); await settle(page, 1200)
+  await page.getByRole('combobox').filter({ hasText: /Bending Mx|Displacement/ }).first().click()
+  await page.getByRole('option', { name: 'Displacement Z' }).click()
+  await tab(page, 'View'); await frame(page, 0); await card(page, 'matFoundation-card')
   await ctx.close()
 }
 
