@@ -56,6 +56,21 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   transient (earthquake ground motion, Rayleigh or modal-anchor damping) and reset.
 - `ndm` (2|3) and `ndf` are fixed at init (`InitModal`); changing them means a new model.
 - Editing the model or analysis history invalidates stored results (store subscription clears them).
+- **Analysis model** (`lib/analysisModel.ts`, `withAnalysisModel`; plans `docs/auto-mesh-plan.md`, `docs/soil-springs-plan.md`): what
+  the compiler, the exporter and the results view (`useResultsModel`) work on, derived from the model each time and never stored (cached
+  per model). (1) `lib/autoMesh.ts`: members with `args.autoMesh` (Edit › Auto mesh) split at nodes on them, where other auto-meshed
+  members cross them, and under a max length; then **area objects** (`area` elements, `lib/areas.ts`: a planar polygon, its nodes the
+  outline then each opening, `args.openings` the openings' node counts; section, `meshSize`, `meshAngle`, `shellType`) meshed into
+  ShellMITC4 / ShellDKGT: coplanar areas share u/v mesh lines through every corner, node, member and crossing in their plane (gaps
+  divided under the mesh size), cells clipped to the outline; planes that meet exchange their points on the shared line (two passes),
+  members lying in or passing through an area split at its mesh nodes, loads move to the pieces. Every piece carries `meshOf` (the
+  first keeps the object's id); picking one selects its object (`objectOf`). (2) `lib/soilSprings.ts`: `args.soil` on areas, shells
+  and members (a subgrade modulus or per-length k; shell normal or a global axis; `Elastic` or compression-only `ENT`) becomes a
+  zero-length per mesh node to a fixed ground node, k × ∫Nᵢ dA (or L/2), pieces tagged `springOf`. Drawn with the Area tool (outline,
+  grid cells, opening), edited in `AreaCard` (pressure per pattern), shown by View › Analysis (`AnalysisMeshLayer`); Edit › Merge into
+  area / Explode to shells convert between hand meshes and areas. Saved projects keep the objects; the derived nodes, elements,
+  materials and ground fixes go in `generated` blocks (`autoMesh`), PySees-only member args (`autoMesh`, `soil`) in the element's
+  entity annotation. The member detail panel stitches a split member's pieces (`memberDetailOf`).
 
 ---
 

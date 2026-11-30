@@ -32,9 +32,11 @@
 
 ## Shell design and reporting
 - [x] Mesh selected shells (Edit > Mesh, `lib/editor/meshShells.ts`): n × n or a target size, quads or triangles, connected to nodes and members meeting the shells (members split there); selected neighbours conform.
-- [ ] Meshing, next: unstructured (paving / Delaunay) meshing of arbitrary polygons and openings, so oblique members in a slab get nodes along their whole length; offer to re-mesh unselected neighbours that would be left with hanging nodes; mesh options on the Shell draw tool.
+- [x] Mesh at compile (`docs/auto-mesh-plan.md`): area objects of any polygon with openings, members auto-meshed at intersections and a max length, conforming across planes; merge shells into an area, explode an area.
+- [ ] Meshing, next: a general (constrained Delaunay + quad recombination) option for very irregular areas; mesh-at-compile timing on large models (about 0.5 s for the default tower with areas).
 - [ ] Pier and spandrel assignment (label the selected shells/frames) and reporting: integrated forces (P, V2, V3, T, M2, M3) at the top and bottom of each pier and at the ends of each spandrel, per step/case.
 - [x] Section cuts (`lib/sectionCuts.ts`, `SectionCutsPanel` in the Results panel): a horizontal, x/y-constant or vertical-through-a-line plane, optionally limited to the selected elements; frames and trusses cut where they cross, shells along their edges by centroid side (nodal forces, exact equilibrium); P, V2, V3, T, M2, M3 or global, at the step or combination.
 - [ ] Section cuts, next: draw the cut in the viewport, polyline cuts, shells cut through their interior (from resultants), stud walls and diaphragms (listed as not included), a cut's value over the steps in the plot.
 - [ ] Slab strips (SAFE style): drawn strips with a width in layer A/B directions; the moments and shears in each strip are integrated from shell results and shown as strip diagrams.
-- [ ] Shell area springs (subgrade modulus): linear, compression-only, and nonlinear (a user-defined force–deflection curve), assigned to selected shells.
+- [x] Soil springs (`docs/soil-springs-plan.md`): subgrade modulus on areas and shells, per-length on members, linear or compression-only, made at the analysis mesh nodes; node springs.
+- [ ] Soil springs, next: soil pressure contour and uplift map, springs grouped in the reactions table, nonlinear curves (a multilinear material in Carapace), edge stiffening, depth-varying k.

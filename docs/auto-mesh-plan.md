@@ -1,6 +1,6 @@
 # Mesh at compile (object model vs analysis model)
 
-Status: proposal. ETABS-style: the user draws and edits **objects** (a slab or wall as one area, a beam as one member). An object
+Status: implemented (steps 1–5) except the general Delaunay mesher, which is still open. Code: `lib/autoMesh.ts`, `lib/areas.ts`, `lib/areaEdit.ts`, `lib/analysisModel.ts`. ETABS-style: the user draws and edits **objects** (a slab or wall as one area, a beam as one member). An object
 marked *auto mesh* is meshed when the model compiles, into the **analysis model** that Carapace runs, the export writes and results draw
 on. The analysis model is derived, never stored, like joist elements (`withJoistElements`) and wall base stations.
 

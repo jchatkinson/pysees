@@ -1,6 +1,9 @@
 # Soil springs plan (Winkler, tributary-area zeroLengths)
 
-Status: proposal. Goal: assign soil springs to nodes, frames and shells as a **modulus** (node k in F/L, line k in F/L², area
+Status: phase 1 and most of phase 2 implemented (`lib/soilSprings.ts`), with one change from §1: there is no separate spring-property
+entity. The spring is stored on what it is assigned to (`args.soil = { k, behavior, dir, front }` on areas, shells and members, set by
+Edit › Soil springs), and node springs (Edit › Node springs) are ordinary zero-length elements to a new fixed node. Results (§6),
+nonlinear curves (§5), edge stiffening and depth-varying k are still open. Goal: assign soil springs to nodes, frames and shells as a **modulus** (node k in F/L, line k in F/L², area
 subgrade modulus k_s in F/L³, e.g. kPa/m or pci), and let PySees turn it into `zeroLength` springs at the mesh nodes, always
 consistent with the current mesh. Same idea SAFE / RAM Concept use (lumped Winkler springs at mesh nodes).
 
