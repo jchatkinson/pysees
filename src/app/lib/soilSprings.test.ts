@@ -9,6 +9,9 @@ import { opensesAvailable, runOpenSees } from '@/app/lib/commands/opensesRunner'
 import { exportScript } from '@/app/lib/exportScript'
 import { withAnalysisModel } from './analysisModel'
 import { tributaryAreas } from './soilSprings'
+import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
+import { shellNodalValues } from './shellContour'
+import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 
 const history: AnalysisHistory = { commands: [{ type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: { directory: 'out' } }, { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: [1], steps: 1 } }], cursor: 1 }
 const pattern = (children: Record<string, unknown>[]): ModelWrite[] => [
@@ -61,6 +64,22 @@ describe('soil springs on an area', () => {
       const mid = [...analysis.nodes.values()].find((n) => n.coords[0] === 2 && n.coords[1] === 1)!
       expect(disp(run, mid.id, 2) / (-10 / 2000)).toBeCloseTo(1, 9)
       expect(disp(run, 1, 2) / (-10 / 2000)).toBeCloseTo(1, 9)
+    }
+  })
+
+  it('contours the bearing pressure: q at every node under a uniform pressure', () => {
+    for (const [q, want] of [[-10, 10]] as const) {
+      const m = slab('compression', q), run = runCarapace(m, history), analysis = withAnalysisModel(m).model
+      const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map() }
+      for (const p of run.compile.recorderPlans) columns[p.kind as keyof RunLayout['columns']]?.set(p.targetTag, { offset: 1 + p.columnOffset, labels: p.componentLayout })
+      const row = Float64Array.from([0, ...run.columns.map((c) => c.at(-1)!)])
+      const index = buildSceneIndex(analysis.nodes, analysis.elements, analysis.geomTransfs, 3)
+      const out = new Float32Array(index.nodeIds.length), counts = new Uint16Array(index.nodeIds.length)
+      const range = shellNodalValues(index, { columns } as RunLayout, row, 'q', out, counts)
+      expect(index.bearing).toHaveLength(20)
+      expect(run.error).toBeNull()
+      expect(range!.min).toBeCloseTo(want, 6)
+      expect(range!.max).toBeCloseTo(want, 6)
     }
   })
 

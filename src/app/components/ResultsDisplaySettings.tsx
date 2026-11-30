@@ -89,7 +89,7 @@ export function ResultsDisplaySettings() {
         </Select>
         <Check checked={rv.contourDeformed} onChange={(c) => set({ contourDeformed: c })}>Plot on deformed shape</Check>
         <div className="h-2.5 w-full rounded-sm" style={{ background: RAMP_CSS }} />
-        <div className="flex justify-between text-[10px] text-muted-foreground"><span>{contourRange ? fmt(contourRange.min) : '–'}</span><span>{rv.contour.startsWith('U') ? 'global' : 'local axes, per unit length'}</span><span>{contourRange ? fmt(contourRange.max) : '–'}</span></div>
+        <div className="flex justify-between text-[10px] text-muted-foreground"><span>{contourRange ? fmt(contourRange.min) : '–'}</span><span>{rv.contour.startsWith('U') ? 'global' : rv.contour === 'q' ? 'compression positive' : 'local axes, per unit length'}</span><span>{contourRange ? fmt(contourRange.max) : '–'}</span></div>
       </>}
 
       {rv.type === 'mode' && stage && <>

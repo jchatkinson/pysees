@@ -6,6 +6,9 @@ import { opensesAvailable, runOpenSees } from '@/app/lib/commands/opensesRunner'
 import { exportScript } from '@/app/lib/exportScript'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { matFoundationTemplate } from './matTemplate'
+import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
+import { shellNodalValues } from './shellContour'
+import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 
 describe('mat foundation template', () => {
   const t = matFoundationTemplate(), model = modelFromWrites(t.ndm, t.ndf, t.writes)
@@ -42,6 +45,19 @@ describe('mat foundation template', () => {
     expect(uz(at(0, 10), last)).toBeGreaterThan(0)
     expect(uz(at(30, 10), last)).toBeLessThan(uz(at(30, 10), gravityEnd))
     expect(rz(last) / (weight + columns)).toBeCloseTo(1, 6)
+    // Bearing pressure: never tension; nothing under the lifted west edge, most under the core, and over the mat it sums to the soil's share.
+    const columnsOf: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map() }
+    for (const p of run.compile.recorderPlans) columnsOf[p.kind as keyof RunLayout['columns']]?.set(p.targetTag, { offset: p.columnOffset, labels: p.componentLayout })
+    const index = buildSceneIndex(m.nodes, m.elements, m.geomTransfs, 3)
+    const q = new Float32Array(index.nodeIds.length), counts = new Uint16Array(index.nodeIds.length)
+    const range = shellNodalValues(index, { columns: columnsOf } as RunLayout, Float64Array.from(run.columns.map((c) => c[last])), 'q', q, counts)!
+    expect(range.min).toBeGreaterThan(-1e-6)
+    const qAt = (x: number, y: number) => q[index.nodeIndex.get(at(x, y))!]
+    expect(qAt(0, 10)).toBeCloseTo(0, 6)
+    expect(qAt(15, 10)).toBeGreaterThan(qAt(9, 10))
+    const soil = index.bearing.reduce((sum, b) => sum + q[b.row] * b.area, 0)
+    expect(soil / (weight + columns)).toBeGreaterThan(0.9)
+    expect(soil).toBeLessThan(weight + columns)
   })
 
   it.skipIf(!opensesAvailable)('agrees with OpenSees running the export', () => {

@@ -39,4 +39,5 @@
 - [ ] Section cuts, next: draw the cut in the viewport, polyline cuts, shells cut through their interior (from resultants), stud walls and diaphragms (listed as not included), a cut's value over the steps in the plot.
 - [ ] Slab strips (SAFE style): drawn strips with a width in layer A/B directions; the moments and shears in each strip are integrated from shell results and shown as strip diagrams.
 - [x] Soil springs (`docs/soil-springs-plan.md`): subgrade modulus on areas and shells, per-length on members, linear or compression-only, made at the analysis mesh nodes; node springs.
-- [ ] Soil springs, next: soil pressure contour and uplift map, springs grouped in the reactions table, nonlinear curves (a multilinear material in Carapace), edge stiffening, depth-varying k.
+- [x] Bearing pressure contour (Contour › Bearing pressure): spring force over tributary area, zero where the soil lets go.
+- [ ] Soil springs, next: springs grouped in the reactions table, nonlinear curves (a multilinear material in Carapace), edge stiffening, depth-varying k.

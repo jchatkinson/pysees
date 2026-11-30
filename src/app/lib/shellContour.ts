@@ -7,15 +7,15 @@ export { SHELL_RESULTANTS }
 /** Displacement contours: a global component or the total, at the shells' nodes. */
 export const DISPLACEMENT_CONTOURS = ['Uz', 'Ux', 'Uy', 'U'] as const
 export type DisplacementContour = (typeof DISPLACEMENT_CONTOURS)[number]
-/** What the contour view can colour the shells by. */
-export type ContourQuantity = ShellResultant | DisplacementContour
-export const CONTOUR_QUANTITIES: readonly ContourQuantity[] = [...DISPLACEMENT_CONTOURS, ...SHELL_RESULTANTS]
+/** What the contour view can colour the shells by: a displacement, the soil's bearing pressure (`q`), or a stress resultant. */
+export type ContourQuantity = ShellResultant | DisplacementContour | 'q'
+export const CONTOUR_QUANTITIES: readonly ContourQuantity[] = [...DISPLACEMENT_CONTOURS, 'q', ...SHELL_RESULTANTS]
 export const isDisplacementContour = (q: ContourQuantity): q is DisplacementContour => (DISPLACEMENT_CONTOURS as readonly string[]).includes(q)
 
 /** What each quantity is, for the picker: displacement (global), or a resultant: membrane force, plate moment, transverse shear, per
  * unit length in the shell's local axes. */
 export const SHELL_RESULTANT_LABELS: Record<ContourQuantity, string> = {
-  Uz: 'Displacement Z', Ux: 'Displacement X', Uy: 'Displacement Y', U: 'Displacement (total)',
+  Uz: 'Displacement Z', Ux: 'Displacement X', Uy: 'Displacement Y', U: 'Displacement (total)', q: 'Bearing pressure (soil springs)',
   Nx: 'Membrane Nx', Ny: 'Membrane Ny', Nxy: 'Membrane shear Nxy', Mx: 'Bending Mx', My: 'Bending My', Mxy: 'Twisting Mxy', Qx: 'Shear Qx', Qy: 'Shear Qy',
 }
 
@@ -60,6 +60,16 @@ export function shellNodalValues(index: SceneIndex, layout: RunLayout, row: Floa
         counts[r] = 1
       }
     })
+  }
+  if (component === 'q') {
+    // Each soil spring's force (its ground node's reaction along the spring's axis) over its tributary area; compression positive.
+    for (const b of index.bearing) {
+      const entry = layout.columns.reaction.get(b.ground)
+      if (!entry) continue
+      const f = ['Fx', 'Fy', 'Fz'].reduce((sum, l, k) => { const c = entry.labels.indexOf(l); return sum + (c < 0 ? 0 : row[entry.offset + c] * b.axis[k]) }, 0)
+      out[b.row] += f / b.area
+      counts[b.row] = 1
+    }
   }
   const c = SHELL_RESULTANTS.indexOf(component as ShellResultant)
   index.elementIds.forEach((id, e) => {

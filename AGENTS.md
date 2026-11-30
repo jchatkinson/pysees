@@ -66,7 +66,7 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   members lying in or passing through an area split at its mesh nodes, loads move to the pieces. Every piece carries `meshOf` (the
   first keeps the object's id); picking one selects its object (`objectOf`). (2) `lib/soilSprings.ts`: `args.soil` on areas, shells
   and members (a subgrade modulus or per-length k; shell normal or a global axis; `Elastic` or compression-only `ENT`) becomes a
-  zero-length per mesh node to a fixed ground node, k × ∫Nᵢ dA (or L/2), pieces tagged `springOf`. Drawn with the Area tool (outline,
+  zero-length per mesh node to a fixed ground node, k × ∫Nᵢ dA (or L/2), pieces tagged `springOf`; an area spring also records `bearing` (node, ground, axis, area) so the Contour result's Bearing pressure is its ground reaction along the axis over its area (`SceneIndex.bearing`, `shellNodalValues`). Drawn with the Area tool (outline,
   grid cells, opening), edited in `AreaCard` (pressure per pattern), shown by View › Analysis (`AnalysisMeshLayer`); Edit › Merge into
   area / Explode to shells convert between hand meshes and areas. Saved projects keep the objects; the derived nodes, elements,
   materials and ground fixes go in `generated` blocks (`autoMesh`), PySees-only member args (`autoMesh`, `soil`) in the element's

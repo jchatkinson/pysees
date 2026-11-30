@@ -62,14 +62,16 @@ function build(model: Model): SoilSprings {
   const ndm = model.config?.ndm ?? 3, ndf = model.config?.ndf ?? 6
   const problems: SoilSprings['problems'] = []
   // Per node, per (behaviour, direction): the summed stiffness and the object it came from (the first).
-  const acc = new Map<string, { node: number; x: V3; behavior: SoilSpring['behavior']; k: number; owner: number }>()
+  // Area and line springs stay apart, so an area spring's force over its tributary area is the bearing pressure there.
+  const acc = new Map<string, { node: number; x: V3; behavior: SoilSpring['behavior']; k: number; owner: number; area: number }>()
   const axis = (d: 'x' | 'y' | 'z'): V3 => (d === 'x' ? [1, 0, 0] : d === 'y' ? [0, 1, 0] : [0, 0, 1])
   for (const e of sprung) {
     const s = soilOf(e)!, pts = e.nodes.map((n) => model.nodes.get(n)?.coords)
     if (pts.some((p) => !p)) continue
     const xyz = pts.map((p) => v3(p!))
     let x: V3, w: number[]
-    if (isShell(e.eleType)) {
+    const surface = isShell(e.eleType)
+    if (surface) {
       if (ndm !== 3) continue
       const n = unit(newell(xyz))
       x = (s.dir ?? 'normal') === 'normal' ? (s.front ? scale(n, -1) : n) : axis(s.dir as 'x' | 'y' | 'z')
@@ -83,9 +85,10 @@ function build(model: Model): SoilSprings {
     }
     const xk = x.map((v) => (Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(9))))
     e.nodes.forEach((node, i) => {
-      const key = `${node}|${s.behavior}|${xk.join(',')}`
-      const a = acc.get(key) ?? { node, x, behavior: s.behavior, k: 0, owner: meshOwner(e) }
+      const key = `${node}|${surface ? 'area' : 'line'}|${s.behavior}|${xk.join(',')}`
+      const a = acc.get(key) ?? { node, x, behavior: s.behavior, k: 0, owner: meshOwner(e), area: 0 }
       a.k += s.k * w[i]
+      if (surface) a.area += w[i]
       acc.set(key, a)
     })
   }
@@ -114,7 +117,8 @@ function build(model: Model): SoilSprings {
     // Deformation is (structure − ground) along x: moving into the soil (against x) is compression. Along a global axis the spring uses
     // that direction (ends swapped for a negative one), else `-orient` with any perpendicular yp.
     const k = a.x.findIndex((v) => Math.abs(Math.abs(v) - 1) < 1e-9)
-    const args: Record<string, unknown> = { mat: [mat], dir: [k >= 0 ? k + 1 : 1], springOf: a.owner }
+    // An area spring records what its bearing pressure needs: the ground node's reaction along `axis` over `area` (compression positive).
+    const args: Record<string, unknown> = { mat: [mat], dir: [k >= 0 ? k + 1 : 1], springOf: a.owner, ...(a.area > 0 ? { bearing: { node: a.node, ground, area: a.area, axis: a.x } } : {}) }
     let ends = [ground, a.node]
     if (k >= 0 && a.x[k] < 0) ends = [a.node, ground]
     if (k < 0) {

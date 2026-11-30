@@ -112,6 +112,9 @@ export interface SceneIndex {
   areaLoops: Map<number, number[][]>
   /** In the analysis model: an object's id → the ids of the pieces it was meshed into (other than itself), so selecting it highlights all. */
   pieces: Map<number, number[]>
+  /** Soil springs under areas and shells (`lib/soilSprings.ts`): the structure node's row, the ground node, the spring's axis (from
+   * the soil to the structure) and the tributary area, for the bearing pressure contour. */
+  bearing: { row: number; ground: number; axis: [number, number, number]; area: number }[]
 }
 
 /** The selected ids with every piece of each selected object (`SceneIndex.pieces`). */
@@ -152,7 +155,10 @@ export function buildSceneIndex(
   const studWallList: SceneIndex['studWalls'] = []
   const areaLoopList: SceneIndex['areaLoops'] = new Map()
   const pieces: SceneIndex['pieces'] = new Map()
+  const bearing: SceneIndex['bearing'] = []
   for (const el of elements.values()) {
+    const b = el.args.bearing as { node: number; ground: number; area: number; axis: [number, number, number] } | undefined
+    if (b && nodeIndex.has(b.node)) bearing.push({ row: nodeIndex.get(b.node)!, ground: b.ground, axis: b.axis, area: b.area })
     const owner = typeof el.args.meshOf === 'number' ? el.args.meshOf : typeof el.args.springOf === 'number' ? el.args.springOf : null
     if (owner !== null && owner !== el.id) pieces.set(owner, [...(pieces.get(owner) ?? []), el.id])
   }
@@ -204,7 +210,7 @@ export function buildSceneIndex(
   }
   starts.push(segmentCount)
 
-  return hideFromDevTools({ ndm, nodeIds, nodeIndex, nodeCoords, elementIds, elementNodes, elementKind, elementFrames: Float32Array.from(frames), elementSpans: spans, segmentsPerSpan: SEGMENTS_PER_SPAN, elementSegmentStart: Uint32Array.from(starts), segmentCount, wallPiers: wallPierList, studWalls: studWallList, areaLoops: areaLoopList, pieces })
+  return hideFromDevTools({ ndm, nodeIds, nodeIndex, nodeCoords, elementIds, elementNodes, elementKind, elementFrames: Float32Array.from(frames), elementSpans: spans, segmentsPerSpan: SEGMENTS_PER_SPAN, elementSegmentStart: Uint32Array.from(starts), segmentCount, wallPiers: wallPierList, studWalls: studWallList, areaLoops: areaLoopList, pieces, bearing })
 }
 
 /**
