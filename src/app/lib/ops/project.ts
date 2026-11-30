@@ -11,6 +11,8 @@ import { serializeProject } from '@/app/lib/project/serialize'
 import { exportScript } from '@/app/lib/exportScript'
 import { matFoundationTemplate } from '@/app/lib/matTemplate'
 import { precastFrameTemplate } from '@/app/lib/precastFrame'
+import { bracedFrameTemplate, type BracedFrameParams } from '@/app/lib/bracedFrame'
+import { beamTemplate, type BeamParams } from '@/app/lib/beamTemplate'
 import { coreFootingTemplate, spreadFootingsTemplate, strapFootingTemplate, wallFootingTemplate, type WallFootingParams } from '@/app/lib/footingTemplate'
 import { cantileverTemplate, frame3dTemplate, frameTemplate, momentCurvatureTemplate, plateTemplate, precastWallTemplate, towerTemplate, type CantileverParams, type FrameParams, type TowerParams } from '@/app/lib/templates'
 import type { PrecastWallParams } from '@/app/lib/precastWall'
@@ -73,6 +75,9 @@ export const projectOpen = op<{ doc: ProjectDocument; fileName?: string }>({
 })
 
 /** Templates are written in N, m, s and show stress in MPa and force in kN, unless they say otherwise. */
+/** A one-storey flat plate: 3 × 3 bays of 7 m, the slab one area object meshed when the model runs. */
+export const FLAT_PLATE = { stories: 1, storyH: 4, baysX: 3, bayX: 7, baysY: 3, bayY: 7, mesh: 4, core: false, areas: true }
+
 const SI: Pick<InitParams, 'units' | 'unitPrefs'> = { units: { length: 'm', force: 'N', time: 's' }, unitPrefs: { stress: 'MPa', force: 'kN' } }
 const MM: Pick<InitParams, 'unitPrefs'> = { unitPrefs: { force: 'kN', stress: 'MPa' } }
 
@@ -82,6 +87,7 @@ export type TemplateSpec =
   | { name: 'precastWall'; params: Partial<PrecastWallParams> } | { name: 'tower'; params: TowerParams }
   | { name: 'studBuilding'; params: Partial<StudBuildingParams> } | { name: 'studTests' } | { name: 'matFoundation' }
   | { name: 'precastFrame' } | { name: 'spreadFootings' } | { name: 'coreFooting' } | { name: 'strapFooting' } | { name: 'wallFooting'; params: WallFootingParams }
+  | { name: 'bracedFrame'; params: BracedFrameParams } | { name: 'beam'; params: BeamParams } | { name: 'flatPlate' }
   /** `sheets`: the stored drawing set's hash, when it could be fetched (`putPdf`); its sheets become underlays. */
   | { name: 'rowhouse'; sheets?: string | null }
   | { name: 'grid'; params: GridTemplateParams; units?: BaseUnits }
@@ -103,6 +109,9 @@ export function templateInit(t: TemplateSpec): InitParams {
     case 'coreFooting': return { ...base(coreFootingTemplate()), ...SI }
     case 'strapFooting': return { ...base(strapFootingTemplate()), ...SI }
     case 'wallFooting': return { ...base(wallFootingTemplate(t.params)), gridlines: undefined, ...SI }
+    case 'bracedFrame': return { ...base(bracedFrameTemplate(t.params)), ...SI }
+    case 'beam': return { ...base(beamTemplate(t.params)), levels: undefined, ...SI }
+    case 'flatPlate': return { ...base(towerTemplate(FLAT_PLATE)), gridlines: undefined, ...SI }
     case 'studBuilding': { const r = studBuildingTemplate(t.params); return { ndm: 3, ndf: 6, units: { length: 'mm', force: 'N', time: 's' }, ...MM, writes: r.writes, analysisCommands: r.analysisCommands, levels: r.levels, gridlines: r.gridlines } }
     case 'studTests': { const r = loadPathTemplate(); return { ...base(r), units: r.units, ...MM } }
     case 'rowhouse': { const r = rowhouseTemplate(); return { ...base(r), units: r.units, ...MM, ...(t.sheets ? { underlays: r.underlays(t.sheets) } : {}) } }

@@ -148,11 +148,17 @@ if (want('matFoundation-card')) {
 }
 
 // The other foundation templates: bearing pressure after the run (the last step); the precast frame as drawn.
-for (const [title, name, bearing, out] of [['Precast portal frame', 'precastFrame', false, 0], ['Spread footings', 'spreadFootings', true, 0], ['Core on a footing', 'coreFooting', true, 1], ['Strap footing', 'strapFooting', true, 2], ['Wall on a pad footing', 'wallFooting', true, 2]]) {
+for (const [title, name, bearing, out] of [['Precast portal frame', 'precastFrame', false, 0], ['Spread footings', 'spreadFootings', true, 0], ['Core on a footing', 'coreFooting', true, 1], ['Strap footing', 'strapFooting', true, 2], ['Wall on a pad footing', 'wallFooting', true, 2], ['Multi-span beam', 'beam', 'M', 0], ['Concentrically braced frame', 'cbf', false, 1], ['Eccentrically braced frame', 'ebf', false, 1], ['Flat plate', 'flatPlate', false, 0]]) {
   if (!want(`${name}-card`)) continue
   const { ctx, page } = await studio(title)
   await hide(page, ['Supports', 'Ground', 'Grids', 'Levels', ...(bearing ? [] : ['Extrude'])])
-  if (bearing) {
+  // `bearing` 'M': the moment diagram of the run (all load cases' last step), supports shown.
+  if (bearing === 'M') {
+    await ribbon(page, 'Supports').click()
+    await run(page); await settle(page)
+    await tab(page, 'Results'); await ribbon(page, 'M').click(); await settle(page, 1200)
+    await tab(page, 'View')
+  } else if (bearing) {
     await run(page); await settle(page)
     await tab(page, 'Results')
     await ribbon(page, 'Contour').click(); await settle(page, 1200)

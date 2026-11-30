@@ -37,6 +37,12 @@ import spreadFootingsImg from '@/app/assets/templates/spreadFootings.png'
 import coreFootingImg from '@/app/assets/templates/coreFooting.png'
 import strapFootingImg from '@/app/assets/templates/strapFooting.png'
 import wallFootingImg from '@/app/assets/templates/wallFooting.png'
+import beamImg from '@/app/assets/templates/beam.png'
+import cbfImg from '@/app/assets/templates/cbf.png'
+import ebfImg from '@/app/assets/templates/ebf.png'
+import flatPlateImg from '@/app/assets/templates/flatPlate.png'
+import { beamProblems, BEAM_DEFAULTS, type BeamParams } from '@/app/lib/beamTemplate'
+import { bracedFrameProblems, CBF_DEFAULTS, CONFIGURATIONS, EBF_DEFAULTS, type BracedFrameParams } from '@/app/lib/bracedFrame'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/app/components/ui/collapsible'
 import { WALL_FOOTING_DEFAULTS, type WallFootingParams } from '@/app/lib/footingTemplate'
 import { StudBuildingForm } from '@/app/components/StudBuildingForm'
@@ -47,7 +53,7 @@ import type { StudBuildingParams } from '@/app/types/model'
 
 const NO_UNITS = 'none'
 
-type Choice = 'new' | 'load' | 'grid' | 'momentCurvature' | 'cantilever' | 'frame' | 'frame3d' | 'plate' | 'precastWall' | 'tower' | 'studBuilding' | 'rowhouse' | 'studTests' | 'matFoundation' | 'precastFrame' | 'spreadFootings' | 'coreFooting' | 'strapFooting' | 'wallFooting'
+type Choice = 'new' | 'load' | 'grid' | 'momentCurvature' | 'cantilever' | 'frame' | 'frame3d' | 'plate' | 'precastWall' | 'tower' | 'studBuilding' | 'rowhouse' | 'studTests' | 'matFoundation' | 'precastFrame' | 'spreadFootings' | 'coreFooting' | 'strapFooting' | 'wallFooting' | 'beam' | 'cbf' | 'ebf' | 'flatPlate'
 
 interface CardProps {
   title: string
@@ -58,16 +64,23 @@ interface CardProps {
   disabled?: boolean
 }
 
+/** Spans typed as "6, 8, 6" (commas, spaces or semicolons). */
+const parseSpans = (t: string) => t.split(/[\s,;]+/).filter(Boolean).map(Number)
+
 /** The template gallery, in collapsible sections. */
 const TEMPLATE_SECTIONS: { title: string; cards: { choice: Choice; title: string; description: string; image: string }[] }[] = [
   { title: 'Basic', cards: [
     { choice: 'grid', title: 'Grid only', description: 'An empty model on grid lines and story levels you set up, ready to draw on.', image: gridImg },
     { choice: 'cantilever', title: 'Cantilever Column', description: 'Single column of n elements in y, fixed base.', image: cantileverImg },
     { choice: 'momentCurvature', title: 'Moment-Curvature', description: 'Two-node zerolength with fiber section (300×500mm, 4 Ø20 bars).', image: momentCurvatureImg },
+    { choice: 'beam', title: 'Multi-span beam', description: 'A continuous beam: spans, overhangs, supports, section and loads (with pattern live load) set in a form.', image: beamImg },
+    { choice: 'plate', title: 'Plate', description: 'Cantilever slab of shell elements (Z up) under self-weight and pressure.', image: plateImg },
   ] },
   { title: 'Frames', cards: [
     { choice: 'frame', title: '2D Frame', description: 'Story-bay grid with columns and beams.', image: frame2dImg },
     { choice: 'frame3d', title: '3D Frame', description: 'Story-bay grid in X and Y (Z up), elastic members, fixed base.', image: frame3dImg },
+    { choice: 'cbf', title: 'Concentrically braced frame', description: 'Chevron, V, X or single-diagonal steel bracing in the bays you pick, yielding braces, gravity then a pushover.', image: cbfImg },
+    { choice: 'ebf', title: 'Eccentrically braced frame', description: 'Split-K or D-braced steel frame with a link of the length you set, gravity then a pushover.', image: ebfImg },
   ] },
   { title: 'Wood-Frame', cards: [
     { choice: 'studBuilding', title: 'Stud-wall building', description: 'Multistorey light-frame box with floors, openings, anchorage and lateral loads.', image: studBuildingImg },
@@ -79,7 +92,7 @@ const TEMPLATE_SECTIONS: { title: string; cards: { choice: Choice; title: string
     { choice: 'precastFrame', title: 'Precast portal frame', description: 'Columns cantilevered from socket foundations carrying beams pinned on corbels, under roof, snow and wind.', image: precastFrameImg },
   ] },
   { title: 'Concrete', cards: [
-    { choice: 'plate', title: 'Plate', description: 'Cantilever slab of shell elements (Z up) under self-weight and pressure.', image: plateImg },
+    { choice: 'flatPlate', title: 'Flat plate', description: 'One storey of columns under a slab drawn as one area object, meshed when the model runs.', image: flatPlateImg },
     { choice: 'tower', title: 'Tower', description: 'Large flat-slab building: frame plus meshed shell slabs at every level. A stress test.', image: towerImg },
   ] },
   { title: 'Foundations', cards: [
@@ -223,6 +236,24 @@ function InitDialog() {
     ['live', 'Live load on top (kN/m)', 0, 10], ['lateral', 'Lateral load at the top (kN)', 0, 25],
   ]
 
+  // Multi-span beam
+  const [beam, setBeam] = useState<BeamParams>(BEAM_DEFAULTS)
+  const [beamSpans, setBeamSpans] = useState(BEAM_DEFAULTS.spans.join(', '))
+  const beamFields: [Exclude<keyof BeamParams, 'spans' | 'ends' | 'patternLive'>, string, number, number][] = [
+    ['leftOverhang', 'Left overhang (m)', 0, 0.5], ['rightOverhang', 'Right overhang (m)', 0, 0.5], ['E', 'E (GPa)', 1, 5], ['I', 'I (10⁶ mm⁴)', 1, 10],
+    ['A', 'A (mm²)', 100, 500], ['elementsPerSpan', 'Elements per span', 1, 1], ['dead', 'Dead load (kN/m)', 0, 1], ['live', 'Live load (kN/m)', 0, 1],
+    ['point', 'Point load (kN)', 0, 5], ['pointAt', 'Point load at x (m)', 0, 0.5],
+  ]
+  const beamErrors = beamProblems({ ...beam, spans: parseSpans(beamSpans) })
+
+  // Braced frames
+  const [braced, setBraced] = useState<{ cbf: BracedFrameParams; ebf: BracedFrameParams }>({ cbf: CBF_DEFAULTS, ebf: EBF_DEFAULTS })
+  const bracedFields: [keyof BracedFrameParams, string, number, number][] = [
+    ['stories', 'Stories', 1, 1], ['storyH', 'Story height (m)', 1, 0.1], ['bays', 'Bays', 1, 1], ['bayW', 'Bay width (m)', 1, 0.5],
+    ['braceArea', 'Brace area (mm²)', 100, 500], ['drift', 'Pushover roof drift (%)', 0.1, 0.25],
+  ]
+  const setBracedParam = (kind: 'cbf' | 'ebf', patch: Partial<BracedFrameParams>) => setBraced((b) => ({ ...b, [kind]: { ...b[kind], ...patch } }))
+
   function select(c: Choice) {
     setChoice(c)
     setStep(2)
@@ -248,6 +279,9 @@ function InitDialog() {
     else if (choice === 'matFoundation') runOp('template.apply', { name: 'matFoundation' })
     else if (choice === 'precastFrame' || choice === 'spreadFootings' || choice === 'coreFooting' || choice === 'strapFooting') runOp('template.apply', { name: choice })
     else if (choice === 'wallFooting') runOp('template.apply', { name: 'wallFooting', params: wallFooting })
+    else if (choice === 'beam') runOp('template.apply', { name: 'beam', params: { ...beam, spans: parseSpans(beamSpans) } })
+    else if (choice === 'cbf' || choice === 'ebf') runOp('template.apply', { name: 'bracedFrame', params: braced[choice] })
+    else if (choice === 'flatPlate') runOp('template.apply', { name: 'flatPlate' })
     else if (choice === 'tower') runOp('template.apply', { name: 'tower', params: tower })
   }
 
@@ -278,6 +312,10 @@ function InitDialog() {
     coreFooting: 'Core on a footing',
     strapFooting: 'Strap footing',
     wallFooting: 'Wall on a pad footing',
+    beam: 'Multi-span beam',
+    cbf: 'Concentrically braced frame',
+    ebf: 'Eccentrically braced frame',
+    flatPlate: 'Flat plate',
   }
 
   return (
@@ -663,6 +701,74 @@ function InitDialog() {
               </div>
             )}
 
+            {choice === 'beam' && (
+              <div className="grid gap-4 py-2">
+                <div className="grid gap-1.5">
+                  <Label>Spans (m, between supports)</Label>
+                  <Input value={beamSpans} onChange={(e) => setBeamSpans(e.target.value)} placeholder="6, 8, 6" />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {beamFields.map(([key, label, min, step]) => (
+                    <div key={key} className="grid gap-1.5">
+                      <Label>{label}</Label>
+                      <Input type="number" value={beam[key]} min={min} step={step} onChange={(e) => setBeam((b) => ({ ...b, [key]: Math.max(min, Number(e.target.value)) }))} />
+                    </div>
+                  ))}
+                  <div className="grid gap-1.5">
+                    <Label>End supports</Label>
+                    <Select items={[{ value: 'pinned', label: 'Pinned and rollers' }, { value: 'fixed', label: 'Fixed ends' }]} value={beam.ends} onValueChange={(v) => v && setBeam((b) => ({ ...b, ends: v as BeamParams['ends'] }))}>
+                      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="pinned">Pinned and rollers</SelectItem><SelectItem value="fixed">Fixed ends</SelectItem></SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <Label className="flex items-center gap-2 font-normal"><Checkbox checked={beam.patternLive} onCheckedChange={(c) => setBeam((b) => ({ ...b, patternLive: !!c }))} />Pattern live load (alternate spans as two more cases)</Label>
+                {beamErrors.map((m) => <p key={m} className="text-xs text-destructive">{m}</p>)}
+                <p className="text-xs text-muted-foreground">2D (N, m): elastic elements, pinned at the first support and on rollers at the others (or fixed at both ends). Each load case runs as its own held static stage, so the Results ribbon's case list and "Case only" show them one at a time and Combos adds them up.</p>
+              </div>
+            )}
+
+            {(choice === 'cbf' || choice === 'ebf') && (() => {
+              const kind = choice, b = braced[kind], problems = bracedFrameProblems(b)
+              return (
+                <div className="grid gap-4 py-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="col-span-2 grid gap-1.5">
+                      <Label>Configuration</Label>
+                      <Select items={CONFIGURATIONS[kind]} value={b.configuration} onValueChange={(v) => v && setBracedParam(kind, { configuration: v as BracedFrameParams['configuration'] })}>
+                        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent>{CONFIGURATIONS[kind].map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>
+                    {bracedFields.map(([key, label, min, step]) => (
+                      <div key={key} className="grid gap-1.5">
+                        <Label>{label}</Label>
+                        <Input type="number" value={b[key] as number} min={min} step={step} onChange={(e) => { const v = Math.max(min, Number(e.target.value)); setBracedParam(kind, { [key]: step === 1 ? Math.trunc(v) : v }) }} />
+                      </div>
+                    ))}
+                    {kind === 'ebf' && (
+                      <div className="grid gap-1.5">
+                        <Label>Link length (m)</Label>
+                        <Input type="number" value={b.linkLength} min={0.2} step={0.1} onChange={(e) => setBracedParam(kind, { linkLength: Math.max(0.2, Number(e.target.value)) })} />
+                      </div>
+                    )}
+                    <div className="grid gap-1.5">
+                      <Label>Braced bays</Label>
+                      <Select items={[{ value: 'middle', label: 'Middle' }, { value: 'ends', label: 'End bays' }, { value: 'all', label: 'All' }]} value={b.bracedBays} onValueChange={(v) => v && setBracedParam(kind, { bracedBays: v as BracedFrameParams['bracedBays'] })}>
+                        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="middle">Middle</SelectItem><SelectItem value="ends">End bays</SelectItem><SelectItem value="all">All</SelectItem></SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <Label className="flex items-center gap-2 font-normal"><Checkbox checked={b.yielding} onCheckedChange={(c) => setBracedParam(kind, { yielding: !!c })} />Yielding braces (Steel02, 350 MPa); otherwise elastic</Label>
+                  {problems.map((m) => <p key={m} className="text-xs text-destructive">{m}</p>)}
+                  <p className="text-xs text-muted-foreground">
+                    2D (N, m): W360×110 columns fixed at the base and W460×74 beams (elastic), braces as trusses. {kind === 'ebf' ? 'The link is an elastic segment of the beam between the brace ends (its shear yielding is not modelled). ' : ''}Dead and live on the beams are held, then a pushover with an inverted-triangle load to the roof drift.
+                  </p>
+                </div>
+              )
+            })()}
+
             {choice === 'wallFooting' && (
               <div className="grid gap-4 py-2">
                 <div className="grid grid-cols-2 gap-3">
@@ -682,7 +788,7 @@ function InitDialog() {
               </div>
             )}
 
-            {(choice === 'precastFrame' || choice === 'spreadFootings' || choice === 'coreFooting' || choice === 'strapFooting') && (
+            {(choice === 'precastFrame' || choice === 'spreadFootings' || choice === 'coreFooting' || choice === 'strapFooting' || choice === 'flatPlate') && (
               <div className="grid gap-2 py-1 text-sm">
                 <p>{TEMPLATE_SECTIONS.flatMap((g) => g.cards).find((c) => c.choice === choice)?.description}</p>
                 <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-1">
@@ -700,6 +806,11 @@ function InitDialog() {
                     <li>3D (N, m): two C-shaped 0.3 m walls, 12 m tall (an area per leg), on a 12 × 10 × 1.5 m footing on compression-only springs (ks = 30 MN/m³), meshed at 0.5 m.</li>
                     <li>Top beams carry 6 MN dead and 1.5 MN live from the floors; coupling beams span the 2 m opening between the Cs.</li>
                     <li>Gravity is held, then 2.4 MN of wind at the top overturns the core: the windward part of the footing lifts and the pressure piles up under the leeward edge.</li>
+                  </>}
+                  {choice === 'flatPlate' && <>
+                    <li>3D (N, m): 3 × 3 bays of 7 m, 4 m columns (fixed bases) and drop beams on the gridlines, under a 200 mm slab.</li>
+                    <li>The slab is one area object with a 1.75 m mesh size; the beams and columns split where its mesh meets them when the model runs (View › Analysis shows it).</li>
+                    <li>Eigen (6 modes), then gravity (self-weight and 3.5 kPa).</li>
                   </>}
                   {choice === 'strapFooting' && <>
                     <li>3D (N, m): an exterior column on the property line at the edge of its 2.5 × 3 m pad, strapped (0.6 × 1.2 m beam) to the interior column's 3 × 3 m pad 7 m away.</li>
@@ -741,7 +852,7 @@ function InitDialog() {
             {choice !== 'studBuilding' && choice !== 'grid' && <div className="flex justify-end">
               {choice === 'load'
                 ? <Button disabled={!preview || !canImport(preview.result)} onClick={handleLoad}>Open</Button>
-                : <Button disabled={studBusy} onClick={handleCreate}>Create Model</Button>}
+                : <Button disabled={studBusy || (choice === 'beam' && beamErrors.length > 0) || ((choice === 'cbf' || choice === 'ebf') && bracedFrameProblems(braced[choice]).length > 0)} onClick={handleCreate}>Create Model</Button>}
             </div>}
           </>
         )}
