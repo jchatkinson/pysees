@@ -152,6 +152,20 @@ export const editExplode = op<{ elements: number[] }, number[]>({
   },
 })
 
+/** One load taken off one element or node: the element dropped from the load's list, or the load removed when it was the only one. */
+export const loadUnassign = op<{ pattern: number; index: number; element?: number; node?: number }>({
+  id: 'load.unassign', label: 'Remove load', tip: 'Take a load off an element or node', history: 'snapshot', internal: true,
+  validate: (c, p) => (c.project.model.patterns.get(p.pattern)?.children[p.index] ? [] : [error('No such load.', 'index')]),
+  apply: ({ project: { model } }, p) => {
+    const pattern = model.patterns.get(p.pattern)!, child = pattern.children[p.index]
+    const tags = Array.isArray(child.args.eleTags) ? (child.args.eleTags as number[]) : null
+    const children = tags && p.element !== undefined && tags.length > 1
+      ? pattern.children.map((c, k) => (k === p.index ? { ...c, args: { ...c.args, eleTags: tags.filter((t) => t !== p.element) } } : c))
+      : pattern.children.filter((_, k) => k !== p.index)
+    return { project: { model: { ...model, patterns: new Map(model.patterns).set(p.pattern, { ...pattern, children }) } }, message: `Load removed from ${pattern.name ?? `pattern ${p.pattern}`}.` }
+  },
+})
+
 export const editMesh = op<{ elements: number[]; options: MeshOptions }, number[]>({
   id: 'edit.mesh', label: 'Mesh', tip: 'Mesh the selected shells: n × n or to a target size, quads or triangles, optionally connected to members crossing them', history: 'snapshot',
   enabled: (c) => (scene(c).elements.length ? true : 'Select shells first.'),

@@ -7,6 +7,7 @@ import { isFrameTemplate } from '@/app/lib/editor/draw'
 import { isDiaphragm } from '@/app/lib/diaphragms'
 import { Input } from '@/app/components/ui/input'
 import { useUnits } from '@/app/lib/units/useUnits'
+import { AssignmentsSummary } from '@/app/components/AssignmentsPanel'
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="grid gap-1.5 border-b px-3 py-2">
@@ -78,6 +79,7 @@ export function SelectionPanel() {
           ))}
         </Section>
       )}
+      <AssignmentsSummary nodes={nodeIds} elements={elementIds} />
       {frameIds.length > 0 && (
         <Section title={`Frame property (${frameIds.length})`}>
           <Select items={framePropItems} value={assignKey} onValueChange={(v) => setAssignKey(v ?? '')}>

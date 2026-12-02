@@ -29,6 +29,7 @@ import { FloorCard } from '@/app/components/FloorCard'
 import { isJoistFloor } from '@/app/lib/floors'
 import { isArea } from '@/app/lib/areas'
 import { AreaCard } from '@/app/components/AreaCard'
+import { AssignmentsPanel } from '@/app/components/AssignmentsPanel'
 import { isDiaphragm } from '@/app/lib/diaphragms'
 import { isStudWall } from '@/app/lib/studWalls'
 import type { ElementEntity, MaterialEntity } from '@/app/types/model'
@@ -359,6 +360,7 @@ export function CommandForm() {
         <div className="flex flex-col h-full min-h-0">
           <div className="border-t p-3 grid gap-3 flex-1 min-h-0 overflow-y-auto content-start">
             {studWall ? <StudWallCard element={entity as ElementEntity} /> : area ? <AreaCard element={entity as ElementEntity} /> : floor ? <FloorCard element={entity as ElementEntity} /> : diaphragm ? <DiaphragmCard element={entity as ElementEntity} /> : <AnchorageCard material={entity as MaterialEntity} />}
+            {selectedModelEntity.kind === 'element' && <div className="-mx-3 border-t"><AssignmentsPanel target={{ kind: 'element', id: selectedModelEntity.id }} /></div>}
             <Button variant="destructive" size="sm" onClick={() => { setPendingModelDelete(selectedModelEntity); setDeleteDialogOpen(true) }}>Delete</Button>
           </div>
           <DeleteDialogs
@@ -423,6 +425,7 @@ export function CommandForm() {
           <code className="mt-1.5 block overflow-x-auto whitespace-nowrap rounded bg-muted px-2 py-1 text-[11px] font-mono text-foreground/80">{previewLine}</code>
         </div>
         {selectedModelEntity.kind === 'element' && <MemberSectionCard element={entity as ElementEntity} />}
+        {(selectedModelEntity.kind === 'element' || selectedModelEntity.kind === 'node') && <div className="max-h-[40%] shrink-0 overflow-y-auto"><AssignmentsPanel target={{ kind: selectedModelEntity.kind, id: selectedModelEntity.id }} /></div>}
         <CommandFormBody
           key={`model-edit-${selectedModelEntity.kind}-${selectedModelEntity.id}`}
           schema={schema}

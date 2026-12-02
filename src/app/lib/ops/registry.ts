@@ -12,7 +12,7 @@ export const OPS = {
   'edit.move': edit.editMove, 'edit.copy': edit.editCopy, 'edit.mirror': edit.editMirror, 'edit.divide': edit.editDivide, 'edit.mesh': edit.editMesh, 'edit.toArea': edit.editToArea, 'edit.explode': edit.editExplode,
   'edit.merge': edit.editMerge, 'edit.delete': edit.editDelete,
   'assign.nodalLoad': edit.assignNodalLoad, 'assign.memberLoad': edit.assignMemberLoad, 'assign.support': edit.assignSupport, 'support.remove': edit.removeSupport,
-  'assign.property': edit.assignProperty, 'assign.frameMesh': edit.assignFrameMesh, 'assign.soil': edit.assignSoil, 'assign.nodeSpring': edit.assignNodeSpring, 'diaphragm.rigid': edit.diaphragmRigid, 'diaphragm.flexible': edit.diaphragmFlexible, 'diaphragm.remove': edit.diaphragmRemove,
+  'assign.property': edit.assignProperty, 'assign.frameMesh': edit.assignFrameMesh, 'assign.soil': edit.assignSoil, 'load.unassign': edit.loadUnassign, 'assign.nodeSpring': edit.assignNodeSpring, 'diaphragm.rigid': edit.diaphragmRigid, 'diaphragm.flexible': edit.diaphragmFlexible, 'diaphragm.remove': edit.diaphragmRemove,
   'draw.member': draw.drawMember, 'draw.shell': draw.drawShell, 'draw.studWall': draw.drawWall, 'draw.floor': draw.drawFloor, 'draw.area': draw.drawArea,
   'area.update': draw.areaUpdate, 'area.opening': draw.areaOpening, 'area.clearOpenings': draw.areaClearOpenings,
   'wall.update': draw.wallUpdate, 'floor.update': draw.floorUpdate,
