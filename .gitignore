@@ -34,3 +34,6 @@ __pycache__/
 # Local reference drawings and Windows download markers
 docs/*.pdf
 *:Zone.Identifier
+
+# Weyerhaeuser ForteWEB SDK (contains an API access key)
+docs/forte-integration/*.zip
