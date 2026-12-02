@@ -31,6 +31,7 @@ import { validViewMode, viewCamera } from '@/app/lib/editor/viewCamera'
 import { GhostElements } from './GhostElements'
 import { ReactionsLayer } from './Reactions'
 import { ToolLayer } from './ToolLayer'
+import { SectionCutsLayer } from './SectionCutsLayer'
 import { OpeningGrips } from './OpeningGrips'
 import { ExtrudedLayer } from './Extruded'
 import { modelMetrics } from '@/app/lib/resultsScale'
@@ -360,6 +361,7 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
       {viewSettings.showElements && !extruded && !deformedShown && <FloorJoistLayer index={sceneIndex} elements={model.elements} model={model} />}
       {viewSettings.showElements && viewSettings.showAnalysisMesh && !runShown && <AnalysisMeshLayer model={model} elements={elements} />}
       <ToolLayer mode={mode} nodes={nodes} elements={elements} ndm={ndm} />
+      <SectionCutsLayer nodes={drawn.nodes} ndm={ndm} mode={mode} />
       {viewSettings.showElements && <OpeningGrips />}
       {showReactions && <ReactionsLayer index={sceneIndex} fixes={fixes} />}
       {viewSettings.showSupports && (

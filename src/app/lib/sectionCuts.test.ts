@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { runCarapace } from '@/app/lib/commands/carapaceRunner'
-import { TEMPLATE_FIXTURES, shellFixtures, trussFixtures, type Fixture } from '@/app/lib/commands/testkit'
+import { TEMPLATE_FIXTURES, modelFromWrites, shellFixtures, trussFixtures, type Fixture } from '@/app/lib/commands/testkit'
+import type { ModelWrite } from '@/app/lib/modelWrite'
 import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
 import { sectionCut, type SectionCut } from '@/app/lib/sectionCuts'
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
@@ -79,5 +80,79 @@ describe('section cuts', () => {
     expect(r.frames).toBeGreaterThan(0)
     const scale = Math.max(...reactions.flatMap((x) => x.f.map(Math.abs)))
     expectBalancesReactions(r, reactions, scale)
+  })
+})
+
+/** A cantilever plate along X (4 × 1, clamped at x = 0, 8 × 2 MITC4s) with a load at its free corners: bending, shear and membrane. */
+function cantileverPlate(): Fixture {
+  const nx = 8, ny = 2, writes: ModelWrite[] = []
+  const id = (i: number, j: number) => 1 + i + j * (nx + 1)
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) writes.push({ kind: 'node', entity: { id: id(i, j), coords: [(4 * i) / nx, j / ny, 0] } })
+  for (let j = 0; j <= ny; j++) writes.push({ kind: 'fix', entity: { nodeId: id(0, j), dofs: [1, 2, 3, 4, 5, 6] } })
+  writes.push({ kind: 'section', entity: { id: 1, secType: 'ElasticMembranePlateSection', args: { type: 'ElasticMembranePlateSection', secTag: 1, eMod: 3e4, nu: 0.25, h: 0.2, rho: 0 }, children: [] } })
+  let e = 0
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) writes.push({ kind: 'element', entity: { id: ++e, eleType: 'ShellMITC4', nodes: [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)], args: { secTag: 1 } } })
+  writes.push({ kind: 'timeSeries', entity: { id: 1, tsType: 'Linear', args: { type: 'Linear', tag: 1, factor: 1 } } })
+  writes.push({ kind: 'pattern', entity: { id: 1, patternType: 'Plain', args: { type: 'Plain', patternTag: 1, tsTag: 1, fact: 1 }, children: [] } })
+  writes.push({ kind: 'patternChild', patternId: 1, child: { kind: 'load', args: { nodeTag: id(nx, 0), values: [2, 0.3, -1, 0, 0, 0] } } })
+  writes.push({ kind: 'patternChild', patternId: 1, child: { kind: 'load', args: { nodeTag: id(nx, ny), values: [2, 0.3, -1, 0, 0, 0] } } })
+  const commands = [{ type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: { directory: 'out' } }, { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: [1], steps: 1 } }] as const
+  return { name: 'cantilever-plate', model: modelFromWrites(3, 6, writes), history: { commands: [...commands], cursor: 1 } }
+}
+
+describe('section cuts, completed', () => {
+  it('cuts shells through their interior from the stress resultants, matching the cut along edges', () => {
+    const { cut, reactions } = setup(cantileverPlate())
+    // x = 1.25 runs through the middle of the third column of elements; the edge cut nearest it is exact.
+    const inside = cut({ id: 1, name: 'interior', kind: 'x', at: 1.25, shells: 'interior' })
+    expect(inside.shells).toBe(2)
+    const F = reactions.reduce<V3>((s, x) => [s[0] - x.f[0], s[1] - x.f[1], s[2] - x.f[2]], [0, 0, 0])
+    // Moments: the negative side's equilibrium with the clamped edge's reactions, about the cut's point.
+    const M = reactions.reduce<V3>((s, x) => {
+      const d = [x.at[0] - inside.point[0], x.at[1] - inside.point[1], x.at[2] - inside.point[2]]
+      return [s[0] - (d[1] * x.f[2] - d[2] * x.f[1]) - x.m[0], s[1] - (d[2] * x.f[0] - d[0] * x.f[2]) - x.m[1], s[2] - (d[0] * x.f[1] - d[1] * x.f[0]) - x.m[2]]
+    }, [0, 0, 0])
+    // Axial force, plate shear and plate moments (constant shear, linear moment along the plate) are exact to the resultants.
+    for (const [a, b] of [[inside.force[0], F[0]], [inside.force[2], F[2]], [inside.moment[0], M[0]], [inside.moment[1], M[1]]]) expect(Math.abs(a - b)).toBeLessThan(1e-6 * 10)
+    // In-plane bending of a strip two elements wide is only as good as MITC4's membrane shear at its Gauss points: close, not exact.
+    expect(Math.abs(inside.force[1] / F[1] - 1)).toBeLessThan(0.05)
+    expect(Math.abs(inside.moment[2] / M[2] - 1)).toBeLessThan(0.15)
+  })
+
+  it('reads only its columns: a plan evaluates any row, and the polyline of two collinear segments equals the straight line', () => {
+    const f = cantileverPlate()
+    const { cut } = setup(f)
+    const straight = cut({ id: 1, name: 'a', kind: 'line', line: [[1.3, -1], [1.3, 2]] })
+    const bent = cut({ id: 2, name: 'b', kind: 'line', line: [[1.3, -1], [1.3, 0.75], [1.3, 2]] })
+    for (let k = 0; k < 3; k++) { expect(bent.force[k]).toBeCloseTo(straight.force[k], 9); expect(bent.moment[k]).toBeCloseTo(straight.moment[k], 9) }
+    // A polyline that turns: the first leg crosses the plate, the second runs off it along x, so it cuts what the first leg does.
+    const turned = cut({ id: 3, name: 'c', kind: 'line', line: [[1.3, -1], [1.3, 2], [8, 2]] })
+    for (let k = 0; k < 3; k++) expect(turned.force[k]).toBeCloseTo(straight.force[k], 9)
+  })
+})
+
+describe('section cuts through stud walls', () => {
+  // One storey of the stud-wall building under gravity and wind: a horizontal cut at mid-height crosses every wall across its height,
+  // and the walls' pier forces (P, V, M linear between base and framing top) balance the base reactions below it.
+  it('carries each wall\'s pier forces across a horizontal cut, balancing the reactions', async () => {
+    const { studBuildingTemplate } = await import('@/app/lib/studBuildingTemplate')
+    const t = studBuildingTemplate({ storeys: 1, lateralShear: 20000 })
+    const m = modelFromWrites(3, 6, t.writes)
+    const model = { ...m, config: { ...m.config!, units: { length: 'mm' as const, force: 'N' as const, time: 's' as const } } }
+    const { cut, reactions } = setup({ name: 'stud', model, history: { commands: t.analysisCommands, cursor: t.analysisCommands.length - 1 } })
+    const r = cut({ id: 1, name: 'mid', kind: 'level', at: t.params.wallHeight / 2 })
+    expect(r.walls).toBe(4)
+    expect(r.skipped).toEqual({})
+    // Everything above the cut is loaded: the wind (and its torsion) on the diaphragm's master node and the floor's gravity, symmetric
+    // about the plan's centre. (The reactions can't be the reference here: a wall base tied to a fixed ground node reports both.)
+    const wind = [...model.patterns.values()].flatMap((p) => p.children).find((c) => c.kind === 'load')!.args as { nodeTag: number; values: number[] }
+    const at = model.nodes.get(wind.nodeTag)!.coords, Fz = reactions.reduce((s, x) => s - x.f[2], 0)
+    expect(r.force[0]).toBeCloseTo(wind.values[0], 6)
+    expect(Math.abs(r.force[1])).toBeLessThan(1e-6)
+    expect(r.force[2] / Fz).toBeCloseTo(1, 9)
+    expect(r.point[0]).toBeCloseTo(t.params.length / 2, 6); expect(r.point[1]).toBeCloseTo(t.params.width / 2, 6)
+    const d = [at[0] - r.point[0], at[1] - r.point[1], at[2] - r.point[2]]
+    const M: V3 = [0, d[2] * wind.values[0], -d[1] * wind.values[0] + wind.values[5]]
+    for (let k = 0; k < 3; k++) expect(Math.abs(r.moment[k] - M[k]) / Math.abs(M[1])).toBeLessThan(1e-6)
   })
 })

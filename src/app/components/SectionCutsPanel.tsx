@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { ChartLine, PenLine, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
 import { Checkbox } from '@/app/components/ui/checkbox'
@@ -51,12 +51,22 @@ export function SectionCutsPanel() {
   const [text, setText] = useState(['', '', '', '', ''])
   const [onlySelected, setOnlySelected] = useState(false)
   const [global, setGlobal] = useState(false)
+  const setPlotView = useAppStore((s) => s.setPlotView)
+  const addPlotSeries = useAppStore((s) => s.addPlotSeries)
+  const hasShells = useMemo(() => [...model.elements.values()].some((e) => /^Shell/.test(e.eleType)), [model])
+  // The four (or two) headline components over the steps of the shown case.
+  const plot = (c: SectionCut) => {
+    const comps = ndm === 2 ? (['P', 'V', 'M'] as const) : (['P', 'V2', 'V3', 'M2', 'M3'] as const)
+    addPlotSeries(comps.map((component) => ({ y: { type: 'cut' as const, cut: c.id, name: c.name, component, scale: 1 } })))
+    setPlotView({ open: true })
+  }
+  const setShells = (c: SectionCut, interior: boolean) => setCuts(cuts.map((x) => (x.id === c.id ? { ...x, shells: interior ? 'interior' : 'edges' } : x)))
   const len = (t: string) => units.parse('length', t)
   const add = () => {
     const id = Math.max(0, ...cuts.map((c) => c.id)) + 1
     const nums = text.map(len)
     const cut: SectionCut = kind === 'line'
-      ? { id, name: `Cut ${id}`, kind, line: [[nums[1] ?? NaN, nums[2] ?? NaN], [nums[3] ?? NaN, nums[4] ?? NaN]] }
+      ? { id, name: `Cut ${id}`, kind, line: [[nums[1] ?? NaN, nums[2] ?? NaN], [nums[3] ?? NaN, nums[4] ?? NaN]] as [number, number][] }
       : { id, name: `Cut ${id}`, kind, at: nums[0] ?? NaN }
     if ((cut.at !== undefined && !Number.isFinite(cut.at)) || (cut.line && !cut.line.flat().every(Number.isFinite))) return
     setCuts([...cuts, { ...cut, ...(onlySelected && selected.length ? { elements: [...selected] } : {}) }])
@@ -70,7 +80,7 @@ export function SectionCutsPanel() {
     const f = global ? r.force : r.local.force, m = global ? r.moment : r.local.moment
     return ndm === 2 ? [show('force', f[0]), show('force', f[1]), show('moment', m[2])] : [...f.map((v) => show('force', v)), ...m.map((v) => show('moment', v))]
   }
-  const where = (c: SectionCut) => c.kind === 'line' && c.line ? `through (${c.line.map((p) => p.map((v) => rf.value(units.toDisplay('length', v), 0, false)).join(', ')).join(') – (')})`
+  const where = (c: SectionCut) => c.kind === 'line' && c.line ? `${c.line.length > 2 ? `polyline of ${c.line.length - 1} segments, ` : ''}through (${c.line.map((p) => p.map((v) => rf.value(units.toDisplay('length', v), 0, false)).join(', ')).join(') – (')})`
     : `${c.kind === 'level' ? (ndm === 3 ? 'z' : 'y') : c.kind} = ${rf.value(units.toDisplay('length', c.at ?? 0), 0, false)}`
 
   return (
@@ -83,6 +93,7 @@ export function SectionCutsPanel() {
         {kind === 'line' ? <>{field(1, 'x₁')}{field(2, 'y₁')}{field(3, 'x₂')}{field(4, 'y₂')}</> : field(0, kind === 'level' ? (ndm === 3 ? 'z' : 'y') : kind)}
         <span className="text-[10px] text-muted-foreground">{units.active ? units.symbol('length') : ''}</span>
         <Button size="icon-xs" variant="outline" aria-label="Add section cut" onClick={add}><Plus /></Button>
+        {ndm === 3 && <Button size="xs" variant="outline" className="h-6 text-xs" title="Click points in a plan view; Enter or right-click ends the polyline" onClick={() => useAppStore.getState().setActiveTool('sectionCut')}><PenLine />Draw</Button>}
       </div>
       <div className="flex items-center gap-3">
         <Label className="flex items-center gap-1.5 text-[11px] font-normal"><Checkbox checked={onlySelected} onCheckedChange={(c) => setOnlySelected(!!c)} />Only the selected elements ({selected.length})</Label>
@@ -97,17 +108,18 @@ export function SectionCutsPanel() {
               const skipped = r ? Object.entries(r.skipped) : []
               return (
                 <tr key={c.id} className="align-top border-t">
-                  <td className="pr-1"><div>{c.name}</div><div className="text-[10px] text-muted-foreground">{where(c)}{c.elements ? ` · ${c.elements.length} elements` : ''}</div>
+                  <td className="pr-1"><div>{c.name}</div><div className="text-[10px] text-muted-foreground">{where(c)}{c.elements ? ` · ${c.elements.length} elements` : ''}{r ? ` · ${[r.frames && `${r.frames} frames`, r.shells && `${r.shells} shells`, r.walls && `${r.walls} walls`].filter(Boolean).join(', ') || 'crosses nothing'}` : ''}</div>
+                    {hasShells && <Label className="flex items-center gap-1 text-[10px] font-normal text-muted-foreground"><Checkbox className="size-3" checked={c.shells === 'interior'} onCheckedChange={(v) => setShells(c, !!v)} />Shells through their interior</Label>}
                     {skipped.length > 0 && <div className="text-[10px] text-amber-600">Not included: {skipped.map(([t, n]) => `${n} ${t}`).join(', ')}</div>}</td>
                   {r ? values(r).map((v, k) => <td key={k} className="text-right px-1">{v}</td>) : heads.map((h) => <td key={h} className="text-right px-1 text-muted-foreground">{runId ? '…' : '–'}</td>)}
-                  <td><Button size="icon-xs" variant="ghost" aria-label="Delete section cut" onClick={() => setCuts(cuts.filter((x) => x.id !== c.id))}><Trash2 /></Button></td>
+                  <td className="whitespace-nowrap"><Button size="icon-xs" variant="ghost" aria-label="Plot over the steps" title="Plot over the steps" disabled={!runId} onClick={() => plot(c)}><ChartLine /></Button><Button size="icon-xs" variant="ghost" aria-label="Delete section cut" onClick={() => setCuts(cuts.filter((x) => x.id !== c.id))}><Trash2 /></Button></td>
                 </tr>
               )
             })}</tbody>
           </table>
           <p className="mt-1 text-[10px] text-muted-foreground">
             Force the positive side ({ndm === 3 ? 'above, +x, +y, or left of the line' : 'above or +x'}) applies to the other, about the centroid of the crossing points{units.active ? ` (${units.symbol('force')}, ${units.symbol('moment')})` : ''}.
-            Frames are cut where they cross; shells along their edges (each on the side of its centroid).
+            Frames are cut where they cross; shells along their edges (each on the side of its centroid; exact), or through their interior from the stress resultants (linear across each element, so approximate where they vary faster); stud walls across their height by their whole-wall pier forces. A polyline's components are in the axes of its first-to-last chord.
           </p>
         </div>
       )}

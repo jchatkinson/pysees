@@ -3,9 +3,10 @@ import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 import { KIND_LABELS, RESPONSE_KINDS, TARGET_LABELS, type AvailableTargets } from '@/app/lib/plot/channels'
-import type { Channel, ResponseKind } from '@/app/types/plotView'
+import { cutComponents, type Channel, type CutComponent, type ResponseKind } from '@/app/types/plotView'
+import { useAppStore } from '@/app/store/useAppStore'
 
-type TypeId = 'step' | 'time' | ResponseKind
+type TypeId = 'step' | 'time' | 'cut' | ResponseKind
 type Response = Extract<Channel, { type: 'response' }>
 
 const MODES: { id: Response['mode']; label: string }[] = [
@@ -43,29 +44,63 @@ export function ChannelPicker({ value, onChange, targets, selectedNodeIds }: {
 }) {
   const typeId: TypeId = value.type === 'response' ? value.kind : value.type
   const [draft, setDraft] = useState<{ key: string; text: string } | null>(null)
+  const cuts = useAppStore((s) => s.sectionCuts)
+  const ndm = useAppStore((s) => (s.model.config?.ndm === 2 ? 2 : 3))
 
   const setType = (id: TypeId) => {
     if (id === 'step' || id === 'time') onChange({ type: id })
+    else if (id === 'cut') { if (cuts[0]) onChange({ type: 'cut', cut: cuts[0].id, name: cuts[0].name, component: 'P', scale: 1 }) }
     else onChange(defaultResponse(id, targets))
   }
   const typeOptions: { id: TypeId; label: string; disabled?: boolean }[] = [
     { id: 'step', label: 'Step' },
     { id: 'time', label: 'Pseudo-time' },
     ...RESPONSE_KINDS.filter((k) => k !== 'studWall' || targets[k].tags.length).map((k) => ({ id: k, label: KIND_LABELS[k], disabled: targets[k].tags.length === 0 })),
+    ...(cuts.length || value.type === 'cut' ? [{ id: 'cut' as const, label: 'Section cut' }] : []),
   ]
+  const quantity = (
+    <Field label="Quantity">
+      <Select value={typeId} onValueChange={(v) => setType(v as TypeId)}>
+        <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
+        <SelectContent>{typeOptions.map((o) => <SelectItem key={o.id} value={o.id} disabled={o.disabled}>{o.label}</SelectItem>)}</SelectContent>
+      </Select>
+    </Field>
+  )
+  const multiply = (scale: number, set: (scale: number) => void) => (
+    <Field label="Multiply by">
+      <div className="flex items-center gap-1">
+        <Input key={scale} defaultValue={String(scale)} className="h-7 w-16 text-xs" onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v !== 0 && v !== scale) set(v) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+        <Button type="button" variant="outline" size="sm" className="h-7 px-1.5 text-[10px]" title="Flip sign" onClick={() => set(-scale)}>±</Button>
+      </div>
+    </Field>
+  )
 
-  if (value.type !== 'response') {
+  if (value.type === 'cut') {
+    // A section cut's force at every step: local (P, V, M …) or global components.
+    const cut = cuts.find((c) => c.id === value.cut)
     return (
-      <div className="@container grid gap-1">
-        <Field label="Quantity">
-          <Select value={typeId} onValueChange={(v) => setType(v as TypeId)}>
-            <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>{typeOptions.map((o) => <SelectItem key={o.id} value={o.id} disabled={o.disabled}>{o.label}</SelectItem>)}</SelectContent>
-          </Select>
-        </Field>
+      <div className="@container">
+        <div className="grid grid-cols-2 gap-1.5 @xl:grid-cols-4">
+          {quantity}
+          <Field label="Cut">
+            <Select value={String(value.cut)} onValueChange={(v) => { const c = cuts.find((x) => String(x.id) === v); if (c) onChange({ ...value, cut: c.id, name: c.name }) }}>
+              <SelectTrigger className="h-7 w-full text-xs" aria-invalid={!cut}><SelectValue>{cut?.name ?? `${value.name ?? `Cut ${value.cut}`} (deleted)`}</SelectValue></SelectTrigger>
+              <SelectContent>{cuts.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+          <Field label="Component">
+            <Select value={value.component} onValueChange={(v) => onChange({ ...value, component: v as CutComponent })}>
+              <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>{cutComponents(ndm).map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+          {multiply(value.scale, (scale) => onChange({ ...value, scale }))}
+        </div>
       </div>
     )
   }
+
+  if (value.type !== 'response') return <div className="@container grid gap-1">{quantity}</div>
 
   const t = targets[value.kind]
   const need = value.mode === 'single' ? 1 : value.mode === 'difference' ? 2 : 1
@@ -87,12 +122,7 @@ export function ChannelPicker({ value, onChange, targets, selectedNodeIds }: {
   return (
     <div className="@container">
     <div className="grid grid-cols-2 gap-1.5 @xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_auto]">
-        <Field label="Quantity">
-          <Select value={typeId} onValueChange={(v) => setType(v as TypeId)}>
-            <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>{typeOptions.map((o) => <SelectItem key={o.id} value={o.id} disabled={o.disabled}>{o.label}</SelectItem>)}</SelectContent>
-          </Select>
-        </Field>
+        {quantity}
         <Field label="Component">
           <Select value={value.component} onValueChange={(v) => patch({ component: v as string })}>
             <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
@@ -116,16 +146,7 @@ export function ChannelPicker({ value, onChange, targets, selectedNodeIds }: {
             <SelectContent>{MODES.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
-        <Field label="Multiply by">
-          <div className="flex items-center gap-1">
-            <Input
-              key={value.scale} defaultValue={String(value.scale)} className="h-7 w-16 text-xs"
-              onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v !== 0 && v !== value.scale) patch({ scale: v }) }}
-              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-            />
-            <Button type="button" variant="outline" size="sm" className="h-7 px-1.5 text-[10px]" title="Flip sign" onClick={() => patch({ scale: -value.scale })}>±</Button>
-          </div>
-        </Field>
+        {multiply(value.scale, (scale) => patch({ scale }))}
     </div>
     </div>
   )

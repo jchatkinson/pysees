@@ -33,7 +33,7 @@ import { executeOp, opDef, type OpId, type OutputOf, type ParamsOf } from '@/app
 import { hasErrors, type HistoryPolicy, type OpContext, type OpResult, type ProjectState } from '@/app/lib/ops/types'
 
 export type EditDialogKind = 'move' | 'copy' | 'mirror' | 'divide' | 'mesh' | 'frameMesh' | 'soil' | 'nodeSpring' | 'nodalLoad' | 'memberLoad'
-export type ToolId = 'select' | 'frame' | 'quickBeam' | 'quickColumn' | 'shell' | 'area' | 'studWall' | 'floor' | 'support' | 'underlay'
+export type ToolId = 'select' | 'frame' | 'quickBeam' | 'quickColumn' | 'shell' | 'area' | 'studWall' | 'floor' | 'support' | 'underlay' | 'sectionCut'
 /** Points picked in the viewport to calibrate, align or crop an underlay (world X–Y on its level). Align alternates sheet point, target point. */
 export interface UnderlayPick { id: number; kind: 'calibrate' | 'align' | 'crop'; points: [number, number][]; keepScale: boolean }
 
@@ -699,7 +699,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   activeTool: 'select',
-  setActiveTool: (activeTool) => set((s) => ({ activeTool, ...(activeTool !== 'select' ? { activeRightPanel: 'command' as const } : {}), ...(activeTool !== 'underlay' ? { underlayPick: null } : {}), ...(activeTool !== 'select' ? { selectedNodeIds: [], selectedElementIds: [], ...followSelection(s, [], []) } : {}) })),
+  // The section-cut tool starts from the Results panel: it keeps that panel and the selection (a cut can be limited to it).
+  setActiveTool: (activeTool) => set((s) => { const draws = activeTool !== 'select' && activeTool !== 'sectionCut'; return { activeTool, ...(draws ? { activeRightPanel: 'command' as const } : {}), ...(activeTool !== 'underlay' ? { underlayPick: null } : {}), ...(draws ? { selectedNodeIds: [], selectedElementIds: [], ...followSelection(s, [], []) } : {}) } }),
   drawTemplate: null,
   setDrawTemplate: (drawTemplate) => set({ drawTemplate }),
   supportPreset: 'fixed',

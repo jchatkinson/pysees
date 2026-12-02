@@ -227,6 +227,6 @@ function parseComboSet(v: unknown): ComboSet | null {
 function parseSectionCuts(v: unknown): SectionCut[] | null {
   const pt = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every(isNum)
   const ok = Array.isArray(v) && v.every((c) => isRec(c) && isInt(c.id) && typeof c.name === 'string' && ['level', 'x', 'y', 'line'].includes(c.kind as string)
-    && (c.at === undefined || isNum(c.at)) && (c.line === undefined || (Array.isArray(c.line) && c.line.length === 2 && c.line.every(pt))) && (c.elements === undefined || (Array.isArray(c.elements) && c.elements.every(isInt))))
+    && (c.at === undefined || isNum(c.at)) && (c.line === undefined || (Array.isArray(c.line) && c.line.length >= 2 && c.line.every(pt))) && (c.shells === undefined || c.shells === 'edges' || c.shells === 'interior') && (c.elements === undefined || (Array.isArray(c.elements) && c.elements.every(isInt))))
   return ok ? (v as SectionCut[]) : null
 }

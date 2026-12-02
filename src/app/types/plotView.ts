@@ -10,6 +10,11 @@ export type Channel =
   | { type: 'step' }
   | { type: 'time' }
   | { type: 'response'; kind: ResponseKind; component: string; mode: 'single' | 'sum' | 'difference'; tags: number[]; scale: number }
+  | { type: 'cut'; cut: number; name?: string; component: CutComponent; scale: number }
+
+/** A section cut's force: in its local axes (P, V2, V3, T, M2, M3; 2D P, V, M) or global (Fx … Mz). */
+export type CutComponent = 'P' | 'V2' | 'V3' | 'T' | 'M2' | 'M3' | 'V' | 'M' | 'Fx' | 'Fy' | 'Fz' | 'Mx' | 'My' | 'Mz'
+export const cutComponents = (ndm: 2 | 3): CutComponent[] => (ndm === 2 ? ['P', 'V', 'M', 'Fx', 'Fy', 'Mz'] : ['P', 'V2', 'V3', 'T', 'M2', 'M3', 'Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz'])
 
 export interface SeriesSpec {
   id: string

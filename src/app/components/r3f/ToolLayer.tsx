@@ -102,6 +102,8 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
   if (seenTool !== tool) { setSeenTool(tool); setStart(null); setPoly([]); setHover(NO_HOVER) }
   // A typed length belongs to the chain it was typed for.
   useEffect(() => { useAppStore.getState().setToolInput('') }, [start, tool])
+  // The section-cut tool runs over the Results panel, so its hint goes to the status line.
+  useEffect(() => { if (tool === 'sectionCut') useAppStore.getState().setStatus(ndm === 3 && mode.kind === 'plan' ? 'Section cut: click points along the cut; right-click or Enter adds it, Esc leaves.' : 'Draw section cuts in a plan view.') }, [tool, ndm, mode.kind])
 
   useEffect(() => {
     if (tool === 'select') return
@@ -169,7 +171,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         if (cell && t) runOp('draw.area', { template: t, points: cell, story: story() })
         return
       }
-      if (!template && tool !== 'studWall' && tool !== 'floor' && tool !== 'area') return
+      if (!template && tool !== 'studWall' && tool !== 'floor' && tool !== 'area' && tool !== 'sectionCut') return
       if (template && (tool === 'quickBeam' || tool === 'quickColumn')) { if (h.bay) runOp('draw.member', { template, a: h.bay[0], b: h.bay[1], story: story() }); return }
       if (!h.point) return
       place(h.point)
@@ -178,6 +180,13 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
     // An area (or an opening in the area under it) through the outline's points, in a plan or an elevation.
     const finish = (pts: P3[]) => {
       const s = useAppStore.getState()
+      if (tool === 'sectionCut') {
+        // Vertical planes through the plan polyline, as one cut (consecutive repeats dropped).
+        const line = pts.map((p): [number, number] => [p[0], p[1]]).filter((p, i, l) => i === 0 || p[0] !== l[i - 1][0] || p[1] !== l[i - 1][1])
+        if (line.length >= 2) { const id = Math.max(0, ...s.sectionCuts.map((c) => c.id)) + 1; runOp('sectionCuts.set', { cuts: [...s.sectionCuts, { id, name: `Cut ${id}`, kind: 'line', line }] }) }
+        setPoly([]); setStart(null)
+        return
+      }
       if (tool === 'area' && pts.length >= 3) {
         if (s.areaShape === 'opening') {
           const id = areaContaining(s.model, pts)
@@ -188,6 +197,11 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
       setPoly([]); setStart(null)
     }
     const place = (p: P3) => {
+      if (tool === 'sectionCut') {
+        if (ndm !== 3 || mode.kind !== 'plan') { useAppStore.getState().setStatus('Draw section cuts in a plan view.'); return }
+        setPoly([...poly, p]); setStart(p)
+        return
+      }
       if (tool === 'floor' || tool === 'area') {
         if (tool === 'floor' && (mode.kind !== 'plan' || mode.level < 0 || !useAppStore.getState().floorTemplate)) return
         if (tool === 'area' && useAppStore.getState().areaShape !== 'opening' && !useAppStore.getState().areaTemplate) return
@@ -207,6 +221,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
       setStart(p)
     }
     const onContext = (e: MouseEvent) => {
+      if (tool === 'sectionCut' && poly.length) { e.preventDefault(); finish(poly); return }
       if ((tool === 'floor' || tool === 'area') && poly.length) { e.preventDefault(); if (poly.length >= 3) finish(poly); else { setPoly([]); setStart(null) } return }
       if (start) { e.preventDefault(); setStart(null) }
     }
@@ -237,6 +252,13 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         return
       }
       if (e.key !== 'Escape' && e.key !== 'Enter') return
+      if (tool === 'sectionCut') {
+        consume()
+        if (e.key === 'Enter' && poly.length >= 2) finish(poly)
+        else if (poly.length) { setPoly([]); setStart(null) }
+        else if (e.key === 'Escape') s.setActiveTool('select')
+        return
+      }
       if (tool === 'floor' || tool === 'area') {
         if (e.key === 'Enter' && poly.length >= 3) finish(poly)
         else if (poly.length) { setPoly([]); setStart(null) }
@@ -271,7 +293,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
       {tool === 'underlay' && <UnderlayPickPreview hover={hover.point} z={plane.normal.z ? -plane.constant / plane.normal.z : 0} />}
       {start && hover.point && <Line points={[start, hover.point]} color={PREVIEW} lineWidth={2} raycast={noRaycast} />}
       {poly.length >= 2 && <Line points={poly} color={PREVIEW} lineWidth={2} raycast={noRaycast} />}
-      {poly.length >= 2 && hover.point && <Line points={[hover.point, poly[0]]} color={PREVIEW} lineWidth={1} dashed dashSize={6} gapSize={4} transparent opacity={0.6} raycast={noRaycast} />}
+      {poly.length >= 2 && hover.point && tool !== 'sectionCut' && <Line points={[hover.point, poly[0]]} color={PREVIEW} lineWidth={1} dashed dashSize={6} gapSize={4} transparent opacity={0.6} raycast={noRaycast} />}
       {start && <ScreenSize position={start}><mesh raycast={noRaycast}><boxGeometry args={[7, 7, 7]} /><meshBasicMaterial color={PREVIEW} /></mesh></ScreenSize>}
       {hover.cell && <Line points={[...hover.cell, hover.cell[0]]} color={PREVIEW} lineWidth={3} transparent opacity={0.7} raycast={noRaycast} />}
       {hover.bay && <Line points={hover.bay} color={PREVIEW} lineWidth={4} transparent opacity={0.6} raycast={noRaycast} />}

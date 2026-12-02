@@ -7,7 +7,10 @@ import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
 import { usePlotData } from '@/app/lib/plot/usePlotData'
-import { availableTargets, describeChannel, seriesLabel } from '@/app/lib/plot/channels'
+import { availableTargets, describeChannel, seriesLabel, type ChannelContext } from '@/app/lib/plot/channels'
+import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
+import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
+import { planCut, type CutPlan } from '@/app/lib/sectionCuts'
 import { PLOT_PRESETS, selectedNodeSeries } from '@/app/lib/plot/presets'
 import { downloadCsv, seriesToCsv } from '@/app/lib/plot/csv'
 import { PlotChart, type ChartSeries } from './PlotChart'
@@ -43,7 +46,18 @@ export function PlotOverlay() {
   const { series: plotCase } = useCurrentCase()
   const range = useMemo(() => (plotCase ? { first: plotCase.first, count: plotCase.count } : null), [plotCase])
   const targets = useMemo(() => availableTargets(source?.layout ?? null), [source])
-  const data = usePlotData(source, pv.series, pv.sharedX, pv.x, range)
+  // Section cut channels: each cut planned on the results model (what it crosses and the columns it reads), evaluated at every step.
+  const cuts = useAppStore((s) => s.sectionCuts)
+  const resultsModel = useResultsModel()
+  const usesCuts = pv.series.some((s) => s.y.type === 'cut' || s.x.type === 'cut') || pv.x.type === 'cut'
+  const cutCtx = useMemo((): ChannelContext | null => {
+    if (!usesCuts || !source) return null
+    const ndm = resultsModel.config?.ndm === 2 ? 2 : 3
+    const index = buildSceneIndex(resultsModel.nodes, resultsModel.elements, resultsModel.geomTransfs, ndm)
+    const plans = new Map<number, CutPlan | null>()
+    return { key: JSON.stringify(cuts), cutPlan: (id) => { if (!plans.has(id)) { const c = cuts.find((x) => x.id === id); plans.set(id, c ? planCut(resultsModel, index, source.layout, c) : null) } return plans.get(id)! } }
+  }, [usesCuts, source, resultsModel, cuts])
+  const data = usePlotData(source, pv.series, pv.sharedX, pv.x, range, cutCtx)
 
   const anchorRef = useRef<HTMLSpanElement>(null)
   // Window size, and the viewport's top-right corner in window coordinates (the default position).

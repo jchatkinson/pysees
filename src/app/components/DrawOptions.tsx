@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
+import { UnitInput } from '@/app/components/UnitInput'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 import { runOp, useAppStore, type ToolId } from '@/app/store/useAppStore'
 import type { ModelWrite } from '@/app/lib/modelWrite'
@@ -9,7 +10,7 @@ import { isFrameTemplate } from '@/app/lib/editor/draw'
 import { useUnits } from '@/app/lib/units/useUnits'
 import type { BaseUnits, Category } from '@/app/lib/units/units'
 import { isStudWall, studWallArgs, studWallTemplateOf, type StudWallTemplate } from '@/app/lib/studWalls'
-import { CUSTOM, framingStiffness, GRADE_ITEMS, HEADER_ITEMS, lumberScale, sizeOf, STUD_ITEMS, type WallFraming } from '@/app/lib/lumber'
+import { CUSTOM, framingStiffness, GRADE_ITEMS, JOIST_ITEMS, lumberScale, sizeOf, STUD_ITEMS, type WallFraming } from '@/app/lib/lumber'
 import { isJoistFloor, joistFloorArgs, type JoistFloorArgs } from '@/app/lib/floors'
 import { UnderlayPickPanel } from './UnderlayPickPanel'
 
@@ -23,8 +24,9 @@ const HINTS: Record<Exclude<ToolId, 'select'>, string> = {
   floor: 'Plan: click the floor outline point by point (any shape) at this level; click the first point, right-click or Enter to close it. Joists run in the set direction at the set spacing and carry gravity to the stud walls under them; give the floor its loads in its properties.',
   support: 'Click a node to give it this support.',
   underlay: 'Pick points on the PDF underlay.',
+  sectionCut: 'Plan: click points along the cut; right-click or Enter adds it (vertical planes through the line, positive side on the left). Esc leaves the tool.',
 }
-const TITLES: Record<Exclude<ToolId, 'select'>, string> = { frame: 'Draw frame', quickBeam: 'Quick beams', quickColumn: 'Quick columns', shell: 'Shells', area: 'Areas', studWall: 'Stud walls', floor: 'Joist floors', support: 'Supports', underlay: 'Underlay' }
+const TITLES: Record<Exclude<ToolId, 'select'>, string> = { frame: 'Draw frame', quickBeam: 'Quick beams', quickColumn: 'Quick columns', shell: 'Shells', area: 'Areas', studWall: 'Stud walls', floor: 'Joist floors', support: 'Supports', underlay: 'Underlay', sectionCut: 'Section cut' }
 
 type NewKind = 'ElasticBeamColumn' | 'DispBeamColumn' | 'Truss'
 const ELASTIC_FIELDS: { key: string; cat: Category; only3d?: boolean }[] = [
@@ -238,10 +240,10 @@ function FloorOptions() {
     <div className="grid gap-1.5">
       {floors.length > 0 && pick('', (v) => { const f = floors.find((x) => String(x.id) === v); if (f) { const { label: _l, ...rest } = joistFloorArgs(f.args); void _l; setTemplate(rest) } }, floors.map((f) => ({ value: String(f.id), label: `Like floor ${f.id}${joistFloorArgs(f.args).label ? ` (${joistFloorArgs(f.args).label})` : ''}` })))}
       <div className="grid grid-cols-2 gap-1">
-        {label('Joist direction (° from X)', <Input className="h-6 text-xs" type="number" step={15} value={template.angle} onChange={(e) => Number.isFinite(Number(e.target.value)) && set({ angle: Number(e.target.value) })} />)}
-        {label('Spacing', <Input className="h-6 text-xs" value={spacing ?? String(Number(units.toDisplay('length', template.spacing).toPrecision(6)))} placeholder={units.active ? units.symbol('length') : ''}
+        {label('Joist direction (from X)', <UnitInput units={units} unit="°" type="number" step={15} value={template.angle} onChange={(e) => Number.isFinite(Number(e.target.value)) && set({ angle: Number(e.target.value) })} />)}
+        {label('Spacing', <UnitInput units={units} cat="length" value={spacing ?? String(Number(units.toDisplay('length', template.spacing).toPrecision(6)))}
           onChange={(e) => { setSpacing(e.target.value); const v = units.parse('length', e.target.value); if (v && v > 0) set({ spacing: v }) }} onBlur={() => setSpacing(null)} />)}
-        {label('Joist', pick(template.joist.size, (v) => set({ joist: { ...template.joist, size: v } }), HEADER_ITEMS))}
+        {label('Joist', pick(template.joist.size, (v) => set({ joist: { ...template.joist, size: v } }), template.joist.custom ? [...JOIST_ITEMS, { value: 'custom', label: 'Custom section' }] : JOIST_ITEMS))}
         {label('Spans', pick(template.continuity, (v) => set({ continuity: v === 'continuous' ? 'continuous' : 'simple' }), [{ value: 'simple', label: 'Simple' }, { value: 'continuous', label: 'Continuous' }]))}
       </div>
       {label('Grade', pick(template.joist.grade, (v) => set({ joist: { ...template.joist, grade: v } }), GRADE_ITEMS))}
@@ -342,7 +344,7 @@ function WallOptions() {
       {editing ? (
         <div className="grid grid-cols-2 gap-1 border-t pt-1.5">
           {select('grade', 'Species and grade', GRADE_ITEMS)}
-          {text.grade === CUSTOM && <label className="col-span-2 grid gap-0.5"><span className="text-[11px] text-muted-foreground">E</span><Input className="h-6 text-xs" value={text.e} placeholder={units.active ? units.symbol('stress') : ''} onChange={(e) => setText({ ...text, e: e.target.value })} /></label>}
+          {text.grade === CUSTOM && <label className="col-span-2 grid gap-0.5"><span className="text-[11px] text-muted-foreground">E</span><UnitInput units={units} cat="stress" value={text.e} onChange={(e) => setText({ ...text, e: e.target.value })} /></label>}
           {select('stud', 'Stud size', STUD_ITEMS)}
           {([['endPlies', 'End post plies'], ['topPlies', 'Top plates'], ['bottomPlies', 'Bottom plates']] as const).map(([k, label]) => (
             <label key={k} className="grid gap-0.5"><span className="text-[11px] text-muted-foreground">{label}</span>
@@ -350,8 +352,8 @@ function WallOptions() {
             </label>
           ))}
           {WALL_FIELDS.map(([k, label, cat]) => (
-            <label key={k} className="grid gap-0.5"><span className="text-[11px] text-muted-foreground">{label}{units.active ? ` (${units.symbol(cat)})` : ''}</span>
-              <Input className="h-6 text-xs" value={text[k]} aria-invalid={k === 'depth' ? values[k] < 0 || Number.isNaN(values[k]) : !(values[k] > 0)} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
+            <label key={k} className="grid gap-0.5"><span className="text-[11px] text-muted-foreground">{label}</span>
+              <UnitInput units={units} cat={cat} value={text[k]} aria-invalid={k === 'depth' ? values[k] < 0 || Number.isNaN(values[k]) : !(values[k] > 0)} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
             </label>
           ))}
           <Button size="sm" className="col-span-2 h-6 text-xs" disabled={!edited} onClick={() => { if (edited) { setTemplate(edited); setEditing(false) } }}>Draw with this</Button>
@@ -382,7 +384,7 @@ export function DrawOptions() {
   }, [props, template, model])
 
   // Start drawing with the most used property when nothing is chosen yet.
-  useEffect(() => { if (tool !== 'select' && tool !== 'support' && tool !== 'shell' && tool !== 'area' && tool !== 'studWall' && tool !== 'floor' && tool !== 'underlay' && !template && props[0]) setTemplate({ eleType: props[0].eleType, args: props[0].args }) }, [tool, template, props, setTemplate])
+  useEffect(() => { if (tool !== 'select' && tool !== 'support' && tool !== 'shell' && tool !== 'area' && tool !== 'studWall' && tool !== 'floor' && tool !== 'underlay' && tool !== 'sectionCut' && !template && props[0]) setTemplate({ eleType: props[0].eleType, args: props[0].args }) }, [tool, template, props, setTemplate])
 
   if (tool === 'select') return null
   if (tool === 'underlay') return <UnderlayPickPanel />
@@ -397,7 +399,7 @@ export function DrawOptions() {
       {tool === 'frame' && <p className="mb-1.5 text-[11px] leading-snug text-muted-foreground">After the first point, type a length and press Enter to place the next point towards the cursor.</p>}
       {toolInput && <div className="mb-1.5 rounded-sm bg-muted px-1.5 py-0.5 font-mono">Length: {toolInput}<span className="animate-pulse">▌</span></div>}
       {allStories && tool !== 'support' && <div className="mb-1.5 text-[11px] font-medium text-primary">Drawing on all stories</div>}
-      {tool === 'shell' ? <ShellOptions /> : tool === 'area' ? <AreaOptions /> : tool === 'studWall' ? <WallOptions /> : tool === 'floor' ? <FloorOptions /> : tool === 'support' ? (
+      {tool === 'shell' ? <ShellOptions /> : tool === 'area' ? <AreaOptions /> : tool === 'studWall' ? <WallOptions /> : tool === 'floor' ? <FloorOptions /> : tool === 'sectionCut' ? null : tool === 'support' ? (
         <Select items={[{ value: 'fixed', label: 'Fixed' }, { value: 'pinned', label: 'Pinned' }, { value: 'roller', label: 'Roller (vertical)' }]} value={preset} onValueChange={(v) => v && setPreset(v as typeof preset)}>
           <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
           <SelectContent>
