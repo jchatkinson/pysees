@@ -48,7 +48,7 @@ describe('joist floors', () => {
   it('reports strips with fewer than two bearing walls', () => {
     const { rows, problems } = floorTransferRows(lFloor(90), 10, [{ kind: 'area', w: 1 }])
     expect(rows).toEqual([])
-    expect(problems[0]).toMatch(/fewer than two walls or beams/)
+    expect(problems[0]).toMatchObject({ severity: 'error', message: expect.stringMatching(/fewer than two walls or beams/) })
   })
 })
 
@@ -167,5 +167,105 @@ describe('joist elements', () => {
     const ties = [...j.model.mpConstraints.values()].filter((m) => m.kind === 'equalDOF')
     expect(ties.every((m) => (m.args.dofs as number[]).join() === '3')).toBe(true)
     expect(withJoistElements(base)).toBe(j) // cached per model
+  })
+})
+
+describe('joist elements at a skew, on beams crossed between their nodes', () => {
+  // A 4000 square floor framed by four edge beams on fixed corners; joists at 30° (skewed to every beam) cross each beam between its
+  // nodes. The beams split at the crossings, each joist chain gets a torsion arm, and the whole load reaches the corners.
+  function skewed(angle: number) {
+    const writes: ModelWrite[] = [{ kind: 'geomTransf', entity: { id: 1, transfType: 'Linear', args: { transfTag: 1, vecxz: [0, 0, 1] } } }]
+    const corners = [[0, 0], [4000, 0], [4000, 4000], [0, 4000]]
+    corners.forEach(([x, y], i) => { writes.push({ kind: 'node', entity: { id: i + 1, coords: [x, y, 3000] } }, { kind: 'fix', entity: { nodeId: i + 1, dofs: [1, 2, 3, 4, 5, 6] } }) })
+    const sec = { A: 1e4, E: 2e5, G: 8e4, J: 1e8, Iy: 1e9, Iz: 1e9, transfTag: 1 }
+    for (let i = 0; i < 4; i++) writes.push({ kind: 'element', entity: { id: i + 1, eleType: 'ElasticBeamColumn', nodes: [i + 1, ((i + 1) % 4) + 1], args: sec } })
+    const args: JoistFloorArgs = { angle, spacing: 400, joist: { grade: 'o86-spf', size: '2x10', plies: 1 }, continuity: 'simple', joists: 'elements' }
+    writes.push({ kind: 'element', entity: { id: 10, eleType: 'joistFloor', nodes: [1, 2, 3, 4], args: args as unknown as Record<string, unknown> } })
+    writes.push({ kind: 'timeSeries', entity: { id: 1, tsType: 'Linear', args: { type: 'Linear', tag: 1 } } })
+    writes.push({ kind: 'pattern', entity: { id: 1, patternType: 'Plain', args: { type: 'Plain', patternTag: 1, tsTag: 1 }, children: [{ kind: 'floorLoad', args: { floor: 10, loads: [{ kind: 'area', w: 0.002 }] } }] } })
+    const model = modelFromWrites(3, 6, writes)
+    return { ...model, config: { ...model.config!, units: { length: 'mm' as const, force: 'N' as const, time: 's' as const } } }
+  }
+  it('splits the beams, restrains each chain\'s twist and carries the whole load to the corners', async () => {
+    const { withJoistElements } = await import('./joistElements')
+    const { runCarapace } = await import('./commands/carapaceRunner')
+    const model = skewed(30)
+    const j = withJoistElements(model)
+    expect(j.problems.filter((p) => p.severity === 'error')).toEqual([])
+    const pieces = [...j.model.elements.values()].filter((e) => e.args.meshOf !== undefined)
+    expect(pieces.length).toBeGreaterThan(8)
+    expect(pieces.every((e) => [1, 2, 3, 4].includes(e.args.meshOf as number))).toBe(true)
+    expect([...j.model.elements.values()].some((e) => e.args.joistArm)).toBe(true)
+    const applied = j.model.patterns.get(1)!.children.reduce((sum, c) => {
+      const a = c.args as { eleTags: number[]; wz: number }
+      return sum - a.wz * a.eleTags.reduce((l, id) => { const [p, q] = j.model.elements.get(id)!.nodes.map((n) => j.model.nodes.get(n)!.coords); return l + Math.hypot(q[0] - p[0], q[1] - p[1]) }, 0)
+    }, 0)
+    expect(applied / (0.002 * 4000 * 4000)).toBeCloseTo(1, 6)
+    const history = { commands: [{ type: 'ANALYSIS_BLOCK' as const, blockId: 'whole-model-recorder', params: { directory: 'out' } }, { type: 'ANALYSIS_BLOCK' as const, blockId: 'run-gravity-analysis', params: { patterns: [1], steps: 1 } }], cursor: 1 }
+    const run = runCarapace(model, history)
+    expect(run.error).toBeNull()
+    expect(run.compile.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    // Vertical reactions at the corners, and at joist nodes tied straight to a corner (the constrained node reports the tie's force).
+    const tie = new Map([...j.model.mpConstraints.values()].map((m) => [Number(m.args.cNodeTag), Number(m.args.rNodeTag)]))
+    const rz = run.compile.recorderPlans.filter((q) => q.kind === 'reaction' && (q.targetTag <= 4 || (tie.get(q.targetTag) ?? 99) <= 4)).reduce((s, p) => s + run.columns[p.columnOffset + 2].at(-1)!, 0)
+    expect(rz / (0.002 * 4000 * 4000)).toBeCloseTo(1, 6)
+    // The plain export writes the joists, arms and split beams; OpenSees runs it and the corners carry the floor.
+    const { exportScript } = await import('./exportScript')
+    const { opensesAvailable, runOpenSees } = await import('./commands/opensesRunner')
+    const script = exportScript(model, history)
+    expect(script).not.toMatch(/Carapace-only floor load/)
+    if (!opensesAvailable) return
+    const r = runOpenSees(`${script}\nops.reactions()\nprint('RZ', sum(ops.nodeReaction(n, 3) for n in [${[1, 2, 3, 4, ...[...tie].filter(([, r]) => r <= 4).map(([c]) => c)].join(', ')}]))`)
+    expect(r.failures, r.stderr).toEqual([])
+    expect(Number(/RZ (\S+)/.exec(r.stdout)![1]) / (0.002 * 4000 * 4000)).toBeCloseTo(1, 6)
+  })
+})
+
+describe('custom joists', () => {
+  // A custom section typed with a 2x10's values gives the same joist elements, depth and framing as the lumber one; plies multiply it.
+  it('matches the lumber joist it copies, and two plies double EI and EA', async () => {
+    const { withJoistElements } = await import('./joistElements')
+    const { joistSection, floorDepth } = await import('./floors')
+    const lumber = lFloor(0, 400), e = lumber.elements.get(10)!
+    lumber.elements.set(10, { ...e, args: { ...e.args, joists: 'elements' } })
+    const z = joistSection(lumber, lumber.elements.get(10)!.args as unknown as JoistFloorArgs)!
+    const withJoist = (joist: Record<string, unknown>) => { const m = lFloor(0, 400); m.elements.set(10, { ...e, args: { ...e.args, joists: 'elements', joist } }); return m }
+    const custom = withJoist({ grade: 'o86-spf', size: 'custom', plies: 1, custom: { depth: z.d, width: z.b, ei: z.ei, ea: z.ea } })
+    const stiff = (m: typeof lumber) => [...withJoistElements(m).model.elements.values()].filter((x) => x.args.joistOf === 10).map((x) => [Number(x.args.E) * Number(x.args.Iy), Number(x.args.E) * Number(x.args.A)])
+    const [a, b] = [stiff(lumber), stiff(custom)]
+    expect(b.length).toBe(a.length)
+    b.forEach(([ei, ea], i) => { expect(ei / a[i][0]).toBeCloseTo(1, 9); expect(ea / a[i][1]).toBeCloseTo(1, 9) })
+    expect(floorDepth(custom, custom.elements.get(10)!.args as unknown as JoistFloorArgs)).toBeCloseTo(z.d, 9)
+    expect(floorFramingBoxes(custom, custom.elements.get(10)!)!.boxes.find((x) => x.part === 'joist')!.z1 - floorFramingBoxes(custom, custom.elements.get(10)!)!.boxes.find((x) => x.part === 'joist')!.z0).toBeCloseTo(z.d, 9)
+    const two = stiff(withJoist({ grade: 'o86-spf', size: 'custom', plies: 2, custom: { depth: z.d, width: z.b, ei: z.ei, ea: z.ea } }))
+    expect(two[0][0] / a[0][0]).toBeCloseTo(2, 9)
+    expect(two[0][1] / a[0][1]).toBeCloseTo(2, 9)
+    // An incomplete custom section is an error, not a silent default.
+    expect(withJoistElements(withJoist({ grade: 'o86-spf', size: 'custom', plies: 1, custom: { depth: z.d, width: z.b, ei: 0, ea: z.ea } })).problems.some((p) => p.severity === 'error')).toBe(true)
+  })
+})
+
+describe('TJI joists', () => {
+  // ESR-1153 Table 3: 11-7/8" TJI 230 EI 347 × 10⁶ lb·in², 16" TJI 360 EI 830; in N·mm² (1 lb·in² = 2869.88 N·mm²).
+  it('takes EI from ESR-1153 and the depth and flange width from its tables', async () => {
+    const { joistSection } = await import('./floors')
+    const m = lFloor(0, 400), a = m.elements.get(10)!.args as unknown as JoistFloorArgs
+    const tji = (size: string, plies = 1) => joistSection(m, { ...a, joist: { grade: 'o86-spf', size, plies } })!
+    const lbin2 = 4.4482216152605 * 25.4 ** 2
+    expect(tji('tji230-11.875').ei / (347e6 * lbin2)).toBeCloseTo(1, 9)
+    expect(tji('tji230-11.875').d).toBeCloseTo(11.875 * 25.4, 9)
+    expect(tji('tji230-11.875').b).toBeCloseTo(2.3 * 25.4, 9)
+    expect(tji('tji360-16').ei / (830e6 * lbin2)).toBeCloseTo(1, 9)
+    expect(tji('tji360-16', 2).ei / tji('tji360-16').ei).toBeCloseTo(2, 9)
+    expect(tji('tji360-16').ea).toBeGreaterThan(0)
+    // Drawn as an I: per ply two flanges (2.3" × 1.375") and a 3/8" web between them, filling the joist's depth.
+    const e = m.elements.get(10)!, drawn = floorFramingBoxes(m, { ...e, args: { ...e.args, joist: { grade: 'o86-spf', size: 'tji360-16', plies: 2 } } })!
+    const first = drawn.boxes.filter((b) => b.part !== 'rim').slice(0, 6)
+    expect(first.map((b) => b.part)).toEqual(['joist', 'joist', 'web', 'joist', 'joist', 'web'])
+    expect(first[0].t1 - first[0].t0).toBeCloseTo(2.3 * 25.4, 9)
+    expect(first[0].z1 - first[0].z0).toBeCloseTo(1.375 * 25.4, 9)
+    expect(first[2].t1 - first[2].t0).toBeCloseTo(0.375 * 25.4, 9)
+    expect(first[0].z1 - first[1].z0).toBeCloseTo(16 * 25.4, 9)
+    expect(first[3].t0 - first[0].t0).toBeCloseTo(2.3 * 25.4, 9)
   })
 })

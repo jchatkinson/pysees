@@ -378,11 +378,10 @@ describe('stud-wall building template', () => {
     const takedown = floorTakedown(model, roof.id, new Map([[dead.id, w * Number(dead.args.fact ?? 1)]]))
     expect(takedown.size).toBeGreaterThan(0)
     for (const [wall, m] of takedown) expect(Math.abs(last(a, wall, 'axial'))).toBeCloseTo(m.get(dead.id)!, 3)
-    // A floor outline node that lands on no wall (drawn in open plan) is a free node: it must not stop the run.
+    // A floor outline node that lands on no wall (drawn in open plan) pulls strips off the walls: their load would be lost, an error.
     const f0 = floors[0], extra = Math.max(...model.nodes.keys()) + 1, c = model.nodes.get(f0.nodes[0])!.coords
     const loose = { ...model, nodes: new Map(model.nodes).set(extra, { id: extra, coords: [c[0] - 500, c[1] - 500, c[2]] }), elements: new Map(model.elements).set(f0.id, { ...f0, nodes: [extra, ...f0.nodes.slice(1)] }) }
-    const run = runCarapace(loose, history)
-    expect(run.error).toBeFalsy()
+    expect(compileInputV1(loose, history).diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ severity: 'error', message: expect.stringContaining('load would be lost') })]))
   })
 
   // Lumber framing: sizes set the EAs on rebuild, and the framing survives a saved project.

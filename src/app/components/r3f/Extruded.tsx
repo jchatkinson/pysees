@@ -164,7 +164,7 @@ function StudWalls({ index, elements, model, selected, onPick, buffers }: { inde
       if (!fr) return
       const pick = selected.has(id)
       const v = (s: number, t: number, z: number) => [s * fr.d[0] + t * fr.n[0], s * fr.d[1] + t * fr.n[1], z]
-      for (const b of fr.boxes) box(b.part === 'rim' ? floorRim : floorJoist, v, [b.s0, b.s1, b.t0, b.t1, b.z0, b.z1], pick ? SELECTED : WOOD[b.part === 'rim' ? 'rim' : 'plate'], id)
+      for (const b of fr.boxes) box(b.part === 'rim' ? floorRim : floorJoist, v, [b.s0, b.s1, b.t0, b.t1, b.z0, b.z1], pick ? SELECTED : WOOD[b.part === 'rim' ? 'rim' : b.part === 'web' ? 'sheathing' : 'plate'], id)
       const { outline, z0, z1 } = fr.slab, col = pick ? SELECTED : WOOD.subfloor
       const tri = (p: number[], q: number[], r: number[]) => { floorSkin.pos.push(...p, ...q, ...r); for (let k = 0; k < 3; k++) floorSkin.col.push(col.r, col.g, col.b); floorSkin.owner.push(id) }
       for (const [i, j, k] of ShapeUtils.triangulateShape(outline.map(([x, y]) => new Vector2(x, y)), [])) for (const z of [z0, z1]) tri([...outline[i], z], [...outline[j], z], [...outline[k], z])

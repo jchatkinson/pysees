@@ -532,7 +532,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     for (const child of model.patterns.get(id)!.children) {
       if (child.kind !== 'floorLoad') continue
       const { rows, problems, wallLines, nodal } = floorLoadRows(model, child)
-      for (const p of problems) diagnostics.push({ severity: 'warning', message: `Floor load in pattern ${id}: ${p}`, commandIndex: -1 })
+      for (const p of problems) diagnostics.push({ severity: p.severity, message: `Floor load in pattern ${id}: ${p.message}`, commandIndex: -1 })
       // Strips that bear on a beam are solved in PySees: their wall shares as top-line wall loads, their beam shares as nodal loads.
       const pIdx = patternIndex.get(id)!, stage = claimedStage.get(id) ?? firstStaticWire
       for (const l of wallLines) {

@@ -1,7 +1,7 @@
 import type { ElementEntity, Model } from '@/app/types/model'
 import type { LoadAssignment } from '@/app/types/model'
 import { isStudWall, type FloorLoadArgs } from '@/app/lib/studWalls'
-import { gradeE, lumberScale, sizeOf } from '@/app/lib/lumber'
+import { gradeE, iJoistSection, ijoistOf, lumberScale, sizeOf } from '@/app/lib/lumber'
 
 /**
  * A joist floor (Carapace-only, `joistFloor` element): a plan polygon through its nodes (any shape, at one level) framed by joists in one
@@ -16,8 +16,9 @@ export interface JoistFloorArgs {
   angle: number
   /** Joist spacing (model length). */
   spacing: number
-  /** Joist lumber: grade (or `custom` with `e`), size and plies (see `lib/lumber.ts`). */
-  joist: { grade: string; e?: number; size: string; plies: number }
+  /** Joist lumber: grade (or `custom` with `e`), size and plies (see `lib/lumber.ts`); or `size: 'custom'` with its section typed in
+   * `custom` (per ply, model units: an I-joist or LVL from a product sheet), the grade then unused. */
+  joist: { grade: string; e?: number; size: string; plies: number; custom?: CustomJoist }
   continuity: 'simple' | 'continuous'
   /** Subfloor thickness (model length), drawn over the joists and counted in the floor depth. */
   subfloor?: number
@@ -25,6 +26,26 @@ export interface JoistFloorArgs {
    * time (`lib/joistElements.ts`), tied vertically to what it bears on, so supports settle and walls can stand on the joists. */
   joists?: 'static' | 'elements'
 }
+/** A typed joist section, per ply: depth and width (drawing, floor depth), EI about the strong axis and EA (joist elements). */
+export interface CustomJoist { depth: number; width: number; ei: number; ea: number }
+export const CUSTOM_JOIST = 'custom'
+
+/** A joist's section in model units, all plies: width `b`, depth `d`, `ei` (strong axis) and `ea`; null when the size is unknown or a
+ * custom section is incomplete. Sawn lumber from its grade's E and the size; a custom one as typed. */
+export function joistSection(model: Model, a: JoistFloorArgs): { b: number; d: number; ei: number; ea: number } | null {
+  const n = a.joist.plies
+  if (a.joist.size === CUSTOM_JOIST) {
+    const c = a.joist.custom
+    return c && [c.depth, c.width, c.ei, c.ea].every((v) => v > 0) ? { b: n * c.width, d: c.depth, ei: n * c.ei, ea: n * c.ea } : null
+  }
+  const s = lumberScale(model.config?.units, 2400), j = ijoistOf(a.joist.size)
+  if (j) { const x = iJoistSection(j, s); return { b: n * x.b, d: x.d, ei: n * x.ei, ea: n * x.ea } }
+  const z = sizeOf(a.joist.size)
+  if (!z) return null
+  const E = gradeE(a.joist.grade, a.joist.e, s), b = n * z.b * s.mm, d = z.d * s.mm
+  return { b, d, ei: (E * b * d ** 3) / 12, ea: E * b * d }
+}
+
 /** A `floorLoad` pattern child on a joist floor: loads per unit area over the whole floor (downward positive). */
 export interface FloorAreaLoadArgs { floor: number; loads: { kind: 'area'; w: number }[] }
 
@@ -106,7 +127,10 @@ export function bearings(model: Model, f: NonNullable<ReturnType<typeof floorFra
  * [x0, x1] of a wall's top) and `nodal` (downward force `fz` on a beam's end nodes, each strip's reaction split by its position).
  */
 /** `strips`: the joist strip pieces that carry load, whether they went to Carapace (`rows`) or were solved here (on a beam). */
-export interface FloorTransfer { rows: FloorLoadArgs[]; problems: string[]; wallLines: { wall: number; x0: number; x1: number; q: number }[]; nodal: { node: number; beam: number; fz: number }[]; strips: number }
+/** `problems`: strips that carry nothing (no two supports under them) are errors, since their load would be lost; walls left out
+ * because they are shorter than a strip are warnings (the strip still spans the others). */
+export interface FloorProblem { severity: 'error' | 'warning'; message: string }
+export interface FloorTransfer { rows: FloorLoadArgs[]; problems: FloorProblem[]; wallLines: { wall: number; x0: number; x1: number; q: number }[]; nodal: { node: number; beam: number; fz: number }[]; strips: number }
 
 /**
  * A floor load as one row per joist strip piece: its bounds the strip, its supports the bearings the strip's centre line crosses inside
@@ -117,8 +141,8 @@ export interface FloorTransfer { rows: FloorLoadArgs[]; problems: string[]; wall
  */
 export function floorTransferRows(model: Model, floorId: number, loads: FloorAreaLoadArgs['loads']): FloorTransfer {
   const e = model.elements.get(floorId)
-  const problems: string[] = [], wallLines: FloorTransfer['wallLines'] = [], nodal = new Map<number, { beam: number; fz: number }>()
-  const empty = (p: string): FloorTransfer => ({ rows: [], problems: [p], wallLines: [], nodal: [], strips: 0 })
+  const problems: FloorProblem[] = [], wallLines: FloorTransfer['wallLines'] = [], nodal = new Map<number, { beam: number; fz: number }>()
+  const empty = (p: string): FloorTransfer => ({ rows: [], problems: [{ severity: 'error', message: p }], wallLines: [], nodal: [], strips: 0 })
   if (!e || !isJoistFloor(e.eleType)) return empty(`floor ${floorId} is not a joist floor`)
   const a = joistFloorArgs(e.args), f = floorFrame(model, e)
   if (!f) return empty(`floor ${floorId} has fewer than three nodes`)
@@ -164,8 +188,8 @@ export function floorTransferRows(model: Model, floorId: number, loads: FloorAre
       })
     }
   }
-  if (unsupported) problems.push(`${unsupported} joist strip${unsupported > 1 ? 's' : ''} of floor ${floorId} bear${unsupported > 1 ? '' : 's'} on fewer than two walls or beams and carr${unsupported > 1 ? 'y' : 'ies'} no load`)
-  if (short) problems.push(`floor ${floorId}: ${short} bearing${short > 1 ? 's' : ''} on walls shorter than the joist spacing ${short > 1 ? 'were' : 'was'} left out`)
+  if (unsupported) problems.push({ severity: 'error', message: `${unsupported} joist strip${unsupported > 1 ? 's' : ''} of floor ${floorId} bear${unsupported > 1 ? '' : 's'} on fewer than two walls or beams, so ${unsupported > 1 ? 'their' : 'its'} load would be lost; add a wall or beam under ${unsupported > 1 ? 'them' : 'it'} (e.g. a header at an opening) or cut the outline back` })
+  if (short) problems.push({ severity: 'warning', message: `floor ${floorId}: ${short} bearing${short > 1 ? 's' : ''} on walls shorter than the joist spacing ${short > 1 ? 'were' : 'was'} left out` })
   return { rows, problems, wallLines, nodal: [...nodal].map(([node, v]) => ({ node, ...v })), strips }
 }
 
@@ -178,15 +202,8 @@ export function floorLoadRows(model: Model, child: LoadAssignment): FloorTransfe
 
 /** Joist depth plus subfloor, in model length units (null when the joist size is unknown). */
 export function floorDepth(model: Model, a: JoistFloorArgs): number | null {
-  const z = sizeOf(a.joist.size)
-  if (!z) return null
-  return z.d * lumberScale(model.config?.units, 2400).mm + (a.subfloor ?? 0)
-}
-
-/** Joist EI (model units) per joist, for reference in the card. */
-export function joistEi(model: Model, a: JoistFloorArgs): number {
-  const s = lumberScale(model.config?.units, 2400), z = sizeOf(a.joist.size)
-  return z ? a.joist.plies * gradeE(a.joist.grade, a.joist.e, s) * z.b * s.mm * (z.d * s.mm) ** 3 / 12 : NaN
+  const z = joistSection(model, a)
+  return z ? z.d + (a.subfloor ?? 0) : null
 }
 
 /**
@@ -263,16 +280,24 @@ export function floorJoists(model: Model, e: ElementEntity): { lines: [P2, P2][]
 /** A floor's framing for the extruded view, in its own frame (s along the joists, t across, z up): joist and rim boxes, and the
  * subfloor slab over the outline. Joists sit under the subfloor, `plies × b` wide, the joist size deep; a rim runs inside every outline
  * edge that no stud wall carries (a wall's floor zone draws its own rim). */
-export function floorFramingBoxes(model: Model, e: ElementEntity): { d: P2; n: P2; boxes: { part: 'joist' | 'rim'; s0: number; s1: number; t0: number; t1: number; z0: number; z1: number }[]; slab: { outline: P2[]; z0: number; z1: number } } | null {
-  const a = joistFloorArgs(e.args), f = floorFrame(model, e), j = floorJoists(model, e), z = sizeOf(a.joist.size)
+export function floorFramingBoxes(model: Model, e: ElementEntity): { d: P2; n: P2; boxes: { part: 'joist' | 'web' | 'rim'; s0: number; s1: number; t0: number; t1: number; z0: number; z1: number }[]; slab: { outline: P2[]; z0: number; z1: number } } | null {
+  const a = joistFloorArgs(e.args), f = floorFrame(model, e), j = floorJoists(model, e), z = joistSection(model, a)
   if (!f || !j || !z) return null
   const mm = lumberScale(model.config?.units, 2400).mm, sub = a.subfloor ?? 0
-  const top = f.z - sub, bottom = top - z.d * mm, width = z.b * mm * a.joist.plies, rim = 38 * mm
+  const top = f.z - sub, bottom = top - z.d, width = z.b, rim = 38 * mm
   const st = (p: P2): P2 => [p[0] * f.d[0] + p[1] * f.d[1], p[0] * f.n[0] + p[1] * f.n[1]]
   const boxes: NonNullable<ReturnType<typeof floorFramingBoxes>>['boxes'] = []
+  // An I-joist draws each ply as its flanges and web (ESR-1153 Table 1 sizes); lumber as one solid box.
+  const ij = ijoistOf(a.joist.size), inch = 25.4 * mm
   for (const [p, q] of j.lines) {
-    const [s0, t] = st(p), [s1] = st(q)
-    boxes.push({ part: 'joist', s0: Math.min(s0, s1), s1: Math.max(s0, s1), t0: t - width / 2, t1: t + width / 2, z0: bottom, z1: top })
+    const [p0, t] = st(p), [p1] = st(q), s0 = Math.min(p0, p1), s1 = Math.max(p0, p1)
+    if (!ij) { boxes.push({ part: 'joist', s0, s1, t0: t - width / 2, t1: t + width / 2, z0: bottom, z1: top }); continue }
+    const bf = ij.flange[1] * inch, tf = ij.flange[0] * inch, tw = ij.web * inch
+    for (let k = 0; k < a.joist.plies; k++) {
+      const c = t - width / 2 + bf * (k + 0.5)
+      boxes.push({ part: 'joist', s0, s1, t0: c - bf / 2, t1: c + bf / 2, z0: top - tf, z1: top }, { part: 'joist', s0, s1, t0: c - bf / 2, t1: c + bf / 2, z0: bottom, z1: bottom + tf })
+      boxes.push({ part: 'web', s0, s1, t0: c - tw / 2, t1: c + tw / 2, z0: bottom + tf, z1: top - tf })
+    }
   }
   // Rims: along edges no wall top carries, inset into the floor (counter-clockwise outline: inside is to the left).
   const area = f.st.reduce((s, p, i) => { const q = f.st[(i + 1) % f.st.length]; return s + p[0] * q[1] - q[0] * p[1] }, 0)

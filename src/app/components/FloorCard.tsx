@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { ElementEntity, Model } from '@/app/types/model'
-import { floorDepth, floorFrame, floorTakedown, floorTransferRows, isFloorAreaLoad, joistFloorArgs, type FloorAreaLoadArgs, type JoistFloorArgs } from '@/app/lib/floors'
-import { CUSTOM, GRADE_ITEMS, HEADER_ITEMS } from '@/app/lib/lumber'
+import { CUSTOM_JOIST, floorDepth, floorFrame, joistSection, floorTakedown, floorTransferRows, isFloorAreaLoad, joistFloorArgs, type FloorAreaLoadArgs, type JoistFloorArgs } from '@/app/lib/floors'
+import { CUSTOM, GRADE_ITEMS, ijoistOf, JOIST_ITEMS } from '@/app/lib/lumber'
+import { withJoistElements } from '@/app/lib/joistElements'
 import { fmt } from '@/app/lib/studWallForm'
 import { useUnits } from '@/app/lib/units/useUnits'
 import type { Category, UnitContext } from '@/app/lib/units/units'
@@ -9,7 +10,7 @@ import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { Button } from '@/app/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/app/components/ui/table'
 import { studWallArgs } from '@/app/lib/studWalls'
-import { Input } from '@/app/components/ui/input'
+import { UnitInput } from '@/app/components/UnitInput'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 
 const studWallLabel = (model: Model, id: number) => { const e = model.elements.get(id); if (e && e.eleType !== 'studWall') return `Beam ${id}`; const l = e && studWallArgs(e.args).label; return l ? `${id} · ${l}` : `Wall ${id}` }
@@ -27,6 +28,7 @@ function initialText(model: Model, e: ElementEntity, u: UnitContext) {
   return {
     label: a.label ?? '', angle: String(a.angle), spacing: d('length', a.spacing), grade: a.joist.grade, e: d('stress', a.joist.e), size: a.joist.size, plies: String(a.joist.plies),
     continuity: a.continuity, joists: a.joists ?? 'static', subfloor: d('length', a.subfloor),
+    cDepth: d('length', a.joist.custom?.depth), cWidth: d('length', a.joist.custom?.width), cEi: d('rigidity', a.joist.custom?.ei), cEa: d('force', a.joist.custom?.ea),
     ...Object.fromEntries([...model.patterns.keys()].map((p) => [`w${p}`, d('stress', areaLoad(model, p, e.id))])),
   } as Record<string, string>
 }
@@ -46,7 +48,12 @@ function FloorEditor({ element }: { element: ElementEntity }) {
   const a = joistFloorArgs(element.args)
   const [init] = useState(() => initialText(model, element, u))
   const [text, setText] = useState(init)
-  const set = (patch: Record<string, string>) => setText({ ...text, ...patch })
+  const set = (patch: Record<string, string>) => {
+    // Switching to a custom section starts it from the lumber joist it replaces (per ply).
+    const z = patch.size === CUSTOM_JOIST && !text.cDepth ? joistSection(model, { ...a, joist: { ...a.joist, size: text.size, plies: 1 } }) : null
+    const from = z ? { cDepth: fmt(u.toDisplay('length', z.d)), cWidth: fmt(u.toDisplay('length', z.b)), cEi: fmt(u.toDisplay('rigidity', z.ei)), cEa: fmt(u.toDisplay('force', z.ea)) } : ({} as Record<string, string>)
+    setText({ ...text, ...from, ...patch })
+  }
   const errors: string[] = []
   // Unchanged text keeps the stored value exactly.
   const num = (key: string, cat: Category, label: string, stored: number | undefined, optional = false): number | undefined => {
@@ -63,9 +70,12 @@ function FloorEditor({ element }: { element: ElementEntity }) {
   const plies = Number(text.plies)
   if (!Number.isInteger(plies) || plies < 1) errors.push('Plies: a whole number, at least 1')
   const subfloor = num('subfloor', 'length', 'Subfloor', a.subfloor, true)
+  // A custom joist: its section typed per ply (the grade is then unused).
+  const custom = text.size === CUSTOM_JOIST ? { depth: num('cDepth', 'length', 'Depth', a.joist.custom?.depth)!, width: num('cWidth', 'length', 'Width', a.joist.custom?.width)!, ei: num('cEi', 'rigidity', 'EI', a.joist.custom?.ei)!, ea: num('cEa', 'force', 'EA', a.joist.custom?.ea)! } : undefined
+  if (custom && !Object.values(custom).every((v) => v > 0)) errors.push('Custom joist: depth, width, EI and EA must all be positive.')
   const args: JoistFloorArgs = {
     ...(text.label.trim() ? { label: text.label.trim() } : {}), angle, spacing,
-    joist: { grade: text.grade, ...(text.grade === CUSTOM ? { e: num('e', 'stress', 'E', a.joist.e) } : {}), size: text.size, plies },
+    joist: { grade: text.grade, ...(text.grade === CUSTOM && !custom ? { e: num('e', 'stress', 'E', a.joist.e) } : {}), size: text.size, plies, ...(custom ? { custom } : {}) },
     continuity: text.continuity === 'continuous' ? 'continuous' : 'simple', ...(subfloor !== undefined ? { subfloor } : {}), ...(text.joists === 'elements' ? { joists: 'elements' as const } : {}),
   }
   const patterns = [...model.patterns.values()].sort((p, q) => p.id - q.id)
@@ -75,6 +85,9 @@ function FloorEditor({ element }: { element: ElementEntity }) {
   // Bearing check on the edited framing: strips, the walls they bear on, and anything that can't span.
   const trial = { ...model, elements: new Map(model.elements).set(element.id, { ...element, args: args as unknown as Record<string, unknown> }) }
   const check = errors.length ? null : floorTransferRows(trial, element.id, [{ kind: 'area', w: 1 }])
+  // In Elements mode the joists' own problems (from the compile-time joist model) replace the strips'.
+  const elements = text.joists === 'elements'
+  const problems = !check ? [] : elements ? withJoistElements(trial).problems.filter((p) => p.message.startsWith(`Joist floor ${element.id}:`) || p.message.startsWith(`Joist floor ${element.id} (`)) : check.problems
   const walls = check ? [...new Set([...check.rows.flatMap((r) => r.supports.map((s) => s.wall)), ...check.wallLines.map((l) => l.wall)])].sort((p, q) => p - q) : []
   const beams = check ? [...new Set(check.nodal.map((n) => n.beam))].sort((p, q) => p - q) : []
   // Takedown: each bearing wall's reaction per pattern (Σ strip reactions × widths; simple spans by statics, continuous by three moments).
@@ -90,9 +103,9 @@ function FloorEditor({ element }: { element: ElementEntity }) {
     runOp('floor.update', { id: element.id, args, loads: Object.fromEntries(w) })
   }
 
-  const field = (key: string, label: string, cat: Category | null, placeholder?: string) => (
+  const field = (key: string, label: string, cat: Category | null, placeholder?: string, unit?: string) => (
     <label key={key} className="grid gap-0.5"><span className="text-muted-foreground">{label}</span>
-      <Input className="h-6 text-xs" value={text[key] ?? ''} placeholder={placeholder ?? (cat && u.active ? u.symbol(cat) : '')} onChange={(e) => set({ [key]: e.target.value })} />
+      <UnitInput units={u} cat={cat} unit={unit} value={text[key] ?? ''} placeholder={placeholder} onChange={(e) => set({ [key]: e.target.value })} />
     </label>
   )
   const pick = (key: string, options: { value: string; label: string; group?: string }[]) => (
@@ -115,17 +128,22 @@ function FloorEditor({ element }: { element: ElementEntity }) {
         <Row k="Bears on" v={[walls.length ? `walls ${walls.join(', ')}` : 'no walls', ...(beams.length ? [`beams ${beams.join(', ')}`] : [])].join('; ')} />
         {check && <Row k="Joist strips" v={String(check.strips)} />}
       </div>
-      {check?.problems.map((p) => <p key={p} className="text-[10px] text-amber-700">{p[0].toUpperCase() + p.slice(1)}.</p>)}
+      {problems.map((p) => <p key={p.message} className={`text-[10px] ${p.severity === 'error' ? 'text-destructive' : 'text-amber-700'}`}>{p.message[0].toUpperCase() + p.message.slice(1)}.</p>)}
 
       <div className="font-medium pt-1">Framing</div>
       {field('label', 'Label', null, 'none')}
       <div className="grid grid-cols-2 gap-1">
-        {field('angle', 'Joist direction (° from X)', null)}{field('spacing', 'Spacing', 'length')}
-        <label className="grid gap-0.5"><span className="text-muted-foreground">Joist</span>{pick('size', HEADER_ITEMS)}</label>
+        {field('angle', 'Joist direction (from X)', null, undefined, '°')}{field('spacing', 'Spacing', 'length')}
+        <label className="grid gap-0.5"><span className="text-muted-foreground">Joist</span>{pick('size', [...JOIST_ITEMS, { value: CUSTOM_JOIST, label: 'Custom section', group: 'Other' }])}</label>
         {field('plies', 'Plies', null)}
       </div>
-      <label className="grid gap-0.5"><span className="text-muted-foreground">Grade</span>{pick('grade', GRADE_ITEMS)}</label>
-      {text.grade === CUSTOM && field('e', 'E', 'stress')}
+      {text.size === CUSTOM_JOIST ? <>
+        <div className="grid grid-cols-2 gap-1">{field('cDepth', 'Depth', 'length')}{field('cWidth', 'Width', 'length')}{field('cEi', 'EI', 'rigidity')}{field('cEa', 'EA', 'force')}</div>
+        <p className="text-[10px] text-muted-foreground">Per ply, e.g. an I-joist or LVL from its product sheet. Depth and width draw the joist and set the floor depth; EI and EA are the joist elements' stiffness.</p>
+      </> : ijoistOf(text.size) ? <p className="text-[10px] text-muted-foreground">{ijoistOf(text.size)!.series} from ICC-ES ESR-1153 Table 3 (EI) and Table 1 (flanges); EA from the flanges. The joist elements leave out shear deflection.</p> : <>
+        <label className="grid gap-0.5"><span className="text-muted-foreground">Grade</span>{pick('grade', GRADE_ITEMS)}</label>
+        {text.grade === CUSTOM && field('e', 'E', 'stress')}
+      </>}
       <div className="grid grid-cols-2 gap-1">
         <label className="grid gap-0.5"><span className="text-muted-foreground">Spans</span>{pick('continuity', [{ value: 'simple', label: 'Simple' }, { value: 'continuous', label: 'Continuous' }])}</label>
         {field('subfloor', 'Subfloor', 'length', 'none')}
@@ -135,10 +153,10 @@ function FloorEditor({ element }: { element: ElementEntity }) {
       <div className="font-medium pt-1">Area loads</div>
       {patterns.length ? <div className="grid grid-cols-2 gap-1">{patterns.map((p) => field(`w${p.id}`, p.name ?? `Pattern ${p.id}`, 'stress', 'none'))}</div>
         : <p className="text-[10px] text-muted-foreground">Add a load pattern to load this floor.</p>}
-      <p className="text-[10px] text-muted-foreground">Per unit floor area, downward. Each joist strip carries its tributary width to the stud walls and beams it crosses (hand-calculation reactions; the joists add no stiffness). A beam takes each strip's reaction as point loads on its nodes.</p>
+      <p className="text-[10px] text-muted-foreground">Per unit floor area, downward. {elements ? 'Each joist carries its tributary width as a uniform load.' : "Each joist strip carries its tributary width to the stud walls and beams it crosses (hand-calculation reactions; the joists add no stiffness). A beam takes each strip's reaction as point loads on its nodes."}</p>
 
       {takedown && takedown.size > 0 && <>
-        <div className="font-medium pt-1">Takedown</div>
+        <div className="font-medium pt-1">Takedown{elements ? ' (static estimate)' : ''}</div>
         <Table>
           <TableHeader><TableRow><TableHead className="h-6 px-1">Support</TableHead>{[...loaded.keys()].map((p) => <TableHead key={p} className="h-6 px-1">{patterns.find((x) => x.id === p)?.name ?? `Pattern ${p}`}</TableHead>)}</TableRow></TableHeader>
           <TableBody>
@@ -148,7 +166,7 @@ function FloorEditor({ element }: { element: ElementEntity }) {
             <TableRow><TableCell className="px-1 py-0.5 text-muted-foreground">Total</TableCell>{[...loaded.keys()].map((p) => <TableCell key={p} className="px-1 py-0.5 tabular-nums text-muted-foreground">{show('force', [...takedown.values()].reduce((sum, m) => sum + (m.get(p) ?? 0), 0))}</TableCell>)}</TableRow>
           </TableBody>
         </Table>
-        <p className="text-[10px] text-muted-foreground">Floor reactions on each wall and beam (downward), unfactored. Total = load × floor area, less any strips that bear on fewer than two supports.</p>
+        <p className="text-[10px] text-muted-foreground">Floor reactions on each wall and beam (downward), unfactored. Total = load × floor area.{elements ? ' With joist elements the run shares the load by stiffness (settling supports, walls on the joists); read the wall forces from the results.' : ''}</p>
       </>}
 
       {dirty && errors.length > 0 && <ul className="list-disc pl-4 text-[10px] text-destructive">{errors.map((p) => <li key={p}>{p}</li>)}</ul>}
@@ -156,7 +174,7 @@ function FloorEditor({ element }: { element: ElementEntity }) {
         <Button size="sm" className="h-6 flex-1 text-xs" disabled={!dirty || errors.length > 0} onClick={apply}>Apply</Button>
         <Button size="sm" variant="outline" className="h-6 text-xs" disabled={!dirty} onClick={() => setText(init)}>Reset</Button>
       </div>
-      <p className="text-[10px] text-muted-foreground">Carapace-only. OpenSees export writes its loads as the reactions on the walls' top nodes.</p>
+      <p className="text-[10px] text-muted-foreground">Carapace-only. {elements ? 'OpenSees export writes its joists as elastic beam-columns tied to their supports (a saved project writes the static reactions).' : "OpenSees export writes its loads as the reactions on the walls' top nodes."}</p>
     </div>
   )
 }

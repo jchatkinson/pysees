@@ -3,6 +3,7 @@ import type { AnalysisHistory } from '@/app/types/analysisCommands'
 import type { SchemaContext } from '@/app/types/schema'
 import { withLumpedBeamMass } from '@/app/lib/beamMass'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
+import { withJoistElements } from '@/app/lib/joistElements'
 import { blockPatternTags, resolveAnalysisCommand } from '@/app/lib/analysisBlocks'
 import { encodeModel, encodeOps, encodePattern } from '@/app/lib/commands/encode'
 import { directive } from '@/app/lib/project/annotations'
@@ -59,6 +60,8 @@ export function scriptCalls(model: Model, analysisHistory: AnalysisHistory, anno
   // The analysis model: areas meshed into shells, members split where they meet them, soil springs (a project keeps the objects).
   model = withAnalysisModel(model).model
   if (earthquake) model = withLumpedBeamMass(model)
+  // Joist floors in elements mode run as their joists (a plain export); a saved project keeps the floor and writes its static reactions.
+  if (!annotate) model = withJoistElements(model).model
   const ctx: SchemaContext = { ndm: model.config?.ndm ?? 3, ndf: model.config?.ndf ?? 6 }
   const deferred = new Set(claimingCommand(analysisHistory).keys())
   if (earthquake) for (const p of model.patterns.values()) if (p.patternType === 'UniformExcitation') deferred.add(p.id)

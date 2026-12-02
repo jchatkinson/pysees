@@ -42,10 +42,36 @@ export const SIZES: Size[] = [
 ]
 /** Rim board thicknesses, mm; its depth is the floor zone's. */
 export const RIMS: Size[] = [{ key: 'rim38', label: '2x lumber · 38', b: 38, d: 0 }, { key: 'rim32', label: '1¼ rim board · 32', b: 32, d: 0 }, { key: 'rim29', label: '1⅛ rim board · 29', b: 29, d: 0 }]
+/**
+ * Prefabricated I-joists: TJI® joists (Weyerhaeuser), from ICC-ES ESR-1153 (reissued May 2025, revised July 2026). `ei` is Table 3's
+ * reference EI (× 10⁶ lb·in²), `flange` Table 1's minimum flange depth × width and `web` its web thickness (in). The report gives no axial stiffness: `iJoistSection`
+ * takes EA as the two flanges at the E that reproduces the table EI from them (the web left out). Shear deflection (Table 3's K) is not
+ * modelled by the joist elements.
+ */
+export interface IJoist { key: string; series: string; depth: number; ei: number; flange: [number, number]; web: number }
+const TJI: [string, [number, number], [number, number][]][] = [
+  ['TJI 110', [1.25, 1.75], [[9.5, 157], [11.875, 267], [14, 392], [16, 535]]],
+  ['TJI 210', [1.25, 2.08], [[9.5, 186], [11.875, 315], [14, 462], [16, 629]]],
+  ['TJI 230', [1.25, 2.3], [[9.5, 206], [11.875, 347], [14, 509], [16, 691]]],
+  ['TJI 360', [1.375, 2.3], [[9.5, 249], [11.875, 419], [14, 612], [16, 830], [18, 1085], [20, 1376]]],
+  ['TJI 560', [1.375, 3.5], [[9.5, 378], [11.875, 636], [14, 926], [16, 1252], [18, 1631], [20, 2064]]],
+]
+export const IJOISTS: IJoist[] = TJI.flatMap(([series, flange, rows]) => rows.map(([depth, ei]) => ({ key: `${series.replace(' ', '').toLowerCase()}-${depth}`, series, depth, ei, flange, web: series === 'TJI 560' ? 7 / 16 : 3 / 8 })))
+const inches = (d: number) => { const w = Math.floor(d), f = d - w; return `${w}${f ? { 0.5: '½', 0.875: '⅞' }[f] ?? `.${String(f).slice(2)}` : ''}"` }
+export const ijoistOf = (key: string) => IJOISTS.find((j) => j.key === key)
+/** An I-joist's section in model units, one ply: flange width `b`, depth `d`, EI and EA. */
+export function iJoistSection(j: IJoist, s: LumberScale): { b: number; d: number; ei: number; ea: number } {
+  const inch = 25.4 * s.mm, [tf, bf] = j.flange, arm = (j.depth - tf) / 2
+  const If = 2 * (bf * tf ** 3 / 12 + bf * tf * arm ** 2), E = (j.ei * 1e6) / If // psi
+  return { b: bf * inch, d: j.depth * inch, ei: j.ei * 1e6 * s.psi * inch ** 4, ea: E * s.psi * 2 * bf * tf * inch ** 2 }
+}
+
 /** Select items: grades (grouped by source, with E), stud sizes, header sizes. */
 export const GRADE_ITEMS = [...GRADES.map((g) => ({ value: g.key, label: `${g.label} — E ${g.e.toLocaleString('en-US')} ${g.unit}`, group: g.group })), { value: CUSTOM, label: 'Custom E', group: 'Other' }]
 export const STUD_ITEMS = SIZES.filter((z) => z.b === 38 && z.d <= 184).map((z) => ({ value: z.key, label: z.label }))
 export const HEADER_ITEMS = SIZES.map((z) => ({ value: z.key, label: z.label }))
+/** Joist sizes: sawn lumber and LVL, then the TJI series (ESR-1153). */
+export const JOIST_ITEMS: { value: string; label: string; group?: string }[] = [...HEADER_ITEMS, ...IJOISTS.map((j) => ({ value: j.key, label: `${inches(j.depth)} ${j.series} · EI ${j.ei}×10⁶ lb·in²`, group: 'TJI® I-joists (ESR-1153)' }))]
 export const sizeOf = (key: string) => SIZES.find((s) => s.key === key) ?? RIMS.find((s) => s.key === key)
 
 export type Member = 'studEa' | 'endEa' | 'topEa' | 'topEi' | 'bottomEa' | 'bottomEi' | 'rimEa'

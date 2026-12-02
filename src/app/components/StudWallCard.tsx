@@ -10,6 +10,7 @@ import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { diaphragmArgs } from '@/app/lib/diaphragms'
 import { Button } from '@/app/components/ui/button'
 import { Input } from '@/app/components/ui/input'
+import { UnitInput } from '@/app/components/UnitInput'
 import { Checkbox } from '@/app/components/ui/checkbox'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 
@@ -47,11 +48,10 @@ function StudWallEditor({ element, note, onNote }: { element: ElementEntity; not
   const dirty = JSON.stringify(text) !== JSON.stringify(init.text) || JSON.stringify(openings) !== JSON.stringify(init.openings)
   const free = unanchoredPierEnds(model, element)
   const ph = (cat: Category) => (u.active ? u.symbol(cat) : '')
-  const shown = (cat: Category, v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${fmt(u.toDisplay(cat, v))}${ph(cat) ? ` ${ph(cat)}` : ''}` : '')
   const set = (patch: Record<string, string>) => setText({ ...text, ...patch })
   const field = (key: string, label: string, cat: Category, placeholder?: string) => (
     <label key={key} className="grid gap-0.5"><span className="text-muted-foreground">{label}</span>
-      <Input className="h-6 text-xs" value={text[key] ?? ''} placeholder={placeholder ?? ph(cat)} onChange={(e) => set({ [key]: e.target.value })} />
+      <UnitInput units={u} cat={cat} value={text[key] ?? ''} placeholder={placeholder} onChange={(e) => set({ [key]: e.target.value })} />
     </label>
   )
   const plies = (key: string, label: string) => (
@@ -75,7 +75,8 @@ function StudWallEditor({ element, note, onNote }: { element: ElementEntity; not
       {text[key] === CUSTOM && field(eKey, 'E', 'stress')}
     </div>
   )
-  const over = (m: Member, label: string, cat: Category, value: number | undefined) => field(m, label, cat, shown(cat, value) || ph(cat))
+  const bare = (cat: Category, v: number | undefined) => (v !== undefined && Number.isFinite(v) ? fmt(u.toDisplay(cat, v)) : '')
+  const over = (m: Member, label: string, cat: Category, value: number | undefined) => field(m, label, cat, bare(cat, value))
   const opening = (i: number, patch: Partial<OpeningText>) => setOpenings(openings.map((o, k) => (k === i ? { ...o, ...patch } : o)))
   const toggleRelative = (r: boolean) => { setOpenings(openings.map((o) => ({ ...o, left: convertLeft(o.left, r, l.length, u) }))); setRelative(r) }
   const fill = () => {
@@ -114,11 +115,11 @@ function StudWallEditor({ element, note, onNote }: { element: ElementEntity; not
       {scale.assumed && <p className="text-[10px] text-muted-foreground">Unitless model: lumber sizes and E are taken as {scale.assumed.force} and {scale.assumed.length}.</p>}
 
       <div className="font-medium pt-1">Studs</div>
-      <label className="grid gap-0.5"><span className="text-muted-foreground">Positions (x from the start corner, comma-separated)</span>
+      <label className="grid gap-0.5"><span className="text-muted-foreground">Positions (x from the start corner{ph('length') ? `, ${ph('length')}` : ''}, comma-separated)</span>
         <textarea className="min-h-12 rounded-none border bg-transparent px-2 py-1 text-xs" value={text.positions} onChange={(e) => set({ positions: e.target.value })} />
       </label>
-      <label className="grid gap-0.5"><span className="text-muted-foreground">Posts (stud packs): x × plies, comma-separated, e.g. under a beam</span>
-        <Input className="h-6 text-xs" value={text.posts ?? ''} placeholder={`2400 × 3`} onChange={(e) => set({ posts: e.target.value })} />
+      <label className="grid gap-0.5"><span className="text-muted-foreground">Posts (stud packs): x{ph('length') ? ` (${ph('length')})` : ''} × plies, comma-separated, e.g. under a beam</span>
+        <Input className="h-6 text-xs" value={text.posts ?? ''} placeholder={`${fmt(u.toDisplay('length', Number((2400 * scale.mm).toPrecision(6))))} × 3`} onChange={(e) => set({ posts: e.target.value })} />
       </label>
       <div className="flex items-end gap-1">
         {field('spacing', 'Regular spacing', 'length')}
@@ -146,9 +147,9 @@ function StudWallEditor({ element, note, onNote }: { element: ElementEntity; not
             <Button size="sm" variant="ghost" className="ml-auto h-5 px-1 text-[10px]" onClick={() => setOpenings(openings.filter((_, k) => k !== i))}>Remove</Button>
           </div>
           <div className="grid grid-cols-2 gap-1">
-            {([['left', relative ? 'Left (fraction of length)' : 'Left edge', relative ? '0–1' : ph('length')], ['width', 'Width', ph('length')], ['head', 'Head height', ph('length')], ...(o.door ? [] : [['open', 'Opening height', ph('length')]])] as [keyof OpeningText, string, string][]).map(([k, label, placeholder]) => (
+            {([['left', relative ? 'Left (fraction of length)' : 'Left edge', relative ? null : 'length'], ['width', 'Width', 'length'], ['head', 'Head height', 'length'], ...(o.door ? [] : [['open', 'Opening height', 'length']])] as [keyof OpeningText, string, Category | null][]).map(([k, label, cat]) => (
               <label key={k} className="grid gap-0.5"><span className="text-muted-foreground">{label}</span>
-                <Input className="h-6 text-xs" value={o[k] as string} placeholder={placeholder} onChange={(e) => opening(i, { [k]: e.target.value })} />
+                <UnitInput units={u} cat={cat} value={o[k] as string} placeholder={cat ? undefined : '0–1'} onChange={(e) => opening(i, { [k]: e.target.value })} />
               </label>
             ))}
           </div>
@@ -163,7 +164,7 @@ function StudWallEditor({ element, note, onNote }: { element: ElementEntity; not
           <div className="grid grid-cols-2 gap-1">
             {([['headerEi', 'Header EI', 'rigidity', computed?.openings[i]?.headerEi], ['jackEa', 'Jack EA', 'force', computed?.openings[i]?.jackEa]] as const).map(([k, label, cat, v]) => (
               <label key={k} className="grid gap-0.5"><span className="text-muted-foreground">{label}</span>
-                <Input className="h-6 text-xs" value={o[k]} placeholder={shown(cat, v) || ph(cat)} onChange={(e) => opening(i, { [k]: e.target.value })} />
+                <UnitInput units={u} cat={cat} value={o[k]} placeholder={bare(cat, v)} onChange={(e) => opening(i, { [k]: e.target.value })} />
               </label>
             ))}
           </div>
