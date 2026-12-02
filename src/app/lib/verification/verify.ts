@@ -183,6 +183,8 @@ export function verifyCase(c: VerificationCase): CaseRun {
       const r = plotResult(carapace, t, p)
       const a = c.analytical?.find((a) => a.plot === i)
       if (a) r.analytical = { label: a.label, points: round(a.points()) }
+      // A flat axis means the plot reads the wrong column (both engines agree on a zero, so the comparison can't catch it).
+      for (const axis of [0, 1] as const) if (r.carapace.every((q) => q[axis] === 0)) problems.push(`plot "${p.title}": its ${axis ? 'y' : 'x'} values are all zero`)
       plots.push(r)
     } catch (e) { problems.push(`plot "${p.title}": ${(e as Error).message}`) }
   })

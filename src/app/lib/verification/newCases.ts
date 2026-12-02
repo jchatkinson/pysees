@@ -247,7 +247,7 @@ function cyclicBar(materials: ModelWrite[], targets: number[], inc: number, k0: 
   }
 }
 const growing = (y: number, amps: number[], end = 0) => [...amps.flatMap((a) => [a * y, -a * y]), end]
-const hysteresis = (xLabel = 'Strain', yLabel = 'Stress'): VerificationCase['plots'] => [{ title: 'Hysteresis', x: disp(2, 1), y: { q: 'force', ele: 1, component: 2 }, xLabel, yLabel, kind: 'hysteresis', origin: true }]
+const hysteresis = (xLabel = 'Strain', yLabel = 'Stress'): VerificationCase['plots'] => [{ title: 'Hysteresis', x: disp(2, 1), y: { q: 'force', ele: 1, component: 3 }, xLabel, yLabel, kind: 'hysteresis', origin: true }]
 const STEEL = { fy: 355e6, e0: 2e11 }
 const EY = STEEL.fy / STEEL.e0
 
