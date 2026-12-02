@@ -77,7 +77,11 @@ export function memberDetail(index: SceneIndex, layout: RunLayout, row: Float64A
   const f = (l: string) => { const k = force.labels.indexOf(l); return k < 0 ? 0 : row[force.offset + k] }
   const x = Float64Array.from({ length: n + 1 }, (_, k) => (k / n) * L)
   const series: DetailSeries[] = []
-  const add = (key: string, label: string, cat: DetailCat, at: (s: number) => number) => series.push({ key, label, cat, values: x.map(at) })
+  // Round-off (a shear of 1e-16 where it crosses zero, a moment of 1e-14 at a pin) reads as zero next to the series' largest value.
+  const add = (key: string, label: string, cat: DetailCat, at: (s: number) => number) => {
+    const values = x.map(at), tiny = 1e-10 * Math.max(...values.map(Math.abs))
+    series.push({ key, label, cat, values: values.map((v) => (Math.abs(v) <= tiny ? 0 : v)) })
+  }
 
   const wx = f('wx'), wy = f('wy'), wz = f('wz')
   const fx = f('Ni'), vy = f(ndm3 ? 'Vyi' : 'Vi'), mz = f(ndm3 ? 'Mzi' : 'Mi')

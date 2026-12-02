@@ -89,6 +89,9 @@ ops.eleLoad('-ele', 1, '-type', '-beamUniform', 0, ${-w})
 `)
     // vecxz = -Y: local z points along global -Y, so the load (−w along local z) pushes the beam toward +Y; Iy (the x–z plane) is I.
     expect(seriesAt(d.x, get(d, 'My'), L / 2) / (w * L * L / 8)).toBeCloseTo(1, 9)
+    // Shear as in 2D: the support pushing along +z at end i is +wL/2, falling to −wL/2 at end j.
+    expect(get(d, 'Vz')[0] / (w * L / 2)).toBeCloseTo(1, 9)
+    expect(get(d, 'Vz').at(-1)! / (-w * L / 2)).toBeCloseTo(1, 9)
     expect(seriesAt(d.x, get(d, 'dz'), L / 2) / (-5 * w * L ** 4 / (384 * E * I))).toBeCloseTo(1, 9)
     expect(Math.max(...get(d, 'M').map(Math.abs))).toBeLessThan(1e-6 * w * L * L)
   })
