@@ -2,7 +2,7 @@
 title: View tab and display
 description: Toggle what is drawn in the viewport, and how labels are shown.
 order: 3
-keywords: view tab show hide node ids element ids supports loads grid levels sheets labels extrude isolate
+keywords: view tab section cuts show hide node ids element ids supports loads grid levels sheets labels extrude isolate
 ---
 
 The ribbon's **View** tab holds the view commands and display toggles. Defaults are in brackets.
@@ -16,7 +16,7 @@ The ribbon's **View** tab holds the view commands and display toggles. Defaults 
 | **Isolate** | Isolate, Show all. See [Selecting and editing](/docs/model/editing#select-isolate-and-delete) |
 | **Loads** | Nodal (on) and Element (on) loads, load Values (off), and a picker to show or hide each pattern |
 | **Labels** | Node IDs (off), Element IDs (off) |
-| **Reference** | Ground grid (on), Grids (on), Levels (on), Sheets (on), Sheets 3D (off, 3D models). See [PDF underlays](/docs/viewport/underlays) |
+| **Reference** | Ground grid (on), Grids (on), Levels (on), Sheets (on), Sheets 3D (off, 3D models), [section cuts](/docs/results/section-cuts) (on). See [PDF underlays](/docs/viewport/underlays) |
 
 View settings are saved with the project.
 

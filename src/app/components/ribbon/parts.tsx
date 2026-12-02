@@ -32,16 +32,17 @@ export function Tip({ text, keyTip, children }: { text: string; keyTip?: string;
   )
 }
 
-/** One ribbon button: icon over a label (icon only when `compact`); a toggle when `pressed` is given; its key tip over it while key tips show. */
-export function RibbonAction({ label, tip, icon: Icon, onClick, disabled, compact, pressed, keyTip }: {
-  label: string; tip?: string; icon: LucideIcon; onClick: () => void; disabled?: boolean; compact: boolean; pressed?: boolean
+/** One ribbon button: icon over a label (icon only when `compact`, a small icon when `mini`: four fill a large button's height); a toggle
+ * when `pressed` is given; its key tip over it while key tips show. */
+export function RibbonAction({ label, tip, icon: Icon, onClick, disabled, compact, mini, pressed, keyTip }: {
+  label: string; tip?: string; icon: LucideIcon; onClick: () => void; disabled?: boolean; compact: boolean; mini?: boolean; pressed?: boolean
   /** The command or control part whose key tip shows over the button. */
   keyTip?: string
 }) {
-  const body = compact ? <Icon className="size-4" /> : <><Icon className="size-4" /><span className="text-[10px] leading-none">{label}</span></>
-  const cls = compact ? 'size-7 p-0 rounded-none' : 'h-11 min-w-11 flex-col gap-1 px-1.5 rounded-none'
+  const body = mini ? <Icon className="size-3.5" /> : compact ? <Icon className="size-4" /> : <><Icon className="size-4" /><span className="text-[10px] leading-none">{label}</span></>
+  const cls = mini ? 'size-[22px] p-0 rounded-none' : compact ? 'size-7 p-0 rounded-none' : 'h-11 min-w-11 flex-col gap-1 px-1.5 rounded-none'
   const trigger = pressed !== undefined
     ? <Toggle aria-label={tip ?? label} pressed={pressed} disabled={disabled} onPressedChange={onClick} className={cn(cls, 'aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_-2px_0_var(--primary)]')}>{body}</Toggle>
     : <Button variant="ghost" aria-label={tip ?? label} disabled={disabled} onClick={onClick} className={cls}>{body}</Button>
-  return <span className="relative inline-flex"><Tip text={tip ?? label} keyTip={keyTip}>{trigger}</Tip>{keyTip && <KeyTipBadge id={keyTip} />}</span>
+  return <span className="relative inline-flex"><Tip text={mini && tip ? `${label}: ${tip}` : tip ?? label} keyTip={keyTip}>{trigger}</Tip>{keyTip && <KeyTipBadge id={keyTip} />}</span>
 }

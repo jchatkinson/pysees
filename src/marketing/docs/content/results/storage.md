@@ -1,7 +1,7 @@
 ---
 title: Results storage
 description: Where results live and when they are discarded.
-order: 9
+order: 10
 keywords: indexeddb storage invalidate stale results
 ---
 

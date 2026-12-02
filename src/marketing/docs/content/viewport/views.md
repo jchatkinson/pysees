@@ -5,7 +5,7 @@ order: 2
 keywords: plan elevation 3d orthographic perspective story level extrude extruded section shape fly walk camera wasd page up down ghost
 ---
 
-The **View** group (on the Model, Edit, View and Results tabs) switches between three kinds of view. The current one is named in the viewport's top-left corner.
+The **View** group switches between three kinds of view. It is the first group on the Model, Edit, View and Results tabs. On Model, Edit and Results it is condensed to a row of four small buttons (3D, Plan, Elevation, Extrude) over the story or grid picker. The current one is named in the viewport's top-left corner.
 
 | View | Camera | Shows |
 |---|---|---|

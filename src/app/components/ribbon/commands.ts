@@ -3,7 +3,7 @@ import {
   Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
-  Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode } from 'lucide-react'
+  Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, SquareSplitHorizontal } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -201,6 +201,7 @@ const COMMAND_TABLE = {
   showGridlines: viewToggle('showGridlines', 'Grids', Rows3, 'Grid lines'),
   showLevels: viewToggle('showLevels', 'Levels', Layers, 'Story levels'),
   showUnderlays: viewToggle('showUnderlays', 'Sheets', Image, 'PDF underlays in their level\'s plan'),
+  showSectionCuts: viewToggle('showSectionCuts', 'Cuts', SquareSplitHorizontal, 'Section cuts in the viewport (Results › Section cuts lists them)'),
   showUnderlays3D: { ...viewToggle('showUnderlays3D', 'Sheets 3D', FileImage, 'PDF underlays in the 3D view too'), visible: only3d },
 
   runAnalysis: {
@@ -233,6 +234,7 @@ const COMMAND_TABLE = {
     enabled: (s) => s.memberDetailId !== null || (hasRun(s) && s.selectedElementIds.length === 1),
     run: (s) => s.setMemberDetailId(s.memberDetailId !== null ? null : s.selectedElementIds[0] ?? null),
   },
+  toolSectionCut: tool('sectionCut', 'Cut', SquareSplitHorizontal, 'Section cut: click the two ends of a line in a plan or an elevation; Results › Section cuts lists the forces across it', ['alt+x'], (s) => hasModel(s) && (ndmOf(s) === 2 || currentView(s).kind !== '3d')),
   resultPlot: { id: 'resultPlot', label: 'Plot', icon: ChartLine, tip: 'Plot results', hotkey: ['p'], isActive: (s) => s.plotView.open, enabled: hasRun, run: (s) => s.setPlotView({ open: !s.plotView.open }) },
 } satisfies Record<string, RibbonCommand>
 
@@ -251,25 +253,26 @@ export const CUSTOM_PARTS: Record<NonNullable<RibbonGroupDef['custom']>, { id: s
 
 
 /** A group is a row of commands, or a custom control (see `Ribbon.tsx`) for things a button can't express (pickers, playback). */
-export interface RibbonGroupDef { label: string; commands?: CommandId[]; custom?: 'stories' | 'loadPatterns' | 'playback' | 'case' | 'selectBy' }
+/** `grid`: a condensed group, its commands a row of small icon buttons over its custom control (or alone), one large button high. */
+export interface RibbonGroupDef { label: string; commands?: CommandId[]; grid?: boolean; custom?: 'stories' | 'loadPatterns' | 'playback' | 'case' | 'selectBy' }
 export interface RibbonTabDef { id: string; label: string; groups: RibbonGroupDef[] }
 
 export const RIBBON_TABS: RibbonTabDef[] = [
   { id: 'file', label: 'File', groups: [{ label: 'Project', commands: ['fileNew', 'fileOpen', 'fileSave'] }, { label: 'Script', commands: ['fileImport', 'fileExportTcl', 'fileExportPy'] }, { label: 'Keyboard', commands: ['shortcuts', 'palette'] }] },
   { id: 'model', label: 'Model', groups: [
+    { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'History', commands: ['undo', 'redo'] },
     { label: 'Draw', commands: ['toolSelect', 'toolFrame', 'toolBeam', 'toolColumn', 'toolShell', 'toolArea', 'toolStudWall', 'toolFloor', 'toolSupport', 'drawAllStories'] },
-    { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },
     { label: 'Select', commands: ['selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection'], custom: 'selectBy' },
     { label: 'Define', commands: ['gridsLevels', 'underlays', 'units'] },
   ] },
   { id: 'edit', label: 'Edit', groups: [
+    { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'History', commands: ['undo', 'redo', 'repeatLast'] },
     { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection', 'isolate'], custom: 'selectBy' },
     { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'editToArea', 'editExplode', 'editMerge'] },
     { label: 'Assign loads', commands: ['assignNodalLoad', 'assignMemberLoad'] },
     { label: 'Supports', commands: ['assignSupport', 'removeSupport', 'assignSoil', 'assignNodeSpring', 'diaphragmRigid', 'diaphragmRemove'] },
-    { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], custom: 'stories' },
   ] },
   { id: 'view', label: 'View', groups: [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'orthographic', 'fly'] },
@@ -279,16 +282,16 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'Isolate', commands: ['isolate', 'showAll'] },
     { label: 'Loads', commands: ['showNodalLoads', 'showElementLoads', 'showLoadValues'], custom: 'loadPatterns' },
     { label: 'Labels', commands: ['showNodeIds', 'showElementIds'] },
-    { label: 'Reference', commands: ['showGrid', 'showGridlines', 'showLevels', 'showUnderlays', 'showUnderlays3D'] },
+    { label: 'Reference', commands: ['showGrid', 'showGridlines', 'showLevels', 'showUnderlays', 'showUnderlays3D', 'showSectionCuts'] },
   ] },
   { id: 'results', label: 'Results', groups: [
+    { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'Analysis', commands: ['runAnalysis', 'clearResults'] },
     { label: 'Case', custom: 'case' },
     { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
     { label: 'Stud walls', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },
     { label: 'Step', custom: 'playback' },
-    { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultUndeformed', 'resultFill', 'memberDetail', 'resultPlot'] },
-    { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation'], custom: 'stories' },
+    { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultUndeformed', 'resultFill', 'memberDetail', 'toolSectionCut', 'resultPlot'] },
   ] },
 ]
 

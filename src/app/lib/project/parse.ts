@@ -225,8 +225,9 @@ function parseComboSet(v: unknown): ComboSet | null {
 
 /** The `report` directive's section cuts, or null when malformed. */
 function parseSectionCuts(v: unknown): SectionCut[] | null {
-  const pt = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every(isNum)
+  const pt = (p: unknown) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(isNum)
   const ok = Array.isArray(v) && v.every((c) => isRec(c) && isInt(c.id) && typeof c.name === 'string' && ['level', 'x', 'y', 'line'].includes(c.kind as string)
-    && (c.at === undefined || isNum(c.at)) && (c.line === undefined || (Array.isArray(c.line) && c.line.length >= 2 && c.line.every(pt))) && (c.shells === undefined || c.shells === 'edges' || c.shells === 'interior') && (c.elements === undefined || (Array.isArray(c.elements) && c.elements.every(isInt))))
+    && (c.at === undefined || isNum(c.at)) && (c.line === undefined || (Array.isArray(c.line) && c.line.length >= 2 && c.line.every(pt))) && (c.toward === undefined || (Array.isArray(c.toward) && c.toward.length === 3 && c.toward.every(isNum))) && (c.depth === undefined || (Array.isArray(c.depth) && c.depth.length === 2 && c.depth.every(isNum)))
+    && (c.shells === undefined || c.shells === 'edges' || c.shells === 'interior') && (c.elements === undefined || (Array.isArray(c.elements) && c.elements.every(isInt))))
   return ok ? (v as SectionCut[]) : null
 }

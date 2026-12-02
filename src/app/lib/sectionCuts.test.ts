@@ -3,7 +3,7 @@ import { runCarapace } from '@/app/lib/commands/carapaceRunner'
 import { TEMPLATE_FIXTURES, modelFromWrites, shellFixtures, trussFixtures, type Fixture } from '@/app/lib/commands/testkit'
 import type { ModelWrite } from '@/app/lib/modelWrite'
 import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
-import { sectionCut, type SectionCut } from '@/app/lib/sectionCuts'
+import { drawnCut, sectionCut, type SectionCut } from '@/app/lib/sectionCuts'
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 
 type V3 = [number, number, number]
@@ -70,6 +70,24 @@ describe('section cuts', () => {
     const a = cut({ id: 1, name: 'a', kind: 'x', at: mid - 1e-6 }), b = cut({ id: 2, name: 'b', kind: 'x', at: mid + 1e-6 })
     const scale = Math.max(...a.force.map(Math.abs), 1)
     for (let k = 0; k < 3; k++) expect(Math.abs(a.force[k] - b.force[k])).toBeLessThan(1e-3 * scale)
+  })
+
+  it('a line drawn across a 2D frame cuts like the plane through it, its positive side on the left as drawn', () => {
+    const f = TEMPLATE_FIXTURES.find((x) => x.name === 'frame-elastic')!
+    const model = { ...f.model, patterns: new Map([...f.model.patterns].filter(([, p]) => p.patternType !== 'UniformExcitation')) }
+    const commands = [f.history.commands.find((c) => c.type === 'ANALYSIS_BLOCK' && c.blockId === 'whole-model-recorder')!, { type: 'ANALYSIS_BLOCK' as const, blockId: 'run-gravity-analysis', params: { patterns: [...model.patterns.keys()], steps: 1 } }]
+    const { cut } = setup({ ...f, model, history: { commands, cursor: 1 } })
+    const xs = [...model.nodes.values()].map((n) => n.coords[0]), ys = [...model.nodes.values()].map((n) => n.coords[1]).filter((y) => y > 1e-9)
+    const y = Math.min(...ys) / 2, x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, eye: V3 = [0, 0, 1], view = { kind: 'elevation' as const, gridId: null }
+    const level = cut({ id: 1, name: 'level', kind: 'level', at: y })
+    const drawn = cut({ id: 2, name: 'drawn', ...drawnCut([[x0, y, 0], [x1, y, 0]], view, 2, [], eye)! })
+    const back = cut({ id: 3, name: 'back', ...drawnCut([[x1, y, 0], [x0, y, 0]], view, 2, [], eye)! })
+    expect(drawn.frames).toBe(level.frames)
+    for (let k = 0; k < 3; k++) { expect(drawn.force[k]).toBeCloseTo(level.force[k], 9); expect(drawn.moment[k]).toBeCloseTo(level.moment[k], 9); expect(back.force[k]).toBeCloseTo(-level.force[k], 9) }
+    expect(drawn.local.force[0]).toBeCloseTo(level.local.force[0], 9)
+    // A 3D view draws nothing; a zero-length line neither.
+    expect(drawnCut([[0, 0, 0], [1, 0, 0]], { kind: '3d' }, 3, [], eye)).toBeNull()
+    expect(drawnCut([[1, 2, 0], [1, 2, 0]], view, 2, [], eye)).toBeNull()
   })
 
   it('cuts trusses where they cross (axial force only)', () => {
@@ -154,5 +172,18 @@ describe('section cuts through stud walls', () => {
     const d = [at[0] - r.point[0], at[1] - r.point[1], at[2] - r.point[2]]
     const M: V3 = [0, d[2] * wind.values[0], -d[1] * wind.values[0] + wind.values[5]]
     for (let k = 0; k < 3; k++) expect(Math.abs(r.moment[k] - M[k]) / Math.abs(M[1])).toBeLessThan(1e-6)
+
+    // Drawn across grid A's elevation at mid-height, a cut takes only that grid's wall (its slab reaches half way to grid C), and seen
+    // from the other side its forces flip. In a plan, the same kind of line cuts vertically through the walls it crosses: none here.
+    const L = t.params.length, W = t.params.width, h = t.params.wallHeight / 2
+    const grids = [{ id: 1, label: 'A', start: [0, 0], end: [L, 0] }, { id: 2, label: 'C', start: [0, W / 3], end: [L, W / 3] }, { id: 3, label: 'B', start: [0, W], end: [L, W] }]
+    const line = [[-100, 0, h], [L + 100, 0, h]], view = { kind: 'elevation' as const, gridId: 1 }
+    const front = drawnCut(line, view, 3, grids, [0, -1, 0])!
+    expect(front.depth).toEqual([-W / 6, 0])
+    const a = cut({ id: 2, name: 'A', ...front }), b = cut({ id: 3, name: 'A back', ...drawnCut(line, view, 3, grids, [0, 1, 0])! })
+    expect(a.walls).toBe(1)
+    expect(a.local.force[0]).toBeCloseTo(a.force[2], 9) // P along +z: drawn left to right as seen from -y, the positive side is above
+    for (let k = 0; k < 3; k++) expect(b.force[k]).toBeCloseTo(-a.force[k], 6)
+    expect(cut({ id: 4, name: 'plan', ...drawnCut(line, { kind: 'plan', level: 0 }, 3, grids, [0, 0, 1])! }).walls).toBe(0)
   })
 })

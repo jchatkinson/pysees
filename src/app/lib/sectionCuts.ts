@@ -5,20 +5,27 @@ import type { Model } from '@/app/types/model'
 import { extrapolateToCorners } from '@/app/lib/shellContour'
 import { SHELL_GAUSS_POINTS, SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
 import { wallPierForces } from '@/app/lib/studWallPierForces'
+import { gridSlab, type ViewMode } from '@/app/lib/editor/viewSlice'
+import type { GridlineEntity } from '@/app/types/gridlines'
 
 /**
- * A section cut: a plane through the model. `level`: horizontal at `at` (z in 3D, y in 2D); `x` / `y`: the plane x = at or y = at;
- * `line`: vertical planes through a plan polyline of two or more points (3D), each segment's plane taking what crosses it within the
- * segment, its positive side to the left. `elements`: only these (the selection when the cut was made); absent = all. `shells`: cut
- * along element edges (`edges`, default: exact, from nodal forces) or through their interior on the plane (`interior`: from the
- * stress resultants, linear between the cut's edge points).
+ * A section cut. `line` (what the Section cut tool draws): planes through a line or polyline drawn in a view, each segment's plane holding
+ * the segment and `toward` (the direction out of the view toward the viewer: up in a plan, the grid's normal in an elevation, +z in 2D;
+ * default up, +z in 2D), so a plan line cuts vertically and a line in an elevation cuts square to it. Each segment takes what crosses it
+ * within the segment, its positive side to the left as drawn (`toward` × the segment). `depth`: only crossings whose offset along `toward`
+ * from the first point is in this range (an elevation's slab); absent = all. Points are [x, y] (plan, 2D) or [x, y, z]. `level`, `x`,
+ * `y`: the whole plane z (y in 2D), x or y = `at`. `elements`: only these; absent = all. `shells`: cut along element edges (`edges`,
+ * default: exact, from nodal forces) or through their interior on the plane (`interior`: from the stress resultants, linear between the
+ * cut's edge points).
  */
 export interface SectionCut {
   id: number
   name: string
   kind: 'level' | 'x' | 'y' | 'line'
   at?: number
-  line?: [number, number][]
+  line?: number[][]
+  toward?: [number, number, number]
+  depth?: [number, number]
   elements?: number[]
   shells?: 'edges' | 'interior'
 }
@@ -39,31 +46,58 @@ export function cutPlane(cut: SectionCut, ndm: 2 | 3): { point: V3; normal: V3; 
   if (cut.kind === 'level') return { point: ndm === 3 ? [0, 0, at] : [0, at, 0], normal: up, axes: [up, [1, 0, 0], ndm === 3 ? [0, 1, 0] : [0, 0, 1]] }
   if (cut.kind === 'x') return { point: [at, 0, 0], normal: [1, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }
   if (cut.kind === 'y' && ndm === 3) return { point: [0, at, 0], normal: [0, 1, 0], axes: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]] }
-  if (cut.kind === 'line' && ndm === 3 && cut.line && cut.line.length >= 2) {
-    const [x0, y0] = cut.line[0], [x1, y1] = cut.line[cut.line.length - 1], L = Math.hypot(x1 - x0, y1 - y0)
-    if (!(L > 0)) return null
-    const along: V3 = [(x1 - x0) / L, (y1 - y0) / L, 0], normal: V3 = [-along[1], along[0], 0]
-    return { point: [x0, y0, 0], normal, axes: [normal, along, [0, 0, 1]] }
+  if (cut.kind === 'line' && cut.line && cut.line.length >= 2) {
+    const a = linePoint(cut.line[0]), t = towardOf(cut), d = sub(linePoint(cut.line[cut.line.length - 1]), a), seen = sub(d, scale(t, dot(d, t)))
+    if (!(Math.hypot(...seen) > 1e-12)) return null
+    const along = unit(seen), normal = cross(t, along)
+    return { point: a, normal, axes: [normal, along, t] }
   }
   return null
 }
 
+const linePoint = (p: number[]): V3 => [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0]
+const towardOf = (cut: SectionCut): V3 => (cut.toward ? unit(cut.toward) : [0, 0, 1])
+
 /** The planes a cut is made of: one, or one per polyline segment, each limited to `s` in [0, len] along it (`first` / `last` close the
- * range at that end, so a point at a shared vertex belongs to one segment). */
-interface Segment { point: V3; normal: V3; along?: V3; len?: number; first: boolean; last: boolean }
+ * range at that end, so a point at a shared vertex belongs to one segment) and to the cut's `depth` along `toward`. */
+interface Segment { point: V3; normal: V3; along?: V3; len?: number; first: boolean; last: boolean; toward?: V3; depth?: [number, number]; origin?: V3 }
 function cutSegments(cut: SectionCut, ndm: 2 | 3): Segment[] | null {
   if (cut.kind !== 'line') { const p = cutPlane(cut, ndm); return p ? [{ point: p.point, normal: p.normal, first: true, last: true }] : null }
-  if (ndm !== 3 || !cut.line || cut.line.length < 2) return null
-  const out: Segment[] = []
+  if (!cut.line || cut.line.length < 2) return null
+  const t = towardOf(cut), origin = linePoint(cut.line[0]), out: Segment[] = []
   for (let i = 0; i + 1 < cut.line.length; i++) {
-    const [x0, y0] = cut.line[i], [x1, y1] = cut.line[i + 1], len = Math.hypot(x1 - x0, y1 - y0)
-    if (!(len > 0)) continue
-    const along: V3 = [(x1 - x0) / len, (y1 - y0) / len, 0]
-    out.push({ point: [x0, y0, 0], normal: [-along[1], along[0], 0], along, len, first: false, last: false })
+    const a = linePoint(cut.line[i]), b = linePoint(cut.line[i + 1])
+    // The segment as seen in the view (its part along `toward` dropped).
+    const d = sub(b, a), seen = sub(d, scale(t, dot(d, t))), len = Math.hypot(...seen)
+    if (!(len > 1e-12)) continue
+    const along = scale(seen, 1 / len)
+    out.push({ point: a, normal: cross(t, along), along, len, first: false, last: false, ...(cut.depth ? { toward: t, depth: cut.depth, origin } : {}) })
   }
   if (!out.length) return null
   out[0].first = true; out[out.length - 1].last = true
   return out
+}
+
+/**
+ * The cut a line drawn in a view makes (without id and name), or null when it can't (a 3D view, a zero-length line). `eye` points from the
+ * scene toward the viewer. A plan or 2D line: vertical planes (2D: the plane through the line, out of the screen). An elevation: the plane
+ * through the line square to the elevation, limited to the grid's slab (a whole-model elevation takes everything behind the line).
+ */
+export function drawnCut(pts: number[][], mode: ViewMode, ndm: 2 | 3, grids: GridlineEntity[], eye: V3): Omit<SectionCut, 'id' | 'name'> | null {
+  if (pts.length < 2) return null
+  if (ndm === 2 || mode.kind === 'plan') {
+    const line = pts.map((p) => [p[0], p[1]])
+    return Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) > 0 ? { kind: 'line', line } : null
+  }
+  if (mode.kind !== 'elevation') return null
+  const slab = mode.gridId === null ? null : gridSlab(grids, mode.gridId, 0)
+  const n: V3 = slab ? [slab.normal.x, slab.normal.y, 0] : [0, 1, 0], sign = dot(eye, n) < 0 ? -1 : 1
+  const toward = scale(n, sign), line = pts.map((p) => [p[0], p[1], p[2] ?? 0])
+  const d = sub(linePoint(line[1]), linePoint(line[0]))
+  if (!(Math.hypot(...sub(d, scale(toward, dot(d, toward)))) > 0)) return null
+  // The slab's reach on each side of the grid, as offsets along `toward` from the first point (which lies on the grid's plane).
+  const depth: [number, number] | undefined = slab ? (sign > 0 ? [-slab.below, slab.above] : [-slab.above, slab.below]) : undefined
+  return { kind: 'line', line, toward: toward.map((v) => v + 0) as V3, ...(depth ? { depth } : {}) }
 }
 
 export interface CutResult {
@@ -108,6 +142,7 @@ export function planCut(model: Pick<Model, 'elements'>, index: SceneIndex, layou
   const dist = (g: Segment, x: V3) => dot(sub(x, g.point), g.normal)
   // Inside a segment's range along it (a whole plane has no range).
   const within = (g: Segment, x: V3) => {
+    if (g.depth) { const o = dot(sub(x, g.origin!), g.toward!); if (o < g.depth[0] - tol || o > g.depth[1] + tol) return false }
     if (!g.along) return true
     const s = dot(sub(x, g.point), g.along)
     return (g.first ? s >= -tol : s >= 0) && (g.last ? s <= g.len! + tol : s < g.len!)
@@ -176,6 +211,9 @@ export function planCut(model: Pick<Model, 'elements'>, index: SceneIndex, layou
             else { const a = (lo - s0) / ds, b = (hi - s0) / ds; u0 = Math.max(0, Math.min(a, b)); u1 = Math.min(1, Math.max(a, b)) }
             if (!(u1 - u0 > 1e-12)) continue
           }
+          const P0 = add(segment.p[0], sub(segment.p[1], segment.p[0]), u0), P1 = add(segment.p[0], sub(segment.p[1], segment.p[0]), u1)
+          const D = sub(P1, P0), L = Math.hypot(...D), mid = add(P0, D, 0.5)
+          if (!within({ ...g, along: undefined }, mid)) continue
           if (!entry) { if (!counted) skip(`${el.eleType} (no resultants recorded)`); counted = true; continue }
           use(entry)
           shells++
@@ -183,10 +221,7 @@ export function planCut(model: Pick<Model, 'elements'>, index: SceneIndex, layou
           const e1: V3 = [fr[0], fr[1], fr[2]], e2: V3 = [fr[3], fr[4], fr[5]], e3: V3 = [fr[6], fr[7], fr[8]]
           // The in-plane normal of the cut line, toward the positive side, in the shell's axes.
           const nu = unit(sub(g.normal, scale(e3, dot(g.normal, e3)))), nx = dot(nu, e1), ny = dot(nu, e2)
-          const P0 = add(segment.p[0], sub(segment.p[1], segment.p[0]), u0), P1 = add(segment.p[0], sub(segment.p[1], segment.p[0]), u1)
-          const D = sub(P1, P0), L = Math.hypot(...D)
           const corners = rows.length as 3 | 4
-          const mid = add(P0, D, 0.5)
           parts.push({ at: mid, part: (row) => {
             // Each resultant at the corners, then at the cut's two ends (along their edges), then at the clipped ends.
             const at = SHELL_RESULTANTS.map((_, k) => extrapolateToCorners(Array.from({ length: SHELL_GAUSS_POINTS }, (__, q) => row[entry.offset + q * SHELL_RESULTANTS.length + k]), corners))

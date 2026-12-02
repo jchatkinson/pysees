@@ -1,7 +1,7 @@
 ---
 title: Plots
 description: Chart responses against step, time or each other.
-order: 7
+order: 8
 keywords: plot chart series channel preset base shear pushover hysteresis csv drift
 ---
 
@@ -24,7 +24,7 @@ You can also add the selected nodes' displacements or clear all series.
 
 Each series has an X and a Y channel, a colour and a visibility toggle. A channel is the step, the time, or a response:
 
-- Response kinds: displacement, velocity, acceleration, reaction, element force.
+- Response kinds: displacement, velocity, acceleration, reaction, element force, or a [section cut](/docs/results/section-cuts)'s force component.
 - A response has a component and a mode: a single node or element, or the sum or difference of several.
 - A scale multiplies the values. Use −1 to flip sign, or 1/h to get a drift ratio.
 

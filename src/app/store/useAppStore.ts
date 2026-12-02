@@ -198,6 +198,8 @@ export interface AppStore {
     showUnderlays: boolean
     /** Underlays also in the 3D view, at their level. */
     showUnderlays3D: boolean
+    /** Section cuts drawn in the viewport (always while the Section cut tool is active). */
+    showSectionCuts: boolean
     /** Area objects also show the mesh they get when the model runs (`lib/autoMesh.ts`). */
     showAnalysisMesh: boolean
   }
@@ -584,6 +586,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     showUnderlays: true,
     showUnderlays3D: false,
     showAnalysisMesh: true,
+    showSectionCuts: true,
   },
   hiddenLoadPatterns: [],
   toggleLoadPatternVisible: (id) => set((s) => ({ hiddenLoadPatterns: s.hiddenLoadPatterns.includes(id) ? s.hiddenLoadPatterns.filter((x) => x !== id) : [...s.hiddenLoadPatterns, id] })),

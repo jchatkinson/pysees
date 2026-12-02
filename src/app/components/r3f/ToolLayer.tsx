@@ -13,6 +13,7 @@ import { levelElevations } from '@/app/lib/levels'
 import { ScreenSize } from './ScreenSize'
 import type { StoryCopy } from '@/app/lib/ops/draw'
 import { areaContaining } from '@/app/lib/areas'
+import { drawnCut } from '@/app/lib/sectionCuts'
 
 const PICK_SHEET = '#db2777'
 
@@ -103,7 +104,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
   // A typed length belongs to the chain it was typed for.
   useEffect(() => { useAppStore.getState().setToolInput('') }, [start, tool])
   // The section-cut tool runs over the Results panel, so its hint goes to the status line.
-  useEffect(() => { if (tool === 'sectionCut') useAppStore.getState().setStatus(ndm === 3 && mode.kind === 'plan' ? 'Section cut: click points along the cut; right-click or Enter adds it, Esc leaves.' : 'Draw section cuts in a plan view.') }, [tool, ndm, mode.kind])
+  useEffect(() => { if (tool === 'sectionCut') useAppStore.getState().setStatus(ndm === 2 || mode.kind !== '3d' ? 'Section cut: click the two ends of the cut line. Esc leaves.' : 'Switch to a plan or an elevation to draw a section cut.') }, [tool, ndm, mode.kind])
 
   useEffect(() => {
     if (tool === 'select') return
@@ -181,9 +182,9 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
     const finish = (pts: P3[]) => {
       const s = useAppStore.getState()
       if (tool === 'sectionCut') {
-        // Vertical planes through the plan polyline, as one cut (consecutive repeats dropped).
-        const line = pts.map((p): [number, number] => [p[0], p[1]]).filter((p, i, l) => i === 0 || p[0] !== l[i - 1][0] || p[1] !== l[i - 1][1])
-        if (line.length >= 2) { const id = Math.max(0, ...s.sectionCuts.map((c) => c.id)) + 1; runOp('sectionCuts.set', { cuts: [...s.sectionCuts, { id, name: `Cut ${id}`, kind: 'line', line }] }) }
+        const eye = camera.getWorldDirection(new Vector3()).negate()
+        const cut = drawnCut(pts, mode, ndm, s.gridlines, [eye.x, eye.y, eye.z])
+        if (cut) { const id = Math.max(0, ...s.sectionCuts.map((c) => c.id)) + 1; runOp('sectionCuts.set', { cuts: [...s.sectionCuts, { id, name: `Cut ${id}`, ...cut }] }) }
         setPoly([]); setStart(null)
         return
       }
@@ -198,8 +199,9 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
     }
     const place = (p: P3) => {
       if (tool === 'sectionCut') {
-        if (ndm !== 3 || mode.kind !== 'plan') { useAppStore.getState().setStatus('Draw section cuts in a plan view.'); return }
-        setPoly([...poly, p]); setStart(p)
+        if (ndm === 3 && mode.kind === '3d') { useAppStore.getState().setStatus('Switch to a plan or an elevation to draw a section cut.'); return }
+        if (start) finish([start, p])
+        else setStart(p)
         return
       }
       if (tool === 'floor' || tool === 'area') {
@@ -221,7 +223,6 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
       setStart(p)
     }
     const onContext = (e: MouseEvent) => {
-      if (tool === 'sectionCut' && poly.length) { e.preventDefault(); finish(poly); return }
       if ((tool === 'floor' || tool === 'area') && poly.length) { e.preventDefault(); if (poly.length >= 3) finish(poly); else { setPoly([]); setStart(null) } return }
       if (start) { e.preventDefault(); setStart(null) }
     }
@@ -252,13 +253,6 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         return
       }
       if (e.key !== 'Escape' && e.key !== 'Enter') return
-      if (tool === 'sectionCut') {
-        consume()
-        if (e.key === 'Enter' && poly.length >= 2) finish(poly)
-        else if (poly.length) { setPoly([]); setStart(null) }
-        else if (e.key === 'Escape') s.setActiveTool('select')
-        return
-      }
       if (tool === 'floor' || tool === 'area') {
         if (e.key === 'Enter' && poly.length >= 3) finish(poly)
         else if (poly.length) { setPoly([]); setStart(null) }

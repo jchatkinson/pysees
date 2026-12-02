@@ -24,7 +24,7 @@ const HINTS: Record<Exclude<ToolId, 'select'>, string> = {
   floor: 'Plan: click the floor outline point by point (any shape) at this level; click the first point, right-click or Enter to close it. Joists run in the set direction at the set spacing and carry gravity to the stud walls under them; give the floor its loads in its properties.',
   support: 'Click a node to give it this support.',
   underlay: 'Pick points on the PDF underlay.',
-  sectionCut: 'Plan: click points along the cut; right-click or Enter adds it (vertical planes through the line, positive side on the left). Esc leaves the tool.',
+  sectionCut: 'Click the two ends of the cut line in a plan or an elevation (positive side on the left as drawn). Results › Section cuts lists the forces. Esc leaves the tool.',
 }
 const TITLES: Record<Exclude<ToolId, 'select'>, string> = { frame: 'Draw frame', quickBeam: 'Quick beams', quickColumn: 'Quick columns', shell: 'Shells', area: 'Areas', studWall: 'Stud walls', floor: 'Joist floors', support: 'Supports', underlay: 'Underlay', sectionCut: 'Section cut' }
 

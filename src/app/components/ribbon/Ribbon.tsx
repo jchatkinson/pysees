@@ -28,17 +28,17 @@ const TAB_KEY = 'pysees.ribbon.tab'
 const readPref = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
 const writePref = (key: string, value: string) => { try { localStorage.setItem(key, value) } catch { /* storage unavailable */ } }
 
-function RibbonButton({ id, compact }: { id: CommandId; compact: boolean }) {
+function RibbonButton({ id, compact, mini }: { id: CommandId; compact: boolean; mini?: boolean }) {
   const cmd: RibbonCommand = COMMANDS[id]
   const active = useAppStore((s) => cmd.isActive?.(s) ?? false)
   const enabled = useAppStore((s) => cmd.enabled?.(s) ?? true)
   const visible = useAppStore((s) => cmd.visible?.(s) ?? true)
   if (!visible) return null
-  return <RibbonAction label={cmd.label} tip={cmd.tip} icon={cmd.icon} disabled={!enabled} compact={compact} pressed={cmd.isActive ? active : undefined} onClick={() => runCommand(id)} keyTip={id} />
+  return <RibbonAction label={cmd.label} tip={cmd.tip} icon={cmd.icon} disabled={!enabled} compact={compact} mini={mini} pressed={cmd.isActive ? active : undefined} onClick={() => runCommand(id)} keyTip={id} />
 }
 
-/** Story / grid picker for plan and elevation views, with up/down stepping. */
-function StoriesControl({ compact }: { compact: boolean }) {
+/** Story / grid picker for plan and elevation views, with up/down stepping. `above`: a row of buttons over the picker (a condensed View group). */
+function StoriesControl({ compact, above }: { compact: boolean; above?: React.ReactNode }) {
   const mode = useAppStore(currentView)
   const levels = useAppStore((s) => s.levels)
   const gridlines = useAppStore((s) => s.gridlines)
@@ -51,15 +51,18 @@ function StoriesControl({ compact }: { compact: boolean }) {
   const pick = (v: string | null) => { if (v === null) return; setViewMode(mode.kind === 'plan' ? { kind: 'plan', level: Number(v) } : { kind: 'elevation', gridId: Number(v) }) }
   const [open, setOpen] = useState(false)
   useKeyTipAction('stories.pick', () => { if (items.length) setOpen(true) })
+  const picker = (
+    <Tip text={mode.kind === 'plan' ? 'Story shown' : mode.kind === 'elevation' ? 'Grid shown' : 'Story or grid (plan and elevation views)'} keyTip="stories.pick"><span className="relative inline-flex">
+      <Select items={items} value={value} onValueChange={pick} disabled={items.length === 0} open={open} onOpenChange={setOpen}>
+        <SelectTrigger size="sm" className={cn('rounded-none text-xs', above ? 'h-[22px] w-full' : 'h-7 w-28')}><SelectValue placeholder={mode.kind === '3d' ? '3D view' : '—'} /></SelectTrigger>
+        <SelectContent>{items.map((it) => <SelectItem key={it.value} value={it.value}>{it.label}</SelectItem>)}</SelectContent>
+      </Select>
+      <KeyTipBadge id="stories.pick" />
+    </span></Tip>
+  )
   return (
     <div className={cn('flex items-center gap-0.5', !compact && 'h-11')}>
-      <Tip text={mode.kind === 'plan' ? 'Story shown' : mode.kind === 'elevation' ? 'Grid shown' : 'Story or grid (plan and elevation views)'} keyTip="stories.pick"><span className="relative inline-flex">
-        <Select items={items} value={value} onValueChange={pick} disabled={items.length === 0} open={open} onOpenChange={setOpen}>
-          <SelectTrigger size="sm" className="h-7 w-28 rounded-none text-xs"><SelectValue placeholder={mode.kind === '3d' ? '3D view' : '—'} /></SelectTrigger>
-          <SelectContent>{items.map((it) => <SelectItem key={it.value} value={it.value}>{it.label}</SelectItem>)}</SelectContent>
-        </Select>
-        <KeyTipBadge id="stories.pick" />
-      </span></Tip>
+      {above ? <div className="flex flex-col">{above}{picker}</div> : picker}
       <div className="flex flex-col">
         <RibbonButton id="viewNext" compact />
         {!compact && <RibbonButton id="viewPrev" compact />}
@@ -234,7 +237,7 @@ function SelectByControl({ compact }: { compact: boolean }) {
   )
 }
 
-const CUSTOM = { stories: StoriesControl, loadPatterns: LoadPatternsControl, playback: PlaybackControl, case: CaseControl, selectBy: SelectByControl }
+const CUSTOM: Record<NonNullable<RibbonGroupDef['custom']>, React.ComponentType<{ compact: boolean; above?: React.ReactNode }>> = { stories: StoriesControl, loadPatterns: LoadPatternsControl, playback: PlaybackControl, case: CaseControl, selectBy: SelectByControl }
 
 function RibbonGroup({ group, compact, first }: { group: RibbonGroupDef; compact: boolean; first: boolean }) {
   const Custom = group.custom ? CUSTOM[group.custom] : null
@@ -245,8 +248,9 @@ function RibbonGroup({ group, compact, first }: { group: RibbonGroupDef; compact
     {!first && <Separator orientation="vertical" className="self-stretch my-1" />}
     <div className="flex flex-col items-center px-1">
       <div className="flex items-center gap-0.5 py-0.5">
-        {group.commands?.map((id) => <RibbonButton key={id} id={id} compact={compact} />)}
-        {Custom && <Custom compact={compact} />}
+        {group.grid && !compact
+          ? (() => { const row = <div className="flex">{group.commands?.map((id) => <RibbonButton key={id} id={id} compact mini />)}</div>; return Custom ? <Custom compact={false} above={row} /> : row })()
+          : <>{group.commands?.map((id) => <RibbonButton key={id} id={id} compact={compact} />)}{Custom && <Custom compact={compact} />}</>}
       </div>
       {!compact && <span className="text-[10px] text-muted-foreground pb-0.5">{group.label}</span>}
     </div>

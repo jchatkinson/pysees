@@ -8,10 +8,10 @@ keywords: ribbon file model edit view results tab keyboard shortcut hotkey escap
 | Tab | Holds |
 |---|---|
 | File | New (asks first; clears model, history and results), Open and Save a [project](/docs/files/save-open-projects), Import a .tcl / .py script, Export .tcl |
-| Model | Undo / Redo, [drawing tools](/docs/model/drawing-tools), [views](/docs/viewport/views), selection, Define: [Grids & levels](/docs/model/grids-levels), [Underlays](/docs/viewport/underlays), [Units](/docs/viewport/units) |
+| Model | [Views](/docs/viewport/views) (first on Model, Edit, View and Results), Undo / Redo, [drawing tools](/docs/model/drawing-tools), selection, Define: [Grids & levels](/docs/model/grids-levels), [Underlays](/docs/viewport/underlays), [Units](/docs/viewport/units) |
 | Edit | Undo / Redo, selection and Isolate, [Move, Copy, Mirror, Divide, Merge, assign loads](/docs/model/editing) |
 | View | Views, stories, zoom and the [display toggles](/docs/viewport/view-menu) |
-| Results | Result type, playback, reactions, values, the [Display panel](/docs/results/display-panel) and [plots](/docs/results/plots) |
+| Results | Result type, playback, reactions, values, the [Display panel](/docs/results/display-panel), [section cuts](/docs/results/section-cuts) and [plots](/docs/results/plots) |
 
 ## Keyboard
 
@@ -28,6 +28,7 @@ keywords: ribbon file model edit view results tab keyboard shortcut hotkey escap
 | <kbd>Page Up</kbd> / <kbd>Page Down</kbd> | Story above / below, or next / previous grid |
 | <kbd>Shift</kbd> + click | Add or remove an object from the selection |
 | <kbd>Shift</kbd> while drawing | Lock the member to an axis |
+| <kbd>Alt</kbd> + <kbd>X</kbd> | [Section cut](/docs/results/section-cuts) tool |
 | Type a length, <kbd>Enter</kbd> | Place the next point that far (Frame and Stud wall tools) |
 
 Shortcuts are ignored while you type in a field.

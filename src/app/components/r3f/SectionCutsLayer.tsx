@@ -23,6 +23,19 @@ function cutOutlines(cuts: SectionCut[], nodes: Map<number, NodeEntity>, ndm: 2 
   return cuts.map((c) => {
     const at = c.at ?? 0
     const rect = (q: V3[]) => ({ name: c.name, loops: [q], quads: [q] })
+    if (c.kind === 'line') {
+      // Each segment swept along `toward` across the model's box (or the cut's depth); in 2D the drawn line itself.
+      const pts = (c.line ?? []).map((p): V3 => [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0]), t = (c.toward ?? [0, 0, 1]) as V3
+      const tn = Math.hypot(...t) || 1, u: V3 = [t[0] / tn, t[1] / tn, t[2] / tn], o = pts[0] ?? [0, 0, 0]
+      const along = (p: V3) => (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1] + (p[2] - o[2]) * u[2]
+      if (ndm === 2) return { name: c.name, loops: pts.slice(1).map((b, i) => [pts[i], b]), quads: [] }
+      const box = [x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [z0, z1].map((z): V3 => [x, y, z]))).map(along)
+      const [d0, d1] = c.depth ?? [Math.min(...box), Math.max(...box)]
+      const sweep = (p: V3, d: number): V3 => { const k = d - along(p); return [p[0] + u[0] * k, p[1] + u[1] * k, p[2] + u[2] * k] }
+      const quads: V3[][] = []
+      for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = [pts[i], pts[i + 1]]; quads.push([sweep(a, d0), sweep(b, d0), sweep(b, d1), sweep(a, d1)]) }
+      return { name: c.name, loops: quads, quads }
+    }
     if (ndm === 2) {
       if (c.kind === 'level') return { name: c.name, loops: [[[x0, at, 0], [x1, at, 0]]], quads: [] }
       if (c.kind === 'x') return { name: c.name, loops: [[[at, y0, 0], [at, y1, 0]]], quads: [] }
@@ -30,16 +43,15 @@ function cutOutlines(cuts: SectionCut[], nodes: Map<number, NodeEntity>, ndm: 2 
     }
     if (c.kind === 'level') return planZ !== null && Math.abs(planZ - at) > tol ? { name: c.name, loops: [], quads: [] } : rect([[x0, y0, at], [x1, y0, at], [x1, y1, at], [x0, y1, at]])
     if (c.kind === 'x') return rect([[at, y0, z0], [at, y1, z0], [at, y1, z1], [at, y0, z1]])
-    if (c.kind === 'y') return rect([[x0, at, z0], [x1, at, z0], [x1, at, z1], [x0, at, z1]])
-    const pts = c.line ?? [], quads: V3[][] = []
-    for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = [pts[i], pts[i + 1]]; quads.push([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]]) }
-    return { name: c.name, loops: quads, quads }
+    return rect([[x0, at, z0], [x1, at, z0], [x1, at, z1], [x0, at, z1]])
   })
 }
 
 /** Section cuts drawn in the scene: each plane's outline (batched lines), a faint fill and its name. */
 export function SectionCutsLayer({ nodes, ndm, mode }: { nodes: Map<number, NodeEntity>; ndm: 2 | 3; mode: ViewMode }) {
-  const cuts = useAppStore((s) => s.sectionCuts)
+  const shown = useAppStore((s) => s.viewSettings.showSectionCuts || s.activeTool === 'sectionCut')
+  const all = useAppStore((s) => s.sectionCuts)
+  const cuts = useMemo(() => (shown ? all : []), [shown, all])
   const levels = useAppStore((s) => s.levels)
   const invalidate = useThree((s) => s.invalidate)
   const planZ = ndm === 3 && mode.kind === 'plan' ? planElevation(levels, mode.level) : null
