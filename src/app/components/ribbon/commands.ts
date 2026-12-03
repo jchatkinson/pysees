@@ -77,8 +77,11 @@ const wallResults = (mode: WallResultsMode, label: string, icon: LucideIcon, tip
 
 /** Quick beams need a plan, a grid elevation or a 2D model; quick columns the same but a plan above the base. */
 const quickOk = (s: AppStore, tool: 'quickBeam' | 'quickColumn') => {
-  if (!hasModel(s) || s.gridlines.length === 0) return false
+  if (!hasModel(s)) return false
   const m = currentView(s)
+  // A column in a 3D plan goes wherever it is clicked; everything else fills a grid bay.
+  if (tool === 'quickColumn' && ndmOf(s) === 3 && m.kind === 'plan') return m.level >= 0
+  if (s.gridlines.length === 0) return false
   if (ndmOf(s) === 2) return true
   if (m.kind === 'plan') return tool === 'quickBeam' || m.level >= 0
   return m.kind === 'elevation' && m.gridId !== null
@@ -160,7 +163,7 @@ const COMMAND_TABLE = {
   toolSelect: tool('select', 'Select', MousePointer2, 'Select objects (Esc)', ['v']),
   toolFrame: tool('frame', 'Frame', PenLine, 'Draw members point to point; right-click or Esc ends the chain, Shift locks to an axis', ['l']),
   toolBeam: tool('quickBeam', 'Beams', GripHorizontal, 'Quick beams: click a grid bay (plan or elevation)', ['b'], (s) => quickOk(s, 'quickBeam')),
-  toolColumn: tool('quickColumn', 'Columns', Columns2, 'Quick columns: click a grid intersection (plan) or a bay (elevation)', ['c'], (s) => quickOk(s, 'quickColumn')),
+  toolColumn: tool('quickColumn', 'Columns', Columns2, 'Quick columns: click a point (plan) or a bay (elevation)', ['c'], (s) => quickOk(s, 'quickColumn')),
   drawAllStories: { id: 'drawAllStories', label: 'All stories', icon: Layers3, tip: 'Draw on every story at once (plan views)', hotkey: ['shift+a'], visible: only3d, isActive: (s) => s.drawAllStories, run: (s) => s.setDrawAllStories(!s.drawAllStories) },
   toolShell: tool('shell', 'Shells', SquareStack, 'Shells: click a grid cell in a plan (floor) or a panel in an elevation (wall)', ['h'], (s) => only3d(s) && s.gridlines.length > 0 && (currentView(s).kind === 'plan' || (currentView(s).kind === 'elevation' && (currentView(s) as { gridId: number | null }).gridId !== null))),
   toolArea: tool('area', 'Area', Pentagon, 'Areas: click an outline (any shape) or grid cells in a plan or elevation; meshed into shells when the model runs', ['a'], (s) => only3d(s) && (currentView(s).kind === 'plan' || currentView(s).kind === 'elevation')),

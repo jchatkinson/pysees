@@ -17,9 +17,9 @@ import { UnderlayPickPanel } from './UnderlayPickPanel'
 const HINTS: Record<Exclude<ToolId, 'select'>, string> = {
   frame: 'Click points to draw members. Right-click or Enter ends the chain; Esc leaves the tool. Shift locks to an axis.',
   quickBeam: 'Click a grid bay to place a beam on it.',
-  quickColumn: 'Plan: click a grid intersection (column from the story below). Elevation: click a bay between levels.',
+  quickColumn: 'Plan: click any point (snaps to nodes, grid intersections and midpoints) for a column from the level below up to this one. Elevation: click a bay between levels.',
   shell: 'Plan: click a grid cell for a floor. Elevation: click a panel between grids and levels for a wall. Each side is split into the divisions below.',
-  area: 'Plan or elevation: click the outline point by point (any shape); click the first point, right-click or Enter to close it. Or click grid cells. The area is meshed into shells no larger than the mesh size when the model runs, matching the beams, columns and other areas it meets.',
+  area: 'Plan or elevation: click the outline point by point (any shape); click the first point, right-click or Enter to close it. Or click grid cells. Walls: in a plan, click points along the wall line; each segment becomes a wall from the level below up to this one (right-click or Enter ends the chain). The area is meshed into shells no larger than the mesh size when the model runs, matching the beams, columns and other areas it meets.',
   studWall: 'Plan: click points to draw stud walls along them, each spanning the story below this level. Right-click or Enter ends the chain. Pier ends are held down to a wall below or, on the lowest story, to the ground. Add new walls to the diaphragm afterwards (select the top nodes).',
   floor: 'Plan: click the floor outline point by point (any shape) at this level; click the first point, right-click or Enter to close it. Joists run in the set direction at the set spacing and carry gravity to the stud walls under them; give the floor its loads in its properties.',
   support: 'Click a node to give it this support.',
@@ -182,7 +182,7 @@ function AreaOptions() {
     </label>
   )
   const sizeText = size ?? (template ? String(Number(units.toDisplay('length', template.meshSize).toPrecision(6))) : '')
-  const shapes = [{ value: 'polygon', label: 'Outline' }, { value: 'cell', label: 'Grid cells' }, { value: 'opening', label: 'Opening (in the area under it)' }]
+  const shapes = [{ value: 'polygon', label: 'Outline' }, { value: 'cell', label: 'Grid cells' }, { value: 'opening', label: 'Opening (in the area under it)' }, { value: 'wall', label: 'Walls (plan: a line, two clicks)' }]
   return (
     <div className="grid gap-1.5">
       <Select items={shapes} value={shape} onValueChange={(v) => v && setShape(v as typeof shape)}>

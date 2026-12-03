@@ -30,6 +30,7 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
   const runId = useAppStore((s) => s.resultsView.runId)
   const step = useAppStore((s) => s.resultsView.step)
   const stepFrac = useAppStore((s) => s.resultsView.stepFrac)
+  const stepTo = useAppStore((s) => s.resultsView.stepTo)
   const type = useAppStore((s) => s.resultsView.type)
   const manualScale = useAppStore((s) => (s.resultsView.type === 'none' ? null : s.resultsView.scales[s.resultsView.type === 'contour' ? 'deformed' : s.resultsView.type]))
   const contour = useAppStore((s) => s.resultsView.contour)
@@ -62,8 +63,8 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
     if (type !== 'contour') setContourRange(null)
     if (type === 'none' || !source) { buffers.reset(); buffers.resetDiagram(); buffers.publishWallMembers(null); return }
     let live = true
-    // Smooth playback sits between two steps: blend their rows (linear in every recorded column).
-    const next = stepFrac > 0 && blendedRow && !query.pick ? query.frame(source, step + 1) : Promise.resolve(null)
+    // Smooth playback sits between two steps (the next one, or the first while a loop returns): blend their rows (linear in every recorded column).
+    const next = stepFrac > 0 && blendedRow && !query.pick ? query.frame(source, stepTo ?? step + 1) : Promise.resolve(null)
     Promise.all([query.frame(source, step), next, query.extents(source, first === undefined || last === undefined ? undefined : { first, last })]).then(([frame, nextFrame, extents]) => {
       if (!live) return
       if (!frame) { buffers.reset(); buffers.resetDiagram(); return }
@@ -95,7 +96,7 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
         : null)
     }).catch(() => { if (live) { buffers.reset(); buffers.resetDiagram(); buffers.publishWallMembers(null) } })
     return () => { live = false }
-  }, [index, buffers, source, type, step, stepFrac, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, first, last, contour, contourDeformed, contourValues, setContourRange, walls, query])
+  }, [index, buffers, source, type, step, stepFrac, stepTo, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, first, last, contour, contourDeformed, contourValues, setContourRange, walls, query])
 
   // Mode shapes: the stored shape scaled by cos(phase), through the same deformed-shape drawing as a step's displacements.
   useEffect(() => {

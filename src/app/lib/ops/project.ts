@@ -19,6 +19,7 @@ import type { PrecastWallParams } from '@/app/lib/precastWall'
 import { studBuildingTemplate } from '@/app/lib/studBuildingTemplate'
 import type { StudBuildingParams } from '@/app/types/model'
 import { rowhouseTemplate } from '@/app/lib/rowhouseTemplate'
+import { irregularSlabTemplate } from '@/app/lib/irregularSlabTemplate'
 import { loadPathTemplate } from '@/app/lib/studWallTestTemplate'
 import { gridTemplate, type GridTemplateParams } from '@/app/lib/gridTemplate'
 import { DEFAULT_NUMBER_FORMAT } from '@/app/lib/formatResult'
@@ -87,7 +88,7 @@ export type TemplateSpec =
   | { name: 'precastWall'; params: Partial<PrecastWallParams> } | { name: 'tower'; params: TowerParams }
   | { name: 'studBuilding'; params: Partial<StudBuildingParams> } | { name: 'studTests' } | { name: 'matFoundation' }
   | { name: 'precastFrame' } | { name: 'spreadFootings' } | { name: 'coreFooting' } | { name: 'strapFooting' } | { name: 'wallFooting'; params: WallFootingParams }
-  | { name: 'bracedFrame'; params: BracedFrameParams } | { name: 'beam'; params: BeamParams } | { name: 'flatPlate' }
+  | { name: 'bracedFrame'; params: BracedFrameParams } | { name: 'beam'; params: BeamParams } | { name: 'flatPlate' } | { name: 'irregularSlab' }
   /** `sheets`: the stored drawing set's hash, when it could be fetched (`putPdf`); its sheets become underlays. */
   | { name: 'rowhouse'; sheets?: string | null }
   | { name: 'grid'; params: GridTemplateParams; units?: BaseUnits }
@@ -112,6 +113,7 @@ export function templateInit(t: TemplateSpec): InitParams {
     case 'bracedFrame': return { ...base(bracedFrameTemplate(t.params)), ...SI }
     case 'beam': return { ...base(beamTemplate(t.params)), levels: undefined, ...SI }
     case 'flatPlate': return { ...base(towerTemplate(FLAT_PLATE)), gridlines: undefined, ...SI }
+    case 'irregularSlab': return { ...base(irregularSlabTemplate()), units: { length: 'ft', force: 'kip', time: 's' } }
     case 'studBuilding': { const r = studBuildingTemplate(t.params); return { ndm: 3, ndf: 6, units: { length: 'mm', force: 'N', time: 's' }, ...MM, writes: r.writes, analysisCommands: r.analysisCommands, levels: r.levels, gridlines: r.gridlines } }
     case 'studTests': { const r = loadPathTemplate(); return { ...base(r), units: r.units, ...MM } }
     case 'rowhouse': { const r = rowhouseTemplate(); return { ...base(r), units: r.units, ...MM, ...(t.sheets ? { underlays: r.underlays(t.sheets) } : {}) } }

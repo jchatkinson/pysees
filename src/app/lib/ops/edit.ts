@@ -2,7 +2,9 @@ import type { Model } from '@/app/types/model'
 import { deleteEntity } from '@/app/lib/modelWrite'
 import { assignDiaphragms, copySelection, divideMembers, memberLoadWrite, mergeNodes, mirror, moveSelection, nodalLoadWrites, removeDiaphragms, translate } from '@/app/lib/editor/edit'
 import { meshShells, type MeshOptions } from '@/app/lib/editor/meshShells'
-import { DrawBatch, isFrameTemplate, supportDofs, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
+import { DrawBatch, isFrameTemplate, storyMap, supportDofs, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
+import { levelElevations } from '@/app/lib/levels'
+import type { LevelEntity } from '@/app/types/levels'
 import { deriveProperties, templateKey, templateOf } from '@/app/lib/editor/properties'
 import { applyModelWrite, applyModelWrites } from '@/app/lib/modelWrite'
 import { takesSoil, type SoilSpring } from '@/app/lib/soilSprings'
@@ -33,17 +35,47 @@ export const editMove = op<SelectionParams & { offset: P3 }>({
   apply: ({ project: { model } }, p) => ({ project: { model: moveSelection(model, p, translate(p.offset)) }, message: 'Moved the selection.' }),
 })
 
-export const editCopy = op<SelectionParams & { offset: P3; count: number }, { nodes: number[]; elements: number[] }>({
-  id: 'edit.copy', label: 'Copy', tip: 'Copy or replicate the selection by an offset', history: 'snapshot', enabled: hasScene,
-  validate: (_c, p) => [...someSel(p), ...finite(p.offset, 'offset'), ...intIn(p.count, 1, 100, 'Copies', 'count')],
-  apply: ({ project: { model } }, p) => {
-    const r = copySelection(model, p, translate(p.offset), p.count)
+/**
+ * Copy the selection: `count` times by `offset`, or with `stories` (level indices) once to each of those stories. A story copy maps
+ * points as drawing on every story does (`storyMap`): the selection's top level goes to the target level, the level below it to the
+ * one below that, anything else shifts by the difference. The selection's top must lie on a level; its own story is skipped.
+ */
+export const editCopy = op<SelectionParams & ({ offset: P3; count: number; stories?: undefined } | { stories: number[]; offset?: undefined; count?: undefined }), { nodes: number[]; elements: number[] }>({
+  id: 'edit.copy', label: 'Copy', tip: 'Copy or replicate the selection by an offset or to other stories', history: 'snapshot', enabled: hasScene,
+  validate: (c, p) => {
+    if (!p.stories) return [...someSel(p), ...finite(p.offset, 'offset'), ...intIn(p.count, 1, 100, 'Copies', 'count')]
+    const levels = c.project.layout.levels
+    if (!p.stories.length) return [error('Pick one or more stories.', 'stories')]
+    if (p.stories.some((j) => !Number.isInteger(j) || j < 0 || j >= levels.length)) return [error('Pick stories from the model\'s levels.', 'stories')]
+    return [...someSel(p), ...(sourceStory(c.project.model, levels, p) === null ? [error('The selection\'s top is not on a level, so it has no story to copy from.', 'stories')] : [])]
+  },
+  apply: ({ project: { model, layout } }, p) => {
+    let r: { model: Model; nodes: number[]; elements: number[] }
+    if (p.stories) {
+      const from = sourceStory(model, layout.levels, p)!
+      r = { model, nodes: [], elements: [] }
+      for (const j of p.stories) {
+        if (j === from) continue
+        const k = copySelection(r.model, p, storyMap(layout.levels, from, j))
+        r = { model: k.model, nodes: [...r.nodes, ...k.nodes], elements: [...r.elements, ...k.elements] }
+      }
+    } else r = copySelection(model, p, translate(p.offset), p.count)
     return {
       project: { model: r.model }, output: { nodes: r.nodes, elements: r.elements }, refs: { created: [...r.nodes.map((id) => ({ kind: 'node', id })), ...r.elements.map((id) => ({ kind: 'element', id }))], reused: [] },
       message: `Copied ${plural(r.elements.length, 'member')}${r.nodes.length ? ` and ${plural(r.nodes.length, 'node')}` : ''}.`,
     }
   },
 })
+
+/** The story a selection belongs to: the level its highest node lies on (index into `levels`), or null when that is no level. */
+export function sourceStory(model: Model, levels: LevelEntity[], sel: SelectionParams): number | null {
+  const ids = new Set([...sel.nodes, ...sel.elements.flatMap((id) => model.elements.get(id)?.nodes ?? [])])
+  const zs = [...ids].map((id) => model.nodes.get(id)?.coords[2]).filter((z): z is number => z !== undefined)
+  if (!zs.length) return null
+  const top = Math.max(...zs), el = levelElevations(levels), tol = 1e-9 * Math.max(1, Math.abs(top))
+  const i = el.findIndex((z) => Math.abs(z - top) <= tol)
+  return i < 0 ? null : i
+}
 
 export const editMirror = op<SelectionParams & { axis: 0 | 1 | 2; at: number }, { nodes: number[]; elements: number[] }>({
   id: 'edit.mirror', label: 'Mirror', tip: 'Mirror a copy of the selection across a plane', history: 'snapshot', enabled: hasScene,

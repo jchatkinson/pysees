@@ -10,6 +10,7 @@ import { executeOp, OPS, type OpId, type ParamsOf } from './registry'
 import { initProject } from './project'
 import type { OpContext, ProjectState } from './types'
 import { COMMANDS } from '@/app/components/ribbon/commands'
+import { wallOutline } from '@/app/lib/areas'
 
 const elastic = { eleType: 'ElasticBeamColumn', args: { A: 0.1, E: 200e9, G: 80e9, J: 1e-4, Iy: 1e-4, Iz: 2e-4 } }
 
@@ -66,6 +67,21 @@ describe('edit operations', () => {
     const r = executeOp(ctx, 'edit.copy', { nodes: [], elements: [1, 2], offset: [6, 0, 0], count: 1 })
     expect(r.output?.elements).toHaveLength(2)
     expect(r.refs?.created.filter((x) => x.kind === 'element')).toHaveLength(2)
+  })
+
+  it('copies the selection to the stories picked, each copy spanning its own story', () => {
+    const levels = [{ id: 1, label: 'L1', height: 3 }, { id: 2, label: 'L2', height: 3 }, { id: 3, label: 'L3', height: 4 }]
+    const ctx = ctxOf(frame(), undefined, { layout: { ...initProject({ ndm: 3, ndf: 6 }).layout, levels, nextLevelId: 4 } })
+    // The selection's own story (L1) is skipped; L3 is taller, so its column stretches from 6 to 10.
+    const c = run(ctx, 'edit.copy', { nodes: [], elements: [1, 2], stories: [0, 1, 2] })
+    const m = c.project.model, at = (id: number) => m.elements.get(id)!.nodes.map((n) => m.nodes.get(n)!.coords)
+    expect(m.elements.size).toBe(6)
+    expect([3, 4, 5, 6].map(at)).toEqual([[[0, 0, 3], [0, 0, 6]], [[0, 0, 6], [6, 0, 6]], [[0, 0, 6], [0, 0, 10]], [[0, 0, 10], [6, 0, 10]]])
+    expect(m.fixes.size).toBe(1) // the copies stand on the story below, not on new supports
+    // A selection whose top is on no level has no story to copy from.
+    const off = run(ctx, 'edit.move', { nodes: [], elements: [2], offset: [0, 0, 0.5] })
+    expect(executeOp(off, 'edit.copy', { nodes: [], elements: [2], stories: [1] }).diagnostics?.[0].message).toMatch(/not on a level/)
+    expect(executeOp(ctx, 'edit.copy', { nodes: [], elements: [2], stories: [] }).diagnostics?.[0].param).toBe('stories')
   })
 
   it('checks parameters before doing anything', () => {
@@ -195,6 +211,18 @@ describe('area objects', () => {
     c = run(c, 'area.clearOpenings', { id: area.id })
     expect(c.project.model.elements.get(area.id)!.nodes).toEqual([1, 2, 3, 4])
     expect(c.project.model.elements.get(area.id)!.args.openings).toBeUndefined()
+  })
+
+  it('draws a wall from a plan line, standing on the level below, on every story', () => {
+    const levels = [{ id: 1, label: 'L1', height: 3 }, { id: 2, label: 'L2', height: 4 }]
+    const ctx = ctxOf(plate(), undefined, { layout: { ...initProject({ ndm: 3, ndf: 6 }).layout, levels, nextLevelId: 3 } })
+    const points = wallOutline([0, 0, 7], [5, 0, 7], 3, 7)
+    expect(points).toEqual([[0, 0, 3], [5, 0, 3], [5, 0, 7], [0, 0, 7]])
+    const c = run(ctx, 'draw.area', { template, points, story: { from: 1, to: [0, 1] } })
+    const walls = [...c.project.model.elements.values()].filter((e) => e.eleType === 'area')
+    const zs = (id: number) => walls.find((w) => w.id === id)!.nodes.map((n) => c.project.model.nodes.get(n)!.coords[2])
+    expect(walls.map((w) => zs(w.id))).toEqual([[0, 0, 3, 3], [3, 3, 7, 7]])
+    expect(c.project.model.nodes.size).toBe(6) // the walls share their L1 edge
   })
 
   it('refuses an opening outside the area or off its plane, and an area without a plate section', () => {

@@ -41,6 +41,7 @@ import beamImg from '@/app/assets/templates/beam.png'
 import cbfImg from '@/app/assets/templates/cbf.png'
 import ebfImg from '@/app/assets/templates/ebf.png'
 import flatPlateImg from '@/app/assets/templates/flatPlate.png'
+import irregularSlabImg from '@/app/assets/templates/irregularSlab.png'
 import { beamProblems, BEAM_DEFAULTS, type BeamParams } from '@/app/lib/beamTemplate'
 import { bracedFrameProblems, CBF_DEFAULTS, CONFIGURATIONS, EBF_DEFAULTS, type BracedFrameParams } from '@/app/lib/bracedFrame'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/app/components/ui/collapsible'
@@ -53,7 +54,7 @@ import type { StudBuildingParams } from '@/app/types/model'
 
 const NO_UNITS = 'none'
 
-type Choice = 'new' | 'load' | 'grid' | 'momentCurvature' | 'cantilever' | 'frame' | 'frame3d' | 'plate' | 'precastWall' | 'tower' | 'studBuilding' | 'rowhouse' | 'studTests' | 'matFoundation' | 'precastFrame' | 'spreadFootings' | 'coreFooting' | 'strapFooting' | 'wallFooting' | 'beam' | 'cbf' | 'ebf' | 'flatPlate'
+type Choice = 'new' | 'load' | 'grid' | 'momentCurvature' | 'cantilever' | 'frame' | 'frame3d' | 'plate' | 'precastWall' | 'tower' | 'studBuilding' | 'rowhouse' | 'studTests' | 'matFoundation' | 'precastFrame' | 'spreadFootings' | 'coreFooting' | 'strapFooting' | 'wallFooting' | 'beam' | 'cbf' | 'ebf' | 'flatPlate' | 'irregularSlab'
 
 interface CardProps {
   title: string
@@ -93,6 +94,7 @@ const TEMPLATE_SECTIONS: { title: string; cards: { choice: Choice; title: string
   ] },
   { title: 'Concrete', cards: [
     { choice: 'flatPlate', title: 'Flat plate', description: 'One storey of columns under a slab drawn as one area object, meshed when the model runs.', image: flatPlateImg },
+    { choice: 'irregularSlab', title: 'Irregular slab', description: 'An 8 in. two-way slab about 112 × 93 ft with stepped and skewed edges, blade columns and a stair core, traced from a real floor plan.', image: irregularSlabImg },
     { choice: 'tower', title: 'Tower', description: 'Large flat-slab building: frame plus meshed shell slabs at every level. A stress test.', image: towerImg },
   ] },
   { title: 'Foundations', cards: [
@@ -282,6 +284,7 @@ function InitDialog() {
     else if (choice === 'beam') runOp('template.apply', { name: 'beam', params: { ...beam, spans: parseSpans(beamSpans) } })
     else if (choice === 'cbf' || choice === 'ebf') runOp('template.apply', { name: 'bracedFrame', params: braced[choice] })
     else if (choice === 'flatPlate') runOp('template.apply', { name: 'flatPlate' })
+    else if (choice === 'irregularSlab') runOp('template.apply', { name: 'irregularSlab' })
     else if (choice === 'tower') runOp('template.apply', { name: 'tower', params: tower })
   }
 
@@ -316,6 +319,7 @@ function InitDialog() {
     cbf: 'Concentrically braced frame',
     ebf: 'Eccentrically braced frame',
     flatPlate: 'Flat plate',
+    irregularSlab: 'Irregular slab',
   }
 
   return (
@@ -788,7 +792,7 @@ function InitDialog() {
               </div>
             )}
 
-            {(choice === 'precastFrame' || choice === 'spreadFootings' || choice === 'coreFooting' || choice === 'strapFooting' || choice === 'flatPlate') && (
+            {(choice === 'precastFrame' || choice === 'spreadFootings' || choice === 'coreFooting' || choice === 'strapFooting' || choice === 'flatPlate' || choice === 'irregularSlab') && (
               <div className="grid gap-2 py-1 text-sm">
                 <p>{TEMPLATE_SECTIONS.flatMap((g) => g.cards).find((c) => c.choice === choice)?.description}</p>
                 <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-1">
@@ -806,6 +810,11 @@ function InitDialog() {
                     <li>3D (N, m): two C-shaped 0.3 m walls, 12 m tall (an area per leg), on a 12 × 10 × 1.5 m footing on compression-only springs (ks = 30 MN/m³), meshed at 0.5 m.</li>
                     <li>Top beams carry 6 MN dead and 1.5 MN live from the floors; coupling beams span the 2 m opening between the Cs.</li>
                     <li>Gravity is held, then 2.4 MN of wind at the top overturns the core: the windward part of the footing lifts and the pressure piles up under the leeward edge.</li>
+                  </>}
+                  {choice === 'irregularSlab' && <>
+                    <li>3D (kip, ft): one 8 in. slab area object (stepped and skewed edges, openings for the stair and the elevator shafts), meshed at 2 ft when the model runs; gridlines 1–10 and E–Q.</li>
+                    <li>23 columns below it, 10 ft with fixed bases: mostly 12 in. blade columns 48–90 in. long, a few 16–30 in. rectangles and a 20 in. round one.</li>
+                    <li>A 28 × 25 ft stair core of 12 in. walls up to the slab, with a middle wall between the stair and the elevators, the side walls cut by 7 ft 2 in. doors. Dead (self-weight and 25 psf) is held, then live (40 psf).</li>
                   </>}
                   {choice === 'flatPlate' && <>
                     <li>3D (N, m): 3 × 3 bays of 7 m, 4 m columns (fixed bases) and drop beams on the gridlines, under a 200 mm slab.</li>

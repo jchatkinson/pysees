@@ -13,10 +13,12 @@ import { EDIT_DIALOG_OPS } from '@/app/components/ribbon/commands'
 import type { OpResult } from '@/app/lib/ops/types'
 import { Checkbox } from '@/app/components/ui/checkbox'
 import { ToggleGroup, ToggleGroupItem } from '@/app/components/ui/toggle-group'
+import { sourceStory } from '@/app/lib/ops/edit'
+import { levelElevations } from '@/app/lib/levels'
 
 const TITLES: Record<EditDialogKind, [string, string]> = {
   move: ['Move', 'Move the selected nodes and members by an offset. Members attached from outside the selection stretch to follow.'],
-  copy: ['Copy / replicate', 'Copy the selection by an offset, as many times as you like. New nodes merge with existing ones; supports and masses come along.'],
+  copy: ['Copy / replicate', 'Copy the selection by an offset, as many times as you like, or to the stories you pick. New nodes merge with existing ones; supports and masses come along.'],
   mirror: ['Mirror', 'Copy the selection reflected across a plane.'],
   divide: ['Divide members', 'Split each selected member into equal parts. Element loads move to the parts.'],
   mesh: ['Mesh shells', 'Re-mesh the selected shells. Selected neighbours keep sharing their nodes; element loads move to the parts.'],
@@ -85,6 +87,12 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const [soilOff, setSoilOff] = useState(false)
   const [mesh, setMesh] = useState<Pick<MeshOptions, 'mode' | 'shape' | 'connect'>>(() => { const o = (last as ParamsOf<'edit.mesh'> | undefined)?.options; return o ? { mode: o.mode, shape: o.shape, connect: o.connect } : { mode: 'divide', shape: 'quad', connect: true } })
   const [patternId, setPatternId] = useState(() => { const lp = (last as { pattern?: number } | undefined)?.pattern; return String(lp !== undefined && s.model.patterns.has(lp) ? lp : [...s.model.patterns.keys()][0] ?? '') })
+  // Copy to stories (3D models with levels): the stories picked, the selection's own one shown but not pickable.
+  const lastStories = kind === 'copy' ? (last as { stories?: number[] } | undefined)?.stories : undefined
+  const storyMode = kind === 'copy' && ndm === 3 && s.levels.length > 1
+  const [copyTo, setCopyTo] = useState<'offset' | 'stories'>(() => (storyMode && lastStories ? 'stories' : 'offset'))
+  const [stories, setStories] = useState<Set<number>>(() => new Set(lastStories ?? []))
+  const from = storyMode ? sourceStory(s.model, s.levels, sel) : null
   const [error, setError] = useState('')
   const num = (key: string, cat: Category | null) => (cat ? units.parse(cat, text[key] ?? '0') : Number(text[key] ?? '0'))
   const field = (key: string, label: string, cat: Category | null) => (
@@ -101,6 +109,7 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const apply = () => {
     setError('')
     const run = (r: OpResult<unknown>) => { const e = r.diagnostics?.find((d) => d.severity === 'error'); if (e) setError(e.message); else onDone() }
+    if (kind === 'copy' && copyTo === 'stories') return run(runOp('edit.copy', { ...sel, stories: [...stories].filter((j) => j !== from).sort((a, b) => a - b) }))
     if (kind === 'move' || kind === 'copy') {
       const d = offset()
       if (!d) return setError('Enter numbers for the offset.')
@@ -150,8 +159,36 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const isLoad = kind === 'nodalLoad' || kind === 'memberLoad'
   return (
     <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); apply() }}>
-      {(kind === 'move' || kind === 'copy') && axes.map((a) => field(`d${a}`, `Δ${a}`, 'length'))}
-      {kind === 'copy' && field('count', 'Copies', null)}
+      {storyMode && (
+        <ToggleGroup variant="outline" size="sm" className="w-full" value={[copyTo]} onValueChange={(v) => v[0] && setCopyTo(v[0] as 'offset' | 'stories')}>
+          <ToggleGroupItem value="offset" className="h-7 flex-1 text-xs">By offset</ToggleGroupItem><ToggleGroupItem value="stories" className="h-7 flex-1 text-xs">To stories</ToggleGroupItem>
+        </ToggleGroup>
+      )}
+      {(kind === 'move' || (kind === 'copy' && copyTo === 'offset')) && axes.map((a) => field(`d${a}`, `Δ${a}`, 'length'))}
+      {kind === 'copy' && copyTo === 'offset' && field('count', 'Copies', null)}
+      {kind === 'copy' && copyTo === 'stories' && (() => {
+        const elev = levelElevations(s.levels), targets = s.levels.map((_, j) => j).filter((j) => j !== from)
+        const z = (v: number) => `${Number(units.toDisplay('length', v).toPrecision(6))}${units.active ? ` ${units.symbol('length')}` : ''}`
+        return (
+          <div className="grid gap-1.5 text-xs">
+            <div className="flex items-center gap-1">
+              <span className="flex-1 text-muted-foreground">{from === null ? 'The selection\'s top is not on a level.' : `From ${s.levels[from].label}; each copy keeps its place in its story.`}</span>
+              <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setStories(new Set(targets.filter((j) => from === null || j > from)))}>Above</Button>
+              <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setStories(new Set(targets))}>All</Button>
+              <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setStories(new Set())}>None</Button>
+            </div>
+            <div className="max-h-56 overflow-y-auto rounded-sm border">
+              {s.levels.map((l, j) => ({ l, j })).reverse().map(({ l, j }) => (
+                <label key={l.id} className={`flex items-center gap-2 px-2 py-1 ${j === from ? 'text-muted-foreground' : 'hover:bg-accent'}`}>
+                  <Checkbox checked={j === from || stories.has(j)} disabled={j === from} onCheckedChange={(c) => { const n = new Set(stories); if (c) n.add(j); else n.delete(j); setStories(n) }} />
+                  <span className="flex-1">{l.label}{j === from ? ' (selection)' : ''}</span>
+                  <span className="text-muted-foreground tabular-nums">{z(elev[j])}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )
+      })()}
       {kind === 'mirror' && (
         <>
           <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">

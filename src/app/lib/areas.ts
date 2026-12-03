@@ -59,6 +59,11 @@ export function planeAxes(n: V3, angle = 0): { u: V3; v: V3 } {
   return { u, v: cross(n, u) }
 }
 
+/** A wall drawn as a line from `a` to `b` in a plan: the vertical outline between elevations `z0` (foot) and `z1` (top), its local z to the right of a → b. */
+export function wallOutline(a: V3, b: V3, z0: number, z1: number): V3[] {
+  return [[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]]
+}
+
 /** An area's node loops: the outline, then each opening (an opening count that doesn't fit is ignored). */
 export function areaLoops(e: Pick<ElementEntity, 'nodes' | 'args'>): number[][] {
   const counts = (areaArgs(e.args).openings ?? []).filter((n) => Number.isInteger(n) && n >= 3)

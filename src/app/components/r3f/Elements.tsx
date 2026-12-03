@@ -72,9 +72,11 @@ function SelectedElements({ index }: { index: SceneIndex }) {
     for (const id of withPieces(index, ids)) {
       const e = row.get(id)
       if (e === undefined) continue
-      const rows = index.elementNodes[e]
+      // An area's outline and each opening as its own closed loop (no jump from one loop to the next).
       const shell = isClosed(index.elementKind[e])
-      for (let k = 0; k < (shell ? rows.length : rows.length - 1); k++) out.push(at(rows[k]), at(rows[(k + 1) % rows.length]))
+      for (const rows of index.areaLoops.get(e) ?? [index.elementNodes[e]]) {
+        for (let k = 0; k < (shell ? rows.length : rows.length - 1); k++) out.push(at(rows[k]), at(rows[(k + 1) % rows.length]))
+      }
     }
     return out
   }, [ids, index])

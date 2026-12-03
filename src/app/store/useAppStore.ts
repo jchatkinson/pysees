@@ -277,8 +277,8 @@ export interface AppStore {
    * grid cell, or (with an area selected) an opening's polygon. */
   areaTemplate: import('@/app/lib/areas').AreaTemplate | null
   setAreaTemplate: (t: import('@/app/lib/areas').AreaTemplate | null) => void
-  areaShape: 'polygon' | 'cell' | 'opening'
-  setAreaShape: (s: 'polygon' | 'cell' | 'opening') => void
+  areaShape: 'polygon' | 'cell' | 'opening' | 'wall'
+  setAreaShape: (s: 'polygon' | 'cell' | 'opening' | 'wall') => void
   /** What the stud-wall tool draws (Carapace-only): a layout recipe and hold-down material. */
   wallTemplate: StudWallTemplate | null
   setWallTemplate: (t: StudWallTemplate | null) => void

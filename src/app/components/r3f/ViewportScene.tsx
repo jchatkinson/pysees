@@ -163,9 +163,11 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
       })
       const elements: number[] = []
       if (viewSettings.showElements && nodePickMode === 'none') sceneIndex.elementIds.forEach((id, e) => {
-        const pts = sceneIndex.elementNodes[e].map((row) => screen[row])
-        if (pts.some((p) => !p)) return
-        if (polylineInRect(pts as Pt[], isClosed(sceneIndex.elementKind[e]), rect, exclusive)) elements.push(id)
+        // An area's outline and openings are separate loops: a window must hold all of them, a crossing box touch any.
+        const loops = (sceneIndex.areaLoops.get(e) ?? [sceneIndex.elementNodes[e]]).map((rows) => rows.map((row) => screen[row]))
+        if (loops.some((pts) => pts.some((p) => !p))) return
+        const inRect = (pts: (Pt | null)[]) => polylineInRect(pts as Pt[], isClosed(sceneIndex.elementKind[e]), rect, exclusive)
+        if (exclusive ? loops.every(inRect) : loops.some(inRect)) elements.push(id)
       })
       setSceneSelection({ nodes, elements }, additive)
     },

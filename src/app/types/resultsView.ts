@@ -14,8 +14,10 @@ export type ScaleKey = Exclude<ResultType, 'none' | 'contour'>
 export interface ResultsView {
   runId: string | null
   step: number
-  /** 0..1 position between `step` and `step + 1` while smooth playback interpolates; otherwise 0. */
+  /** 0..1 position between `step` and `stepTo` while smooth playback interpolates; otherwise 0. */
   stepFrac: number
+  /** The step `stepFrac` blends toward: null for `step + 1`; the first step while a looped playback returns from the last. */
+  stepTo: number | null
   playing: boolean
   /** Playback speed in steps per second. */
   fps: number
@@ -54,6 +56,7 @@ export const DEFAULT_RESULTS_VIEW: ResultsView = {
   runId: null,
   step: 0,
   stepFrac: 0,
+  stepTo: null,
   playing: false,
   fps: 5,
   loop: true,

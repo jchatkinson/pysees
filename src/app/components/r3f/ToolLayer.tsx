@@ -12,7 +12,7 @@ import { bayAt, bayLines, cellAt, gridPoints, inGridSlab, pickSnap, snapPoints, 
 import { levelElevations } from '@/app/lib/levels'
 import { ScreenSize } from './ScreenSize'
 import type { StoryCopy } from '@/app/lib/ops/draw'
-import { areaContaining } from '@/app/lib/areas'
+import { areaContaining, wallOutline } from '@/app/lib/areas'
 import { drawnCut } from '@/app/lib/sectionCuts'
 
 const PICK_SHEET = '#db2777'
@@ -132,11 +132,13 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         return { point: null, snap: null, bay: onPlane ? bayAt(tool === 'quickBeam' ? beamLines : columnLines, onPlane, project, cursor, SNAP_PX) : null }
       }
       if (tool === 'quickColumn') {
-        const snap = pickSnap(snaps, project, cursor, SNAP_PX, ['grid', 'node'])
+        // A column at the snapped point (node, grid intersection, midpoint) or anywhere on the plan, from the level below up to this one.
+        const snap = pickSnap(snaps, project, cursor, SNAP_PX)
         const level = mode.kind === 'plan' ? mode.level : -1
-        if (!snap || level < 0) return { point: null, snap, bay: null }
+        const p = snap?.p ?? onPlane
+        if (!p || level < 0) return { point: null, snap, bay: null }
         const z0 = level === 0 ? 0 : levelElevations(s.levels)[level - 1]
-        return { point: null, snap, bay: [[snap.p[0], snap.p[1], z0], [snap.p[0], snap.p[1], planElevation(s.levels, level)]] as [P3, P3] }
+        return { point: p, snap, bay: [[p[0], p[1], z0], [p[0], p[1], planElevation(s.levels, level)]] as [P3, P3] }
       }
       const snap = pickSnap(snaps, project, cursor, SNAP_PX, tool === 'support' ? ['node'] : undefined)
       let point = snap?.p ?? (tool === 'support' ? null : onPlane)
@@ -172,6 +174,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         if (cell && t) runOp('draw.area', { template: t, points: cell, story: story() })
         return
       }
+      if (!template && (tool === 'quickBeam' || tool === 'quickColumn')) { useAppStore.getState().setStatus('Pick a frame property to draw with first.'); return }
       if (!template && tool !== 'studWall' && tool !== 'floor' && tool !== 'area' && tool !== 'sectionCut') return
       if (template && (tool === 'quickBeam' || tool === 'quickColumn')) { if (h.bay) runOp('draw.member', { template, a: h.bay[0], b: h.bay[1], story: story() }); return }
       if (!h.point) return
@@ -202,6 +205,15 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         if (ndm === 3 && mode.kind === '3d') { useAppStore.getState().setStatus('Switch to a plan or an elevation to draw a section cut.'); return }
         if (start) finish([start, p])
         else setStart(p)
+        return
+      }
+      if (tool === 'area' && useAppStore.getState().areaShape === 'wall') {
+        // A chain of walls along the clicked line, each an area from the level below up to the plan's level.
+        const s = useAppStore.getState()
+        if (mode.kind !== 'plan' || mode.level < 0) { s.setStatus('Draw walls in a plan above the base.'); return }
+        if (!s.areaTemplate) { s.setStatus('Pick a plate section to draw with first.'); return }
+        if (start) runOp('draw.area', { template: s.areaTemplate, points: wallOutline(start, p, [0, ...levelElevations(s.levels)][mode.level], p[2]), story: story() })
+        setStart(p)
         return
       }
       if (tool === 'floor' || tool === 'area') {
@@ -238,7 +250,8 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         if (e.key === 'Enter' && s.underlayPick?.kind === 'align' && s.underlayPick.points.length === 2) { consume(); s.applyUnderlayPick() }
         return
       }
-      const typing = (tool === 'frame' || tool === 'studWall') && start && !e.ctrlKey && !e.metaKey && !e.altKey
+      const wallChain = tool === 'area' && s.areaShape === 'wall'
+      const typing = (tool === 'frame' || tool === 'studWall' || wallChain) && start && !e.ctrlKey && !e.metaKey && !e.altKey
       if (typing && /^[0-9.,'"a-zA-Z ]$/.test(e.key) && (s.toolInput !== '' || /[0-9.]/.test(e.key))) { consume(); s.setToolInput(s.toolInput + e.key); return }
       if (typing && e.key === 'Backspace' && s.toolInput) { consume(); s.setToolInput(s.toolInput.slice(0, -1)); return }
       if (e.key === 'Enter' && typing && s.toolInput) {
@@ -253,7 +266,7 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
         return
       }
       if (e.key !== 'Escape' && e.key !== 'Enter') return
-      if (tool === 'floor' || tool === 'area') {
+      if (tool === 'floor' || (tool === 'area' && !wallChain)) {
         if (e.key === 'Enter' && poly.length >= 3) finish(poly)
         else if (poly.length) { setPoly([]); setStart(null) }
         else if (e.key === 'Escape') s.setActiveTool('select')
@@ -291,6 +304,8 @@ export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; node
       {start && <ScreenSize position={start}><mesh raycast={noRaycast}><boxGeometry args={[7, 7, 7]} /><meshBasicMaterial color={PREVIEW} /></mesh></ScreenSize>}
       {hover.cell && <Line points={[...hover.cell, hover.cell[0]]} color={PREVIEW} lineWidth={3} transparent opacity={0.7} raycast={noRaycast} />}
       {hover.bay && <Line points={hover.bay} color={PREVIEW} lineWidth={4} transparent opacity={0.6} raycast={noRaycast} />}
+      {/* A column seen end-on in a plan: a marker where it will stand. */}
+      {tool === 'quickColumn' && mode.kind === 'plan' && hover.bay && <ScreenSize position={hover.bay[1]}><mesh raycast={noRaycast}><boxGeometry args={[9, 9, 9]} /><meshBasicMaterial color={PREVIEW} transparent opacity={0.6} /></mesh></ScreenSize>}
       {hover.snap && (
         <ScreenSize position={hover.snap.p}>
           <Line points={[[-7, -7, 0], [7, -7, 0], [7, 7, 0], [-7, 7, 0], [-7, -7, 0]]} color={SNAP_COLOR[hover.snap.kind]} lineWidth={2} raycast={noRaycast} />

@@ -148,7 +148,7 @@ if (want('matFoundation-card')) {
 }
 
 // The other foundation templates: bearing pressure after the run (the last step); the precast frame as drawn.
-for (const [title, name, bearing, out] of [['Precast portal frame', 'precastFrame', false, 0], ['Spread footings', 'spreadFootings', true, 0], ['Core on a footing', 'coreFooting', true, 1], ['Strap footing', 'strapFooting', true, 2], ['Wall on a pad footing', 'wallFooting', true, 2], ['Multi-span beam', 'beam', 'M', 0], ['Concentrically braced frame', 'cbf', false, 1], ['Eccentrically braced frame', 'ebf', false, 1], ['Flat plate', 'flatPlate', false, 0]]) {
+for (const [title, name, bearing, out] of [['Precast portal frame', 'precastFrame', false, 0], ['Spread footings', 'spreadFootings', true, 0], ['Core on a footing', 'coreFooting', true, 1], ['Strap footing', 'strapFooting', true, 2], ['Wall on a pad footing', 'wallFooting', true, 2], ['Multi-span beam', 'beam', 'M', 0], ['Concentrically braced frame', 'cbf', false, 1], ['Eccentrically braced frame', 'ebf', false, 1], ['Flat plate', 'flatPlate', false, 0], ['Irregular slab', 'irregularSlab', false, 0]]) {
   if (!want(`${name}-card`)) continue
   const { ctx, page } = await studio(title)
   await hide(page, ['Supports', 'Ground', 'Grids', 'Levels', ...(bearing ? [] : ['Extrude'])])
