@@ -17,6 +17,46 @@ type ChangelogItem = {
 
 const CHANGELOG_ITEMS: ChangelogItem[] = [
   {
+    version: 'v0.9.0',
+    date: 'December 3, 2026',
+    title: 'Slabs, Soil and Section Cuts',
+    subtitle: 'Draw a slab as one outline, put it on soil, and slice through the results.',
+    content: (
+      <>
+        <p>You can now draw a slab or wall as a single area (any outline, with openings) and PySees meshes it when the model runs. Areas that meet share their mesh lines, and beams and columns that touch them are split to match, so floor plates no longer need to be meshed by hand.</p>
+        <p>For foundations, areas, shells and beams can sit on soil springs (compression-only for lift-off), with a bearing pressure contour in the results. The results also gain load combinations and envelopes, section cuts drawn in the viewport, and a member detail panel for forces and deflection along any beam. Several new templates cover foundations, braced frames and slabs.</p>
+      </>
+    ),
+    new: [
+      'Area objects: draw a slab or wall outline (openings included) and it is meshed for you when the model runs',
+      'Soil springs on areas, shells and members, with a bearing pressure contour',
+      'Load combinations and envelopes, plus an NBC 2020 combination generator',
+      'Section cuts: draw a line in a plan or elevation and get the forces across it, plotted over every step',
+      'Member detail panel: N, V, M and deflection along a beam-column',
+      'Draw walls in plan from a line, and place columns at any point (no grid needed)',
+      'Copy / replicate to the stories you pick',
+      'New templates: mat foundation, spread footings, core on a footing, strap footing, wall footing, precast portal frame, multi-span beam, braced frames, flat plate and an irregular slab traced from a real floor plan',
+      'Right-click menu in the viewport, select by type, property, material or story',
+      'Assignments panel listing the loads, supports and springs on the selection',
+      'Mesh selected shells (n × n or a target size), merge shells into an area, or explode one back out',
+      'A verification page comparing every solver case against OpenSees',
+    ],
+    updates: [
+      'Every ribbon command has a hotkey and a key tip (tap Alt), and you can repeat the last action with Ctrl+.',
+      'Looped playback eases back to the first step instead of jumping',
+      'Hovering a shell shows its results; contours work on area models, including displacement contours',
+      'Stud walls: move and resize openings in the viewport, interior posts',
+      'Joist floors: TJI and custom joists, joists at any angle as elements, and an error when load would be lost',
+      'The template picker is grouped into sections, with pictures for each',
+      'Run with F5 and clear results from the Results tab',
+    ],
+    bugs: [
+      'Selecting an area with openings no longer draws stray lines from its corner to the openings',
+      'Tower template beams now bend about their strong axis under gravity',
+      'Tiny round-off values in the member detail panel show as zero',
+    ],
+  },
+  {
     version: 'v0.8.0',
     date: 'November 25, 2026',
     title: 'Light-Frame Wood',

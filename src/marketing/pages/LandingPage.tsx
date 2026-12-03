@@ -9,11 +9,23 @@ import heroTemplates from '@/marketing/assets/hero-templates.webp'
 import heroMoment from '@/marketing/assets/hero-moment-diagram.webp'
 import heroDeformed from '@/marketing/assets/hero-deformed-shape.webp'
 import heroMode from '@/marketing/assets/hero-mode-shape.gif'
+import heroFoundation from '@/marketing/assets/hero-foundation.webp'
+import heroSlab from '@/marketing/assets/hero-irregular-slab.webp'
+import heroTower from '@/marketing/assets/hero-tower.webp'
+import heroExtruded from '@/marketing/assets/hero-extruded.webp'
+import heroSection from '@/marketing/assets/hero-section.webp'
+import heroMomentCurvature from '@/marketing/assets/hero-moment-curvature.webp'
 import { Link } from 'react-router-dom'
 
 export function LandingPage() {
   const heroShots = [
+    { src: heroFoundation, thumbAlt: 'PySees Studio showing the bearing pressure under a mat foundation on soil springs, with the analysis blocks and results table' },
+    { src: heroSlab, thumbAlt: 'Deflection contour of an irregular two-way slab on blade columns and a stair core, meshed automatically' },
+    { src: heroTower, thumbAlt: 'A 20-storey flat-slab tower with a shear wall core in the extruded view' },
     { src: hero1, thumbAlt: 'PySees Studio with a 3D frame model, the model panel and command forms' },
+    { src: heroExtruded, thumbAlt: 'Columns, drop beams and a slab drawn at their real section sizes in the extruded view' },
+    { src: heroSection, thumbAlt: 'Fiber section editor with reinforcing bars and a meshed concrete patch' },
+    { src: heroMomentCurvature, thumbAlt: 'Moment–curvature curve of a reinforced concrete section under axial load' },
     { src: heroTemplates, thumbAlt: 'PySees new-model dialog with template previews' },
     { src: '/material_preview.gif', thumbAlt: 'Animated hysteresis loop in the PySees material preview' },
     { src: heroMoment, thumbAlt: 'Bending moment diagrams on a 2D frame' },
@@ -34,10 +46,10 @@ export function LandingPage() {
           <div className="mt-7 flex flex-wrap gap-3">
             <Button size="lg" render={<Link to="/studio">Open Studio</Link>} />
           </div>
-          <div className="mt-8 flex flex-wrap gap-3">
+          <div className="mt-8 flex flex-wrap gap-2.5">
             {heroShots.map((shot, idx) => (
               <button key={shot.src} type="button" aria-label={shot.thumbAlt} aria-pressed={activeShot === idx} onClick={() => setActiveShot(idx)} className={`overflow-hidden rounded-xl border bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${activeShot === idx ? 'border-sky-500 shadow-sm' : 'border-slate-200'}`}>
-                <img src={shot.src} alt="" width={144} height={80} loading={idx === 0 ? undefined : 'lazy'} decoding="async" className="h-16 w-28 object-cover md:h-20 md:w-36" />
+                <img src={shot.src} alt="" width={96} height={72} loading={idx === 0 ? undefined : 'lazy'} decoding="async" className="h-14 w-[4.5rem] object-cover object-top md:h-[4.5rem] md:w-24" />
               </button>
             ))}
           </div>

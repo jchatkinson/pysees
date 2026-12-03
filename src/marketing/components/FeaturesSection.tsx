@@ -17,6 +17,8 @@ const FEATURE_GROUPS: FeatureGroup[] = [
     items: [
       { title: 'In-Browser Analysis', detail: 'A built-in solver runs your model in a background worker, with no server and no local install. It is checked against OpenSees on the same models.' },
       { title: '2D and 3D Models', detail: 'Elastic and fiber-section beam-columns, trusses and MITC4/DKGT shells, with nodal, element, self-weight and pressure loads.' },
+      { title: 'Slabs and Walls as Areas', detail: 'Draw a slab or wall as one outline with its openings; it is meshed when the model runs, matched to the walls, beams and columns it meets.' },
+      { title: 'Foundations on Soil', detail: 'Mats, footings and grade beams on Winkler springs, compression-only if they can lift off, with a bearing pressure contour.' },
       { title: 'Live Material Preview', detail: 'Drive any uniaxial material through a monotonic, cyclic or custom strain protocol and watch the hysteresis, with a fiber section editor alongside.' },
     ],
   },
@@ -26,6 +28,7 @@ const FEATURE_GROUPS: FeatureGroup[] = [
     description: 'Results are stored in your browser and read step by step, so large analyses stay responsive.',
     items: [
       { title: 'Results Viewing', detail: 'Animated deformed shapes, shear/moment/torsion/axial diagrams in the members’ local axes, shell stress contours and step playback.' },
+      { title: 'Combinations and Section Cuts', detail: 'Load combinations and envelopes (with an NBC 2020 generator), forces across a cut drawn in plan or elevation, and N, V, M and deflection along any member.' },
       { title: 'Plots, Tables and Reports', detail: 'Chart any recorded response, filter and sort data tables, and save plots to a report that regenerates when the model re-runs.' },
       { title: 'OpenSeesPy and Tcl Round Trip', detail: 'Export readable OpenSeesPy scripts, or import an existing OpenSeesPy or Tcl script into the editor.' },
     ],
