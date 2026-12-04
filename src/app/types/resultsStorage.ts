@@ -126,8 +126,9 @@ export type StorageRequest =
   | { type: 'queryJointDisplacements'; requestId: string; runId: string; kind?: RecorderKind }
   | { type: 'getRunLayout'; requestId: string; runId: string }
   | { type: 'queryBlock'; requestId: string; runId: string; sample: number }
-  /** Max |value| per kind/label; with `firstSample`/`lastSample` (inclusive) only over those steps — one case's extents. */
-  | { type: 'queryRunExtents'; requestId: string; runId: string; firstSample?: number; lastSample?: number }
+  /** Max |value| per kind/label; with `firstSample`/`lastSample` (inclusive) only over those steps — one case's extents — and with
+   * `kinds` only for those recorder kinds. */
+  | { type: 'queryRunExtents'; requestId: string; runId: string; firstSample?: number; lastSample?: number; kinds?: RecorderKind[] }
   | { type: 'queryColumns'; requestId: string; runId: string; columns: number[] }
 
 // Every reply carries the requestId of the StorageRequest it answers. `storageError` can be
@@ -148,6 +149,7 @@ export type StorageReply =
   /** The block containing `sample`, or null if none does. `data` is transferred, not cloned. */
   | { type: 'queryBlockResult'; requestId: string; runId: string; block: ResultBlock | null }
   | { type: 'queryRunExtentsResult'; requestId: string; runId: string; extents: RunExtents }
-  /** Every step's value of each requested row index (`columns[i]` -> `data[i]`), plus the pseudo-time and stage index of each step. All buffers are transferred. */
+  /** Every step's value of each requested row index (`columns[i]` -> `data[i]`), plus the pseudo-time and stage index of each step
+   * (with no columns, read from the per-block timeline without loading block data). All buffers are transferred. */
   | { type: 'queryColumnsResult'; requestId: string; runId: string; sampleCount: number; pseudoTime: Float64Array; stage: Uint16Array; data: Float64Array[] }
   | { type: 'storageError'; requestId: string; runId: string; detail: string }

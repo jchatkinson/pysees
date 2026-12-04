@@ -1,11 +1,13 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useModalResults } from '@/app/lib/resultsStorage/useModalResults'
 import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
 import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
 import { modeTranslationPeak, nodeRows, readModeShape } from '@/app/lib/modal'
-import { autoModeScale, autoScale, modelMetrics } from '@/app/lib/resultsScale'
+import { autoModeScale, autoScale, extentKinds, modelMetrics } from '@/app/lib/resultsScale'
+import { rowExtents } from '@/app/lib/combos'
+import type { RunExtents } from '@/app/types/resultsStorage'
 import type { DisplayBuffers } from './displayBuffers'
 import { createNodeDisplacements, displaceNodes, fillDeformedSegments, nodeValueLabels, readNodeDisplacements } from './displaced'
 import { fillDiagram } from './diagrams'
@@ -58,6 +60,20 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
   const blendedRow = useMemo(() => (source ? new Float64Array(source.layout.stride) : null), [source])
   const diagramArrays = useMemo(() => ({ fill: buffers.diagramFill, fillColor: buffers.diagramFillColor, lines: buffers.diagramLines }), [buffers])
 
+  // The case's extents for autoscale, read in the background (a scan of the case's stored steps, for the shown kind only). Until
+  // they arrive the shown step is scaled by its own values, so the first drawing never waits on the scan; a manual scale needs none.
+  const scaleKey = type === 'none' || type === 'mode' ? null : type === 'contour' ? 'deformed' : type
+  const extentsKey = source && scaleKey && manualScale === null ? `${query.key}|${first}:${last}|${scaleKey}` : null
+  const [caseExtents, setCaseExtents] = useState<{ key: string; value: RunExtents } | null>(null)
+  useEffect(() => {
+    if (!extentsKey || !source || !scaleKey) return
+    let live = true
+    query.extents(source, first === undefined || last === undefined ? undefined : { first, last }, extentKinds(scaleKey))
+      .then((value) => { if (live) setCaseExtents({ key: extentsKey, value }) }).catch(() => {})
+    return () => { live = false }
+  }, [extentsKey, source, scaleKey, query, first, last])
+  const extents = caseExtents?.key === extentsKey ? caseExtents.value : null
+
   useEffect(() => {
     if (type === 'mode') return // drawn by the mode-shape effect below
     if (type !== 'contour') setContourRange(null)
@@ -65,12 +81,12 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
     let live = true
     // Smooth playback sits between two steps (the next one, or the first while a loop returns): blend their rows (linear in every recorded column).
     const next = stepFrac > 0 && blendedRow && !query.pick ? query.frame(source, stepTo ?? step + 1) : Promise.resolve(null)
-    Promise.all([query.frame(source, step), next, query.extents(source, first === undefined || last === undefined ? undefined : { first, last })]).then(([frame, nextFrame, extents]) => {
+    Promise.all([query.frame(source, step), next]).then(([frame, nextFrame]) => {
       if (!live) return
       if (!frame) { buffers.reset(); buffers.resetDiagram(); return }
       const row = nextFrame && blendedRow ? blendRows(frame.row, nextFrame.row, stepFrac, blendedRow) : frame.row
       // A contour on the undeformed geometry is the same drawing at scale 0.
-      const scale = type === 'contour' && !contourDeformed ? 0 : manualScale ?? autoScale(type === 'contour' ? 'deformed' : type, extents, metrics, walls)
+      const scale = type === 'contour' && !contourDeformed ? 0 : manualScale ?? autoScale(type === 'contour' ? 'deformed' : type, extents ?? rowExtents(source.layout, [row]), metrics, walls)
       if (type === 'deformed' || type === 'contour') {
         readNodeDisplacements(index, source.layout, row, nodeDisplacements)
         displaceNodes(index, nodeDisplacements, scale, buffers.nodePositions)
@@ -90,13 +106,15 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
         buffers.reset()
         buffers.publishDiagram(fillDiagram(index, source.layout, row, type, scale, diagramArrays, walls))
       }
+      // For timing tools (scripts/perf-e2e.mjs): a step's result is drawn.
+      performance.mark('pysees:result-drawn')
       // Member forces for the extruded framing's colours (axial view, members mode).
       buffers.publishWallMembers(type === 'axial' && walls === 'members'
         ? new Map(index.studWalls.flatMap((w) => { const id = index.elementIds[w.e], c = source.layout.columns.studWall.get(id); return c ? [[id, readWallMembers(c.labels, (k) => row[c.offset + k])] as [number, WallMemberForce[]]] : [] }))
         : null)
     }).catch(() => { if (live) { buffers.reset(); buffers.resetDiagram(); buffers.publishWallMembers(null) } })
     return () => { live = false }
-  }, [index, buffers, source, type, step, stepFrac, stepTo, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, first, last, contour, contourDeformed, contourValues, setContourRange, walls, query])
+  }, [index, buffers, source, type, step, stepFrac, stepTo, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, extents, contour, contourDeformed, contourValues, setContourRange, walls, query])
 
   // Mode shapes: the stored shape scaled by cos(phase), through the same deformed-shape drawing as a step's displacements.
   useEffect(() => {

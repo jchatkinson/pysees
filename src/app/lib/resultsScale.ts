@@ -1,5 +1,5 @@
 import type { Model } from '@/app/types/model'
-import type { RunExtents } from '@/app/types/resultsStorage'
+import type { RecorderKind, RunExtents } from '@/app/types/resultsStorage'
 import type { ScaleKey } from '@/app/types/resultsView'
 import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 
@@ -68,6 +68,11 @@ const WALL_DIAGRAM_FRACTION = 0.25
 const NOISE = 1e-6
 /** Stud-wall pier values bounding what each view draws: P by the wall's base axial force, V by its base shear, M by base and pier moments. */
 const WALL_PEAKS = { axial: /^axial$/, shear: /^shear$/, moment: /^moment$|moment(Base|Top)$/ }
+
+/** The recorder kinds `autoScale(key, ...)` reads, so extents need only scan those columns. */
+export function extentKinds(key: Exclude<ScaleKey, 'mode'>): RecorderKind[] {
+  return key === 'deformed' ? ['disp'] : ['force', 'studWall']
+}
 
 /** Scale (world units per result unit) that draws the run's peak value at a readable size. */
 export function autoScale(key: Exclude<ScaleKey, 'mode'>, extents: RunExtents | null, metrics: ModelMetrics, walls: WallResultsMode = 'wall'): number {

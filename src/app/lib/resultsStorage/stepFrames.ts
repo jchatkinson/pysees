@@ -156,11 +156,16 @@ export class StepFrameSource {
     return request
   }
 
-  /** Max |value| per kind/label over the whole run, or over one case's steps (`range`, inclusive), computed once per range — what autoscale reads. */
-  extents(range?: { first: number; last: number }): Promise<RunExtents> {
-    const key = range ? `${range.first}:${range.last}` : 'all'
+  /** Max |value| per kind/label over the whole run, or over one case's steps (`range`, inclusive), for the recorder `kinds` (default
+   * all), computed once per range and kinds — what autoscale reads. */
+  extents(range?: { first: number; last: number }, kinds?: RecorderKind[]): Promise<RunExtents> {
+    const key = `${range ? `${range.first}:${range.last}` : 'all'}|${kinds?.join(',') ?? '*'}`
     let promise = this.extentsByRange.get(key)
-    if (!promise) { promise = queryRunExtents(this.runId, range).then((r) => r.extents); this.extentsByRange.set(key, promise) }
+    if (!promise) {
+      promise = queryRunExtents(this.runId, range, kinds).then((r) => r.extents)
+      promise.catch(() => this.extentsByRange.delete(key))
+      this.extentsByRange.set(key, promise)
+    }
     return promise
   }
 

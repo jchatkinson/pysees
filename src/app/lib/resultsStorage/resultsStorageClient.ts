@@ -82,8 +82,8 @@ export function queryColumns(runId: string, columns: number[]) {
   return send<Extract<StorageReply, { type: 'queryColumnsResult' }>>({ type: 'queryColumns', requestId: nextRequestId(), runId, columns })
 }
 
-export function queryRunExtents(runId: string, range?: { first: number; last: number }) {
-  return send<Extract<StorageReply, { type: 'queryRunExtentsResult' }>>({ type: 'queryRunExtents', requestId: nextRequestId(), runId, firstSample: range?.first, lastSample: range?.last })
+export function queryRunExtents(runId: string, range?: { first: number; last: number }, kinds?: RecorderKind[]) {
+  return send<Extract<StorageReply, { type: 'queryRunExtentsResult' }>>({ type: 'queryRunExtents', requestId: nextRequestId(), runId, firstSample: range?.first, lastSample: range?.last, kinds })
 }
 
 /** Hands one side of a `MessageChannel` to the storage worker (see resultsStorageWorker.ts's

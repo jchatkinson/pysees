@@ -301,13 +301,14 @@ export class WasmSession {
     }
     /**
      * See `input_v1::Session::advance`. Returns a `{ done, stageComplete, stepsTaken,
-     * loadFactor, error, recorderBatches, bulkBatches, ... }` object. `recorderBatches` holds only the samples
-     * this call produced (results-storage-indexeddb.md's `recorderBatch`, one entry per
-     * recorder that recorded this call), not the whole run's history. There is no separate
-     * "samples so far" accessor: a caller that needs the full history accumulates these
-     * batches itself, same as the planned results-storage worker will. `bulkBatches` carry their
-     * `progress` and `values` as `Float64Array`s, each on its own buffer, so a worker can
-     * transfer them to the main thread without a copy.
+     * loadFactor, error, recorderSamples, bulkBatches, ... }` object. `recorderSamples` holds only the
+     * scalar samples this call produced (results-storage-indexeddb.md's `recorderBatch`es, packed into one
+     * object of typed arrays), not the whole run's history. There is no separate "samples so far"
+     * accessor: a caller that needs the full history accumulates them itself. `recorderSamples`' arrays
+     * and each of `bulkBatches`' `progress` and `values` are typed arrays, each on its own buffer, so a
+     * worker can transfer them to the main thread without a copy. One JS object per call, whatever the
+     * recorder count: an object (or array) per recorder or per sample costs more than the analysis with
+     * tens of thousands of recorders.
      * @param {number} step_budget
      * @returns {StepOutcome}
      */
@@ -599,6 +600,10 @@ function __wbg_get_imports() {
             const ret = new Float64Array(getArrayF64FromWasm0(arg0, arg1));
             return ret;
         },
+        __wbg_new_from_slice_a500ec81601be48f: function(arg0, arg1) {
+            const ret = new Uint32Array(getArrayU32FromWasm0(arg0, arg1));
+            return ret;
+        },
         __wbg_next_95053e306b1c3aed: function(arg0) {
             const ret = arg0.next;
             return ret;
@@ -750,6 +755,11 @@ function getArrayF64FromWasm0(ptr, len) {
     return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
 }
 
+function getArrayU32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
@@ -773,6 +783,14 @@ function getFloat64ArrayMemory0() {
 
 function getStringFromWasm0(ptr, len) {
     return decodeText(ptr >>> 0, len);
+}
+
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
+        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+    }
+    return cachedUint32ArrayMemory0;
 }
 
 let cachedUint8ArrayMemory0 = null;
@@ -882,6 +900,7 @@ function __wbg_finalize_init(instance, module) {
     wasmModule = module;
     cachedDataViewMemory0 = null;
     cachedFloat64ArrayMemory0 = null;
+    cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

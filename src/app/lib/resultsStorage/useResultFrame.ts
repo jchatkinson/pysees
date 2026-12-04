@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useAppStore } from '@/app/store/useAppStore'
-import type { RunExtents } from '@/app/types/resultsStorage'
+import type { RecorderKind, RunExtents } from '@/app/types/resultsStorage'
 import { resolveComboPick, type ComboPick, type LoadCombo } from '@/app/types/combos'
 import { combineRows, envelopeRow, rowExtents } from '@/app/lib/combos'
 import type { StepFrame, StepFrameSource } from './stepFrames'
@@ -56,8 +56,8 @@ export interface ResultFrameQuery {
   pick: ComboPick | null
   /** The shown step's row (or its change over the case), or the combination's. May be a view into the block cache: slice it to hold it. */
   frame: (source: StepFrameSource, step: number) => Promise<StepFrame | null>
-  /** Autoscale extents: the case's steps, or the combination's rows (both sides of an envelope). */
-  extents: (source: StepFrameSource, range?: { first: number; last: number }) => Promise<RunExtents>
+  /** Autoscale extents: the case's steps, or the combination's rows (both sides of an envelope); a case's only for `kinds` when given. */
+  extents: (source: StepFrameSource, range?: { first: number; last: number }, kinds?: RecorderKind[]) => Promise<RunExtents>
 }
 
 /** What every results view reads a row through: a step of the shown case (with "Case only"), or a load combination / envelope. */
@@ -79,7 +79,7 @@ export function useResultFrame(): ResultFrameQuery {
     return {
       key: `${runId}|${base}`, pick: null,
       frame: (source, step) => source.getSince(step, base),
-      extents: (source, range) => source.extents(range),
+      extents: (source, range, kinds) => source.extents(range, kinds),
     }
   }, [runId, comboKey, comboSet, base])
 }
