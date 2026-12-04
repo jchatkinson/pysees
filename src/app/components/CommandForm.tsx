@@ -130,7 +130,7 @@ export function CommandFormBody({
           ))}
           {damping && ['Anchor periods', 'Modal periods'].includes(String(values.dampingMode)) && (
             <p className="text-xs text-muted-foreground" role="status">
-              {damping.error ?? (damping.modalAnchors ? `T${damping.modalAnchors.mode1} and T${damping.modalAnchors.mode2} will be solved from the model at the start of this earthquake; damping ${(damping.modalAnchors.ratio * 100).toPrecision(3)}% at both anchors.` : `ω₁ = ${damping.omega1!.toPrecision(5)} rad/s · ω₂ = ${damping.omega2!.toPrecision(5)} rad/s. αM = ${damping.alphaM.toPrecision(5)} 1/s · βK = ${damping.betaK.toPrecision(5)} s.`)}
+              {damping.error ?? (damping.modalAnchors ? `T${damping.modalAnchors.mode1} and T${damping.modalAnchors.mode2} will be solved from the model at the start of this earthquake; damping ${(damping.modalAnchors.ratio * 100).toPrecision(3)}% at both anchors.` : `ω₁ = ${damping.omega1!.toPrecision(5)} rad/s · ω₂ = ${damping.omega2!.toPrecision(5)} rad/s. αM = ${damping.alphaM.toPrecision(5)} 1/s · ${damping.stiffness === 'committed' ? `βKcomm = ${damping.betaKComm.toPrecision(5)}` : `βK = ${damping.betaK.toPrecision(5)}`} s.`)}
             </p>
           )}
           {extra?.({ values, setValue })}
@@ -529,7 +529,7 @@ export function CommandForm() {
       )
     }
     const initial = selectedAnalysisCommand.type === 'ANALYSIS_BLOCK'
-      ? { ...selectedAnalysisCommand.params, ...(selectedAnalysisCommand.blockId === 'run-earthquake-analysis' && selectedAnalysisCommand.params.dampingMode === undefined ? { dampingMode: 'Coefficients' } : {}) }
+      ? { ...selectedAnalysisCommand.params, ...(selectedAnalysisCommand.blockId === 'run-earthquake-analysis' && selectedAnalysisCommand.params.dampingMode === undefined ? { dampingMode: 'Coefficients' } : {}), ...(selectedAnalysisCommand.blockId === 'run-earthquake-analysis' && selectedAnalysisCommand.params.dampingStiffness === undefined ? { dampingStiffness: 'Current' } : {}) }
       : selectedAnalysisCommand.values
     return (
       <div className="flex flex-col h-full min-h-0 overflow-hidden">

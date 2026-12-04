@@ -18,7 +18,9 @@ function printCall(c: Call, lang: ScriptLanguage, depth: number): string[] {
   for (const b of c.before ?? []) out.push(...printCall(b, lang, depth))
   if (c.comment) out.push(`${pad}# ${c.comment}`)
   if (c.fn === 'rayleighFromModes') {
-    const [mode1, mode2, ratio] = c.args.map(Number)
+    const [mode1, mode2, ratio] = c.args.slice(0, 3).map(Number)
+    // OpenSees `rayleigh alphaM betaK betaKinit betaKcomm`: the anchored beta goes in betaK or betaKcomm.
+    const committed = c.args[3] === 'committed'
     if (![mode1, mode2].every((v) => Number.isInteger(v) && v > 0) || !Number.isFinite(ratio) || ratio < 0 || ratio > 1) throw new Error('Invalid modal damping anchors')
     const count = Math.max(mode1, mode2)
     const lines = lang === 'py' ? [
@@ -27,14 +29,14 @@ function printCall(c: Call, lang: ScriptLanguage, depth: number): string[] {
       `if not all(0 < value < 1e300 for value in (_pysees_damping_eigen[${mode1 - 1}], _pysees_damping_eigen[${mode2 - 1}])): raise ValueError('Requested damping modes must have finite positive eigenvalues')`,
       `_pysees_damping_w1 = _pysees_damping_eigen[${mode1 - 1}] ** 0.5`,
       `_pysees_damping_w2 = _pysees_damping_eigen[${mode2 - 1}] ** 0.5`,
-      `ops.rayleigh(2 * ${ratio} * _pysees_damping_w1 * _pysees_damping_w2 / (_pysees_damping_w1 + _pysees_damping_w2), 2 * ${ratio} / (_pysees_damping_w1 + _pysees_damping_w2), 0, 0)`,
+      `ops.rayleigh(2 * ${ratio} * _pysees_damping_w1 * _pysees_damping_w2 / (_pysees_damping_w1 + _pysees_damping_w2), ${committed ? '0, 0, ' : ''}2 * ${ratio} / (_pysees_damping_w1 + _pysees_damping_w2)${committed ? '' : ', 0, 0'})`,
     ] : [
       `# Resolve T${mode1} and T${mode2} from the current model state for Rayleigh damping.`,
       `set _pysees_damping_eigen [eigen -fullGenLapack ${count}]`,
       `if {!([lindex $_pysees_damping_eigen ${mode1 - 1}] > 0 && [lindex $_pysees_damping_eigen ${mode1 - 1}] < 1e300 && [lindex $_pysees_damping_eigen ${mode2 - 1}] > 0 && [lindex $_pysees_damping_eigen ${mode2 - 1}] < 1e300)} {error "Requested damping modes must have finite positive eigenvalues"}`,
       `set _pysees_damping_w1 [expr {sqrt([lindex $_pysees_damping_eigen ${mode1 - 1}])}]`,
       `set _pysees_damping_w2 [expr {sqrt([lindex $_pysees_damping_eigen ${mode2 - 1}])}]`,
-      `rayleigh [expr {2 * ${ratio} * $_pysees_damping_w1 * $_pysees_damping_w2 / ($_pysees_damping_w1 + $_pysees_damping_w2)}] [expr {2 * ${ratio} / ($_pysees_damping_w1 + $_pysees_damping_w2)}] 0 0`,
+      `rayleigh [expr {2 * ${ratio} * $_pysees_damping_w1 * $_pysees_damping_w2 / ($_pysees_damping_w1 + $_pysees_damping_w2)}] ${committed ? '0 0 ' : ''}[expr {2 * ${ratio} / ($_pysees_damping_w1 + $_pysees_damping_w2)}]${committed ? '' : ' 0 0'}`,
     ]
     return [...out, `${pad}# PySees: modal damping begin`, ...lines.map((line) => pad + line), `${pad}# PySees: modal damping end`]
   }

@@ -31,9 +31,15 @@ keywords: earthquake transient ground motion newmark damping rayleigh time histo
 |---|---|
 | Modal periods | Two named modes (such as T1 and T3) and a damping percentage |
 | Anchor periods | Two periods and a damping percentage |
-| Coefficients | `alphaM` and `betaK`, with C = αM·M + βK·K on the current stiffness |
+| Coefficients | `alphaM`, `betaK` and `betaKcomm`, with C = αM·M + βK·K<sub>current</sub> + βKcomm·K<sub>committed</sub> |
 
 The form shows the solved periods, or an error if they cannot be found. Modal damping needs mass and enough modes.
+
+With modal or anchor periods, **Stiffness-proportional term** picks the stiffness the βK term multiplies.
+**Committed** (the default, OpenSees `betaKcomm`) uses the tangent at the start of each step. **Current**
+(`betaK`) uses the trial tangent, which jumps when a fiber cracks, yields or unloads; in nonlinear models
+that can stop Newton from converging. For a linear model the two give the same result. Initial-stiffness
+damping (`betaKinit`) is not supported.
 
 > [!WARNING]
 > Displacement and velocity time series, initial velocities and loads inside the pattern are not supported in Carapace earthquake stages. The acceleration series must be present.

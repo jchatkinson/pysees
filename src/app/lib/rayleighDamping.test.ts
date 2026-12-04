@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rayleighDamping } from './rayleighDamping'
+import { rayleighDamping, rayleighDampingSpec } from './rayleighDamping'
 
 describe('Rayleigh anchor periods', () => {
   it.each([[1, .2], [.2, 1], [1, 1]])('gives 5 percent damping at periods %s and %s', (period1, period2) => {
@@ -31,5 +31,27 @@ describe('Rayleigh anchor periods', () => {
     { period1: 1, period2: .2, dampingPercent: '' }, { period1: 1e308, period2: 1e308 }])('rejects invalid inputs %j', (params) => {
     const d = rayleighDamping({ ...params, dampingMode: 'Anchor periods' })
     expect(d.error).toBeTruthy(); expect(d.alphaM).toBeNaN(); expect(d.betaK).toBeNaN()
+  })
+})
+
+describe('Rayleigh stiffness term', () => {
+  it('puts the anchored beta on the committed tangent when asked, and keeps legacy blocks on the current one', () => {
+    const current = rayleighDamping({ dampingMode: 'Anchor periods', period1: 1, period2: .2, dampingPercent: 5 })
+    const committed = rayleighDamping({ dampingMode: 'Anchor periods', period1: 1, period2: .2, dampingPercent: 5, dampingStiffness: 'Committed' })
+    expect(current).toMatchObject({ stiffness: 'current', betaKComm: 0 })
+    expect(committed).toMatchObject({ stiffness: 'committed', alphaM: current.alphaM, betaK: 0, betaKComm: current.betaK })
+  })
+  it('marks committed modal anchors and leaves current ones as before', () => {
+    const params = { dampingMode: 'Modal periods', modalPeriod1: 'T1', modalPeriod2: 'T3', dampingPercent: 5 }
+    expect(rayleighDampingSpec(params)).toEqual({ alphaM: 0, betaK: 0, modalAnchors: { mode1: 1, mode2: 3, ratio: .05 } })
+    expect(rayleighDampingSpec({ ...params, dampingStiffness: 'Committed' })).toEqual({ alphaM: 0, betaK: 0, modalAnchors: { mode1: 1, mode2: 3, ratio: .05, stiffness: 'committed' } })
+  })
+  it('emits only wire keys from coefficients', () => {
+    expect(rayleighDampingSpec({ dampingMode: 'Coefficients', alphaM: .1, betaK: 0, betaKComm: .002, period1: 1 })).toEqual({ alphaM: .1, betaK: 0, betaKComm: .002 })
+    expect(rayleighDampingSpec({ alphaM: .1, betaK: .002 })).toEqual({ alphaM: .1, betaK: .002 })
+    expect(rayleighDampingSpec({ dampingMode: 'Coefficients', alphaM: .1, betaK: 0, betaKInit: .003 })).toEqual({ alphaM: .1, betaK: 0, betaKInit: .003 })
+  })
+  it('rejects a negative committed coefficient', () => {
+    expect(rayleighDamping({ dampingMode: 'Coefficients', betaKComm: -1 }).error).toBeTruthy()
   })
 })

@@ -1,4 +1,4 @@
-import type { ModalDampingAnchors } from '@/app/lib/rayleighDamping'
+import type { RayleighDampingSpec } from '@/app/lib/rayleighDamping'
 // Target shape for the future pysees -> Carapace compiler (see docs/pysees-carapace-handoff.md).
 // Produced from AnalysisBlockDef.toStage()/toRecorders(), never stored in AnalysisHistory directly —
 // AnalysisCommand stays the authored/procedural representation used for script export.
@@ -18,7 +18,7 @@ export interface TransientSpec {
   dt: number
   nSteps: number
   patterns?: number[]
-  damping?: { alphaM: number; betaK: number; modalAnchors?: ModalDampingAnchors }
+  damping?: RayleighDampingSpec
   algorithm: AlgorithmKind
   convergence?: ConvergenceSpec
 }

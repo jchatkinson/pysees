@@ -39,5 +39,5 @@ describe('irregular slab template', () => {
     const deadEnd = run.stageOfStep.lastIndexOf(run.stageOfStep[0]), last = run.stageOfStep.length - 1
     expect(rz(deadEnd) / dead).toBeCloseTo(1, 4)
     expect((rz(last) - rz(deadEnd)) / (slabArea * 0.04)).toBeCloseTo(1, 4)
-  })
+  }, 60_000) // ~3.3 s alone (2000+ shells), past the 5 s default under the full parallel suite
 })

@@ -1161,12 +1161,15 @@ function compileStage(
   if (stage.kind === 'installSheathing') return { kind: 'installSheathing', id: stage.id }
   if (stage.kind === 'transient') {
     const c = stage.config
-    const damping = c.damping ?? { alphaM: 0, betaK: 0 }
     const error = (message: string) => diagnostics.push({ severity: 'error', message: `Stage "${stage.id}": ${message}`, commandIndex: -1 })
+    // OpenSees `rayleigh alphaM betaK betaKinit betaKcomm`. Carapace rejects unknown damping keys, so copy only the wire fields.
+    const d = c.damping ?? { alphaM: 0, betaK: 0 }
+    const damping: W.RayleighDampingSpec = { alphaM: d.alphaM, betaK: d.betaK, ...(d.betaKComm !== undefined ? { betaKComm: d.betaKComm } : {}), ...(d.modalAnchors ? { modalAnchors: { mode1: d.modalAnchors.mode1, mode2: d.modalAnchors.mode2, ratio: d.modalAnchors.ratio, ...(d.modalAnchors.stiffness ? { stiffness: d.modalAnchors.stiffness } : {}) } } : {}) }
+    if (d.betaKInit !== undefined && d.betaKInit !== 0) error('Initial-stiffness Rayleigh damping (betaKinit) is not supported by Carapace. Use betaKcomm (committed stiffness) or betaK instead.')
     if (!Number.isFinite(c.dt) || c.dt <= 0 || !Number.isInteger(c.nSteps) || c.nSteps <= 0) error('dt must be positive and steps must be a positive integer.')
     if (c.integrator.gamma !== 0.5 || c.integrator.beta !== 0.25) error('Carapace supports Newmark gamma=0.5, beta=0.25 only.')
-    if ([damping.alphaM, damping.betaK].some((v) => !Number.isFinite(v) || v < 0)) error('Damping coefficients must be finite and nonnegative.')
-    if (damping.modalAnchors && (![damping.modalAnchors.mode1, damping.modalAnchors.mode2].every((v) => Number.isInteger(v) && v > 0 && v <= 0xffffffff) || !Number.isFinite(damping.modalAnchors.ratio) || damping.modalAnchors.ratio < 0 || damping.modalAnchors.ratio > 1)) error('Modal damping anchors require positive mode numbers and a ratio between 0 and 1.')
+    if ([damping.alphaM, damping.betaK, damping.betaKComm ?? 0].some((v) => !Number.isFinite(v) || v < 0)) error('Damping coefficients must be finite and nonnegative.')
+    if (damping.modalAnchors && (![damping.modalAnchors.mode1, damping.modalAnchors.mode2].every((v) => Number.isInteger(v) && v > 0 && v <= 0xffffffff) || !Number.isFinite(damping.modalAnchors.ratio) || damping.modalAnchors.ratio < 0 || damping.modalAnchors.ratio > 1 || (damping.modalAnchors.stiffness !== undefined && !['current', 'committed'].includes(damping.modalAnchors.stiffness)))) error('Modal damping anchors require positive mode numbers, a ratio between 0 and 1 and a stiffness of current or committed.')
     const tags = c.patterns?.length ? c.patterns : [...model.patterns.values()].filter((p) => p.patternType === 'UniformExcitation').map((p) => p.id)
     const groundMotions: Extract<W.StageSpec, { kind: 'transient' }>['groundMotions'] = []
     for (const tag of new Set(tags)) {

@@ -3,7 +3,7 @@ import type { AnalysisCommand } from '@/app/types/analysisCommands'
 import type { ArgDef } from '@/app/types/schema'
 import type { CommandSchema } from '@/app/lib/commandSchemas'
 import type { AlgorithmKind, AnalysisStage, ConvergenceSpec, RecorderSpec } from '@/app/types/analysisSequence'
-import { rayleighDamping } from '@/app/lib/rayleighDamping'
+import { rayleighDamping, rayleighDampingSpec } from '@/app/lib/rayleighDamping'
 import { isShell } from '@/app/lib/commands/tables'
 
 export interface AnalysisBlockDef {
@@ -232,17 +232,20 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
         { kind: 'str', name: 'modalPeriod1', label: 'First modal period', defaultValue: 'T1', required: true },
         { kind: 'str', name: 'modalPeriod2', label: 'Second modal period', defaultValue: 'T3', required: true },
         { kind: 'float', name: 'dampingPercent', label: 'Damping at both anchors (%)', defaultValue: 5, required: true },
+        { kind: 'choice', name: 'dampingStiffness', label: 'Stiffness-proportional term', options: ['Committed', 'Current'], yields: { Committed: [], Current: [] }, defaultValue: 'Committed', description: 'Committed (OpenSees betaKcomm) uses the tangent at the start of each step; Current (betaK) uses the trial tangent, which jumps when fibers crack or yield and can stall Newton in nonlinear models. The two are the same for a linear model.' },
       ],
       'Anchor periods': [
         { kind: 'float', name: 'period1', label: 'First anchor period (e.g. T1), s', required: true },
         { kind: 'float', name: 'period2', label: 'Second anchor period (e.g. T3), s', required: true },
         { kind: 'float', name: 'dampingPercent', label: 'Damping at both anchors (%)', defaultValue: 5, required: true },
+        { kind: 'choice', name: 'dampingStiffness', label: 'Stiffness-proportional term', options: ['Committed', 'Current'], yields: { Committed: [], Current: [] }, defaultValue: 'Committed', description: 'Committed (OpenSees betaKcomm) uses the tangent at the start of each step; Current (betaK) uses the trial tangent, which jumps when fibers crack or yield and can stall Newton in nonlinear models. The two are the same for a linear model.' },
       ],
       Coefficients: [
         { kind: 'float', name: 'alphaM', label: 'Mass damping coefficient αM (1/s)', defaultValue: 0 },
         { kind: 'float', name: 'betaK', label: 'Current stiffness damping coefficient βK (s)', defaultValue: 0 },
+        { kind: 'float', name: 'betaKComm', label: 'Committed stiffness damping coefficient βKcomm (s)', defaultValue: 0 },
       ],
-    }, description: 'Use modal names such as T1 and T3 to solve periods at the start of this earthquake, enter known periods, or specify coefficients directly. Uses current stiffness: C = αM M + βK K.' },
+    }, description: 'Use modal names such as T1 and T3 to solve periods at the start of this earthquake, enter known periods, or specify coefficients directly. C = αM M + βK K_current + βKcomm K_committed.' },
     { kind: 'float', name: 'dt', label: 'Time Step (dt)', defaultValue: 0.01, required: true },
     { kind: 'int', name: 'nSteps', label: 'Num Steps', defaultValue: 1000, required: true },
     ...CONVERGENCE_SCHEMA,
@@ -254,8 +257,8 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
     ...convergenceOps(params),
     ops('setTime', [0]),
     ...(params.dampingMode === 'Modal periods'
-      ? [ops('rayleighFromModes', [rayleighDamping(params).modalAnchors?.mode1 ?? NaN, rayleighDamping(params).modalAnchors?.mode2 ?? NaN, rayleighDamping(params).modalAnchors?.ratio ?? NaN])]
-      : [ops('rayleigh', [rayleighDamping(params).alphaM, rayleighDamping(params).betaK, 0, 0])]),
+      ? [ops('rayleighFromModes', [rayleighDamping(params).modalAnchors?.mode1 ?? NaN, rayleighDamping(params).modalAnchors?.mode2 ?? NaN, rayleighDamping(params).modalAnchors?.ratio ?? NaN, rayleighDamping(params).stiffness])]
+      : [ops('rayleigh', [rayleighDamping(params).alphaM, rayleighDamping(params).betaK, rayleighDampingSpec(params).betaKInit ?? 0, rayleighDamping(params).betaKComm])]),
     ops('integrator', ['Newmark', 0.5, 0.25]),
     ops('analysis', ['Transient']),
     ops('analyze', [Math.trunc(Number(params.nSteps) || 1000), Number(params.dt) || 0.01]),
@@ -268,7 +271,7 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
       dt: Number(params.dt ?? 0.01),
       nSteps: Number(params.nSteps ?? 1000),
       patterns: blockPatternTags(params),
-      damping: { alphaM: rayleighDamping(params).alphaM, betaK: rayleighDamping(params).betaK, ...(rayleighDamping(params).modalAnchors ? { modalAnchors: rayleighDamping(params).modalAnchors } : {}) },
+      damping: rayleighDampingSpec(params),
       ...convergenceStage(params),
     },
   }),

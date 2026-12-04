@@ -558,13 +558,22 @@ export interface ArcStopSpec {
 }
 
 /**
- * Rayleigh damping (`C = alpha_m*M + beta_k*K`) — see
- * `core::RayleighDamping`'s doc comment. Use `alpha_m: 0.0, beta_k: 0.0`
- * for undamped (`core::RayleighDamping::NONE`).
+ * Rayleigh damping, OpenSees' `rayleigh alphaM betaK betaKinit betaKcomm`:
+ * `C = alpha_m*M + beta_k*K_t + beta_k_comm*K_c` (`K_t` the current tangent, `K_c` the tangent at the last
+ * committed state) — see `core::RayleighDamping`'s doc comment. Use `alpha_m: 0.0, beta_k: 0.0` for
+ * undamped (`core::RayleighDamping::NONE`).
  */
 export interface DampingSpec {
     alphaM: number;
     betaK: number;
+    /**
+     * OpenSees' `betaKinit` (initial-stiffness damping). Not supported yet: a nonzero value fails decoding.
+     */
+    betaKInit?: number;
+    /**
+     * OpenSees' `betaKcomm` (committed-stiffness damping; absent means 0).
+     */
+    betaKComm?: number;
     /**
      * Resolve these modal anchors from the current domain at transient-stage entry.
      */
@@ -795,6 +804,12 @@ export interface Expansion {
     input: CarapaceInputV1;
     map: ExpansionMap;
 }
+
+/**
+ * The stiffness a modally anchored Rayleigh beta multiplies: the current tangent (`betaK`) or the tangent at
+ * the last committed state (`betaKComm`).
+ */
+export type DampingStiffnessSpec = "current" | "committed";
 
 /**
  * The wall bears on its `base` stations through the plate sandwich: `kv` / `kh` per bearing position and the
@@ -1379,6 +1394,10 @@ export interface ModalDampingAnchors {
     mode1: number;
     mode2: number;
     ratio: number;
+    /**
+     * Which stiffness the anchored beta multiplies (absent means `current`).
+     */
+    stiffness?: DampingStiffnessSpec;
 }
 
 export interface ModelOutput {

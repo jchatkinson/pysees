@@ -11,6 +11,7 @@ import { compareRuns } from './comparison'
 import { opensesAvailable, runOpenSees } from './opensesRunner'
 import { importScript } from '@/app/lib/scriptImport'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
+import { CASES } from '@/app/lib/verification/cases'
 
 function fixture(ndm: 2 | 3, factor = 1) {
   const ndf = ndm === 2 ? 3 : 6
@@ -77,6 +78,53 @@ describe('transient pipeline', () => {
     expect(runCarapace(model, history).error).toBeTruthy()
     command.params.modalPeriod2 = 'T0'
     expect(compileInputV1(model, history).input).toBeNull()
+  })
+  it.skipIf(!opensesAvailable).each([2, 3] as const)('matches OpenSees with committed-stiffness damping (betaKcomm) in %iD', (ndm) => {
+    const { model, history } = fixture(ndm)
+    const command = history.commands[1]
+    if (command.type !== 'ANALYSIS_BLOCK') throw new Error('Wrong command')
+    Object.assign(command.params, { dampingMode: 'Coefficients', alphaM: .1, betaK: 0, betaKComm: .002 })
+    const run = runCarapace(model, history), text = exportScript(model, history), reference = runOpenSees(text)
+    expect(run.error).toBeNull(); expect(reference.failures, reference.stderr).toEqual([])
+    const stage = run.compile.input!.sequence.stages[0]
+    if (stage.kind !== 'transient') throw new Error('Wrong stage')
+    expect(stage.damping).toEqual({ alphaM: .1, betaK: 0, betaKComm: .002 })
+    expect(text).toContain('ops.rayleigh(0.1, 0, 0, 0.002)')
+    const comparison = compareRuns(model, run, reference.files)
+    for (const q of ['disp', 'vel', 'accel', 'reaction', 'force'] as const) expect(comparison.maxRel[q], q).toBeLessThan(1e-5)
+  })
+  it.skipIf(!opensesAvailable)('resolves committed-stiffness modal damping and exports it as betaKcomm', () => {
+    const { model, history } = fixture(2)
+    const command = history.commands[1]
+    if (command.type !== 'ANALYSIS_BLOCK') throw new Error('Wrong command')
+    Object.assign(command.params, { dampingMode: 'Modal periods', modalPeriod1: 'T1', modalPeriod2: 'T2', dampingPercent: 5, dampingStiffness: 'Committed' })
+    const run = runCarapace(model, history), text = exportScript(model, history), reference = runOpenSees(text)
+    expect(run.error).toBeNull(); expect(reference.failures, reference.stderr).toEqual([])
+    expect(text).toContain('ops.rayleigh(2 * 0.05 * _pysees_damping_w1 * _pysees_damping_w2 / (_pysees_damping_w1 + _pysees_damping_w2), 0, 0, 2 * 0.05 / (_pysees_damping_w1 + _pysees_damping_w2))')
+    expect(exportScript(model, history, 'tcl')).toMatch(/rayleigh \[expr .*\] 0 0 \[expr \{2 \* 0\.05 \//)
+    const comparison = compareRuns(model, run, reference.files)
+    for (const q of ['disp', 'vel', 'accel', 'reaction', 'force'] as const) expect(comparison.maxRel[q], q).toBeLessThan(1e-5)
+  })
+  it.skipIf(!opensesAvailable)('matches OpenSees rayleigh 0.3 0 0 0.001 on the nonlinear 3D steel fiber frame', () => {
+    const { model, history } = CASES.find((c) => c.id === 'fiber-frame-3d-earthquake')!.build()
+    const command = history.commands.at(-1)!
+    if (command.type !== 'ANALYSIS_BLOCK' || command.blockId !== 'run-earthquake-analysis') throw new Error('Wrong command')
+    Object.assign(command.params, { dampingMode: 'Coefficients', alphaM: .3, betaK: 0, betaKComm: .001 })
+    const run = runCarapace(model, history), text = exportScript(model, history), reference = runOpenSees(text)
+    expect(run.error).toBeNull(); expect(reference.failures, reference.stderr).toEqual([])
+    expect(text).toContain('ops.rayleigh(0.3, 0, 0, 0.001)')
+    const comparison = compareRuns(model, run, reference.files)
+    for (const q of ['disp', 'vel', 'accel', 'reaction', 'force'] as const) expect(comparison.maxRel[q], q).toBeLessThan(1e-5)
+  }, 120_000)
+  it('reports initial-stiffness damping (betaKinit) instead of dropping it', () => {
+    const { model, history } = fixture(2)
+    const command = history.commands[1]
+    if (command.type !== 'ANALYSIS_BLOCK') throw new Error('Wrong command')
+    Object.assign(command.params, { dampingMode: 'Coefficients', alphaM: .1, betaK: 0, betaKInit: .002 })
+    const compiled = compileInputV1(model, history)
+    expect(compiled.input).toBeNull()
+    expect(compiled.diagnostics.map((d) => d.message).join('\n')).toMatch(/betaKinit/)
+    expect(exportScript(model, history)).toContain('ops.rayleigh(0.1, 0, 0.002, 0)')
   })
   it.skipIf(!opensesAvailable)('runs both supplied horizontal components together on the 3D frame template', () => {
     const t = frame3dTemplate({ stories: 2, storyH: 3, baysX: 2, bayX: 5, baysY: 1, bayY: 4 })

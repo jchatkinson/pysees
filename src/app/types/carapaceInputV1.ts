@@ -1,4 +1,5 @@
-import type { ModalDampingAnchors } from '@/app/lib/rayleighDamping'
+import type { RayleighDampingSpec } from '@/app/lib/rayleighDamping'
+export type { RayleighDampingSpec }
 // Mirrors carapace/wasm-bridge/src/input_v1/{mod,tables,materials,sequence}.rs's serde (camelCase)
 // wire shape — what decodeInput() in carapace_wasm expects (see src/app/lib/carapace/compileInputV1.ts,
 // the only place that constructs one). One format serves 2D and 3D (`header.ndm`): the compiler targets
@@ -107,7 +108,7 @@ export type StageSpec =
   | { kind: 'modal'; id: string; modes: number }
   | { kind: 'reset'; id: string }
   | { kind: 'installSheathing'; id: string }
-  | { kind: 'transient'; id: string; steps: number; dt: number; damping: { alphaM: number; betaK: number; modalAnchors?: ModalDampingAnchors }; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec }
+  | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec }
 /** Recorder channels stored by the browser results worker. Acceleration and velocity are relative to the ground. */
 export type RecorderSpecWire =
   /** One stud-wall pier quantity (shear flow, drift, base/top moment, chord forces); piers as `wallPiers` finds them. */
