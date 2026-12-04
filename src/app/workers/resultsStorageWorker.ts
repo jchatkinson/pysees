@@ -72,7 +72,7 @@ async function handleRequest(request: StorageRequest): Promise<StorageReply> {
       return { type: 'queryColumnsResult', requestId: request.requestId, runId: request.runId, ...result }
     }
     case 'queryRunExtents': {
-      const extents = await queryRunExtents(request.runId, request.firstSample === undefined || request.lastSample === undefined ? undefined : { first: request.firstSample, last: request.lastSample })
+      const extents = await queryRunExtents(request.runId, request.firstSample === undefined || request.lastSample === undefined ? undefined : { first: request.firstSample, last: request.lastSample }, request.kinds)
       return { type: 'queryRunExtentsResult', requestId: request.requestId, runId: request.runId, extents }
     }
   }
@@ -96,5 +96,6 @@ ctx.onmessage = (e) => {
     msg.port.onmessage = (portEvent: MessageEvent<StorageRequest>) => serve(portEvent.data, (reply, transfer = []) => msg.port.postMessage(reply, transfer))
     return
   }
-  serve(msg, (reply) => ctx.postMessage(reply))
+  // Transfer here too: the main thread's block and column queries are the large replies.
+  serve(msg, (reply, transfer = []) => ctx.postMessage(reply, transfer))
 }

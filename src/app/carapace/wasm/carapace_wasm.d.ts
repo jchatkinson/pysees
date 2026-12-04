@@ -474,27 +474,12 @@ export interface StudWallSpec {
 }
 
 /**
- * One recorder's new samples from a single `advance()` call. `first_sample` plus
- * `samples.len()` gives the sample range this batch covers, so a caller can retry a failed
- * persist without renumbering — the "each `advance()` batch deterministic and identifies its
- * first sample/count" contract from results-storage-indexeddb.md's "Failure and cancellation
- * contract". Scalar-only (`(pseudo_time, value)` pairs, one channel) until a vector recorder
- * needs more.
- */
-export interface RecorderBatch {
-    recorderIndex: number;
-    stageIndex: number;
-    firstSample: number;
-    samples: [number, number][];
-}
-
-/**
  * One recorder: a single scalar channel's history against its stage's load
  * factor. `NodeDisp` was the first variant (node displacement/load-factor
  * history for a static pushover); `ElementForce` (results-storage-indexeddb.md's
  * "several more types of recorders" plan) is the second, sharing the exact
  * same batching/storage machinery — see `session::ResolvedRecorder` and
- * `StepOutcome::recorder_batches`, neither of which needed to change shape
+ * `StepOutcome::recorder_samples`, neither of which needed to change shape
  * to add it. `ElementForce`'s `element_kind`/`element_index` pair mirrors
  * `ElementLoadTable`'s existing disambiguation between per-kind element
  * tables (`ElasticBeamColumn2dTable`, `FiberBeamColumn3dTable`, ...) — there is
@@ -806,6 +791,28 @@ export interface Expansion {
 }
 
 /**
+ * The scalar recorders' new samples from one `advance()` call, all recorders in one object of flat
+ * arrays: batch `k` is recorder `recorder_index[k]`'s samples `first_sample[k]..` (its own sample count
+ * before this call), stored at `offsets[k]..offsets[k + 1]` of `progress` and `values`. `first_sample`
+ * plus the batch length gives the sample range a batch covers, so a caller can retry a failed persist
+ * without renumbering — the "each `advance()` batch deterministic and identifies its first sample/count"
+ * contract from results-storage-indexeddb.md's "Failure and cancellation contract". Every batch of a
+ * call belongs to `stage_index` (a call never crosses a stage). Across the wasm boundary the five arrays
+ * are typed arrays, each on its own buffer, so a worker can transfer them.
+ */
+export interface RecorderSamples {
+    stageIndex: number;
+    recorderIndex: Uint32Array;
+    firstSample: Uint32Array;
+    /**
+     * `recorder_index.len() + 1` entries, starting at 0.
+     */
+    offsets: Uint32Array;
+    progress: Float64Array;
+    values: Float64Array;
+}
+
+/**
  * The stiffness a modally anchored Rayleigh beta multiplies: the current tangent (`betaK`) or the tangent at
  * the last committed state (`betaKComm`).
  */
@@ -985,15 +992,13 @@ export interface StepOutcome {
      */
     continuation: ContinuationDetail | undefined;
     /**
-     * Only the samples *this* `advance()` call produced, one entry per recorder that recorded
-     * at least one sample this call (every recorder samples every step today, so in practice
-     * this is either empty — no step taken — or has one entry per recorder). This is the
-     * results-storage plan's (docs/results-storage-indexeddb.md) `recorderBatch`, restated in
-     * field names that match pysees's frozen `ResultBlock` protocol type
-     * (`src/app/types/resultsStorage.ts`); the caller assigns `blockIndex` and packs `data`,
-     * since neither concept exists on this side of the wasm boundary.
+     * Only the samples *this* `advance()` call produced by the scalar recorders, packed: one batch per
+     * recorder that recorded at least one sample this call (every recorder samples every step today, so
+     * in practice none, when no step was taken, or one per non-bulk recorder). The results-storage plan's
+     * (docs/results-storage-indexeddb.md) `recorderBatch`es; the caller assigns `blockIndex` and packs
+     * `data`, since neither concept exists on this side of the wasm boundary.
      */
-    recorderBatches: RecorderBatch[];
+    recorderSamples: RecorderSamples;
     /**
      * This call's `bulk` recorder output, one entry per bulk recorder that recorded a step.
      */
@@ -1814,13 +1819,14 @@ export class WasmSession {
     [Symbol.dispose](): void;
     /**
      * See `input_v1::Session::advance`. Returns a `{ done, stageComplete, stepsTaken,
-     * loadFactor, error, recorderBatches, bulkBatches, ... }` object. `recorderBatches` holds only the samples
-     * this call produced (results-storage-indexeddb.md's `recorderBatch`, one entry per
-     * recorder that recorded this call), not the whole run's history. There is no separate
-     * "samples so far" accessor: a caller that needs the full history accumulates these
-     * batches itself, same as the planned results-storage worker will. `bulkBatches` carry their
-     * `progress` and `values` as `Float64Array`s, each on its own buffer, so a worker can
-     * transfer them to the main thread without a copy.
+     * loadFactor, error, recorderSamples, bulkBatches, ... }` object. `recorderSamples` holds only the
+     * scalar samples this call produced (results-storage-indexeddb.md's `recorderBatch`es, packed into one
+     * object of typed arrays), not the whole run's history. There is no separate "samples so far"
+     * accessor: a caller that needs the full history accumulates them itself. `recorderSamples`' arrays
+     * and each of `bulkBatches`' `progress` and `values` are typed arrays, each on its own buffer, so a
+     * worker can transfer them to the main thread without a copy. One JS object per call, whatever the
+     * recorder count: an object (or array) per recorder or per sample costs more than the analysis with
+     * tens of thousands of recorders.
      */
     advance(step_budget: number): StepOutcome;
     /**

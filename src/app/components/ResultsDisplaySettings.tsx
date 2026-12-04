@@ -13,7 +13,7 @@ import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
 import type { StepFrame } from '@/app/lib/resultsStorage/stepFrames'
 import { useResultFormat } from '@/app/lib/useResultFormat'
 import { modeFrequencyHz, modePeriod, modeTimingText, modeTranslationPeak } from '@/app/lib/modal'
-import { autoModeScale, autoScale, modelMetrics } from '@/app/lib/resultsScale'
+import { autoModeScale, autoScale, modelMetrics, extentKinds } from '@/app/lib/resultsScale'
 import type { RunExtents } from '@/app/types/resultsStorage'
 import type { ScaleKey } from '@/app/types/resultsView'
 import { CONTOUR_QUANTITIES, RAMP_CSS, SHELL_RESULTANT_LABELS, type ContourQuantity } from '@/app/lib/shellContour'
@@ -57,17 +57,19 @@ export function ResultsDisplaySettings() {
   const stage = current?.kind === 'modal' ? modal?.stages.find((s) => s.stageIndex === current.stageIndex) : undefined
   const mode = stage?.modes[rv.mode] ?? stage?.modes[0]
   const query = useResultFrame()
-  const [extents, setExtents] = useState<{ key: string; value: RunExtents } | null>(null)
-  useEffect(() => {
-    if (!source || !series) return
-    let live = true
-    query.extents(source, { first: series.first, last: series.first + series.count - 1 }).then((value) => { if (live) setExtents({ key: query.key, value }) }).catch(() => {})
-    return () => { live = false }
-  }, [source, series, query])
-  const metrics = useMemo(() => modelMetrics(model), [model])
-  const runExtents = extents?.key === query.key ? extents.value : null
   // A contour is drawn on the deformed shape, so it shares that scale.
   const scaleKey: ScaleKey | null = rv.type === 'none' ? null : rv.type === 'contour' ? 'deformed' : rv.type
+  const [extents, setExtents] = useState<{ key: string; value: RunExtents } | null>(null)
+  // The same case, range and kinds the results driver asks for, so both share one cached scan; none for a mode shape or a manual scale.
+  const extentKey = scaleKey && scaleKey !== 'mode' && rv.scales[scaleKey] === null ? `${query.key}|${scaleKey}` : null
+  useEffect(() => {
+    if (!source || !series || !extentKey || !scaleKey || scaleKey === 'mode') return
+    let live = true
+    query.extents(source, { first: series.first, last: series.first + series.count - 1 }, extentKinds(scaleKey)).then((value) => { if (live) setExtents({ key: extentKey, value }) }).catch(() => {})
+    return () => { live = false }
+  }, [source, series, query, extentKey, scaleKey])
+  const metrics = useMemo(() => modelMetrics(model), [model])
+  const runExtents = extents?.key === extentKey ? extents.value : null
   const auto = !scaleKey ? 1 : scaleKey === 'mode' ? autoModeScale(stage && mode ? modeTranslationPeak(stage, mode) : 0, metrics) : autoScale(scaleKey, runExtents, metrics, rv.wallResults)
   const manual = scaleKey ? rv.scales[scaleKey] : null
   const scale = manual ?? auto

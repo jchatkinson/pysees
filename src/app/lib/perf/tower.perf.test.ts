@@ -39,7 +39,7 @@ describe.skipIf(!process.env.PERF)('tower stress test', () => {
       const o = session.advance(64) as RecorderOutput & { done: boolean; error: unknown }
       const ms = performance.now() - t0
       calls++
-      const st = o.bulkBatches?.[0]?.stageIndex ?? o.recorderBatches[0]?.stageIndex ?? -1
+      const st = o.bulkBatches?.[0]?.stageIndex ?? (o.recorderSamples.recorderIndex.length ? o.recorderSamples.stageIndex : -1)
       stageMs.set(st, (stageMs.get(st) ?? 0) + ms)
       for (const b of o.bulkBatches ?? []) samples += b.values.length
       if (st >= 0) {

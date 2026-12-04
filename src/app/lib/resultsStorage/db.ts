@@ -10,7 +10,9 @@ const DB_NAME = 'pysees-results'
 // recorded node, not one row per node per chunk (see resultsStorage.ts's header comment for why).
 // v3: responseBlocks gets a [runId, firstSample] index so "the block holding step N" is one lookup.
 // v4: modalResults store ([runId, stageIndex]) holds each modal stage's modes, outside the step timeline.
-const DB_VERSION = 4
+// v5: blockTimes store ([runId, blockIndex]) holds each block's pseudo-times and stage, so the timeline (and the cases on it) is read
+// without loading every block's data.
+const DB_VERSION = 5
 const TERMINAL_STATUSES: ReadonlySet<RunStatus> = new Set(['complete', 'failed', 'cancelled', 'storage-failed', 'interrupted'])
 
 function openDb(): Promise<IDBDatabase> {
@@ -34,6 +36,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (e.oldVersion < 4) {
         db.createObjectStore('modalResults', { keyPath: ['runId', 'stageIndex'] })
+      }
+      if (e.oldVersion < 5) {
+        db.createObjectStore('blockTimes', { keyPath: ['runId', 'blockIndex'] })
       }
     }
     request.onsuccess = () => resolve(request.result)
@@ -105,17 +110,22 @@ export interface WriteBlocksResult {
  * trade for not fsync-ing every one — `beginRun`/`finishRun` stay at the default durability. */
 export async function writeBlocks(runId: string, blocks: ResultBlock[]): Promise<WriteBlocksResult> {
   const db = await getDb()
-  const tx = db.transaction(['runs', 'responseBlocks'], 'readwrite', { durability: 'relaxed' })
+  const tx = db.transaction(['runs', 'responseBlocks', 'blockTimes'], 'readwrite', { durability: 'relaxed' })
   const runsStore = tx.objectStore('runs')
   const blocksStore = tx.objectStore('responseBlocks')
+  const timesStore = tx.objectStore('blockTimes')
 
   const run = await reqDone(runsStore.get(runId)) as RunMetadata | undefined
   if (!run) throw new Error(`writeBlocks: unknown runId ${runId}`)
 
   const committedBlockKeys: WriteBlocksResult['committedBlockKeys'] = []
   let sampleCount = run.sampleCount
+  const stride = strideOf(run)
   for (const block of blocks) {
     blocksStore.put({ runId, ...block })
+    const view = new Float64Array(block.data), pseudoTime = new Float64Array(block.sampleCount)
+    for (let i = 0; i < block.sampleCount; i++) pseudoTime[i] = view[i * stride]
+    timesStore.put({ runId, blockIndex: block.blockIndex, firstSample: block.firstSample, sampleCount: block.sampleCount, stageIndex: block.stageIndex, pseudoTime: pseudoTime.buffer } satisfies BlockTimes)
     committedBlockKeys.push([runId, block.blockIndex])
     sampleCount = Math.max(sampleCount, block.firstSample + block.sampleCount)
   }
@@ -132,6 +142,9 @@ function strideOf(run: RunMetadata): number {
 function columnOffsetOf(recorder: RecorderMetadata, run: RunMetadata): number {
   return recorder.columnOffset ?? recorder.nodeIndex * run.dofsPerNode
 }
+
+/** A block's pseudo-times and stage, without its data (the `blockTimes` store). */
+interface BlockTimes { runId: string; blockIndex: number; firstSample: number; sampleCount: number; stageIndex: number; pseudoTime: ArrayBuffer }
 
 export interface QueryResult {
   samples: ResultSample[]
@@ -293,7 +306,7 @@ function prefixRange(runId: string): IDBKeyRange {
   return IDBKeyRange.bound([runId], [runId, []])
 }
 
-async function deleteByRunId(tx: IDBTransaction, storeName: 'stages' | 'recorders' | 'responseBlocks' | 'modalResults', runId: string): Promise<void> {
+async function deleteByRunId(tx: IDBTransaction, storeName: 'stages' | 'recorders' | 'responseBlocks' | 'blockTimes' | 'modalResults', runId: string): Promise<void> {
   const store = tx.objectStore(storeName)
   const cursorRequest = store.openCursor(prefixRange(runId))
   await new Promise<void>((resolve, reject) => {
@@ -314,8 +327,9 @@ async function deleteByRunId(tx: IDBTransaction, storeName: 'stages' | 'recorder
  * current one; clearing on every new run sidesteps needing that hash at all. */
 export async function clearAllRuns(): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction(['runs', 'stages', 'recorders', 'responseBlocks', 'modalResults'], 'readwrite')
+  const tx = db.transaction(['runs', 'stages', 'recorders', 'responseBlocks', 'blockTimes', 'modalResults'], 'readwrite')
   tx.objectStore('runs').clear()
+  tx.objectStore('blockTimes').clear()
   tx.objectStore('modalResults').clear()
   tx.objectStore('stages').clear()
   tx.objectStore('recorders').clear()
@@ -325,9 +339,10 @@ export async function clearAllRuns(): Promise<void> {
 
 export async function deleteRun(runId: string): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction(['runs', 'stages', 'recorders', 'responseBlocks', 'modalResults'], 'readwrite')
+  const tx = db.transaction(['runs', 'stages', 'recorders', 'responseBlocks', 'blockTimes', 'modalResults'], 'readwrite')
   tx.objectStore('runs').delete(runId)
   await Promise.all([
+    deleteByRunId(tx, 'blockTimes', runId),
     deleteByRunId(tx, 'modalResults', runId),
     deleteByRunId(tx, 'stages', runId),
     deleteByRunId(tx, 'recorders', runId),
@@ -360,32 +375,43 @@ export async function queryBlock(runId: string, sample: number): Promise<ResultB
   return sample < block.firstSample + block.sampleCount ? block : null
 }
 
-/** Max |value| per recorder kind and component label across every step of a run, or of just the steps in `range` (inclusive). */
-export async function queryRunExtents(runId: string, range?: { first: number; last: number }): Promise<RunExtents> {
+/** Max |value| per recorder kind and component label across every step of a run, or of just the steps in `range` (inclusive), for
+ * the recorders of `kinds` (default all; the other kinds come back empty). Reads only the blocks overlapping `range`. */
+export async function queryRunExtents(runId: string, range?: { first: number; last: number }, kinds?: RecorderKind[]): Promise<RunExtents> {
   const extents: RunExtents = { disp: {}, vel: {}, accel: {}, reaction: {}, force: {}, shell: {}, studWall: {} }
-  const { run, recorders } = await getRunLayout(runId)
+  const { run, recorders: all } = await getRunLayout(runId)
   if (!run) return extents
+  const recorders = kinds ? all.filter((r) => kinds.includes(r.kind ?? 'disp')) : all
+  if (!recorders.length) return extents
   const stride = strideOf(run)
   const maxima = recorders.map((r) => new Float64Array(r.componentLayout.length))
+  const bases = recorders.map((r) => 1 + columnOffsetOf(r, run))
   const db = await getDb()
   const tx = db.transaction('responseBlocks', 'readonly')
-  const cursorRequest = tx.objectStore('responseBlocks').openCursor(prefixRange(runId))
+  // By first sample, up to the last block that can hold `range.last`; blocks ending before `range.first` are skipped below.
+  const cursorRequest = range
+    ? tx.objectStore('responseBlocks').index('byFirstSample').openCursor(IDBKeyRange.bound([runId, 0], [runId, range.last]))
+    : tx.objectStore('responseBlocks').openCursor(prefixRange(runId))
   await new Promise<void>((resolve, reject) => {
     cursorRequest.onerror = () => reject(cursorRequest.error)
     cursorRequest.onsuccess = () => {
       const cursor = cursorRequest.result
       if (!cursor) { resolve(); return }
       const block = cursor.value as ResultBlock
-      const view = new Float64Array(block.data)
-      for (let i = 0; i < block.sampleCount; i++) {
-        if (range && (block.firstSample + i < range.first || block.firstSample + i > range.last)) continue
-        recorders.forEach((rec, k) => {
-          const base = i * stride + 1 + columnOffsetOf(rec, run)
-          for (let c = 0; c < maxima[k].length; c++) {
-            const v = Math.abs(view[base + c])
-            if (v > maxima[k][c]) maxima[k][c] = v
+      const from = range ? Math.max(0, range.first - block.firstSample) : 0
+      const to = range ? Math.min(block.sampleCount, range.last - block.firstSample + 1) : block.sampleCount
+      if (from < to) {
+        const view = new Float64Array(block.data)
+        for (let k = 0; k < recorders.length; k++) {
+          const m = maxima[k], width = m.length
+          for (let i = from; i < to; i++) {
+            const base = i * stride + bases[k]
+            for (let c = 0; c < width; c++) {
+              const v = Math.abs(view[base + c])
+              if (v > m[c]) m[c] = v
+            }
           }
-        })
+        }
       }
       cursor.continue()
     }
@@ -412,6 +438,20 @@ export async function queryColumns(runId: string, columns: number[]): Promise<Co
   if (!run || sampleCount === 0) return result
   const stride = strideOf(run)
   const db = await getDb()
+  // Pseudo-time and stage only: the small blockTimes rows, unless the run predates them (v4) and they don't cover it.
+  if (!columns.length) {
+    const tx = db.transaction('blockTimes', 'readonly')
+    const rows = await reqDone(tx.objectStore('blockTimes').getAll(prefixRange(runId))) as BlockTimes[]
+    let covered = 0
+    for (const row of rows) {
+      const times = new Float64Array(row.pseudoTime), n = Math.min(row.sampleCount, sampleCount - row.firstSample)
+      if (n <= 0) continue
+      result.pseudoTime.set(n < times.length ? times.subarray(0, n) : times, row.firstSample)
+      result.stage.fill(row.stageIndex, row.firstSample, row.firstSample + n)
+      covered += n
+    }
+    if (covered === sampleCount) return result
+  }
   const tx = db.transaction('responseBlocks', 'readonly')
   const cursorRequest = tx.objectStore('responseBlocks').openCursor(prefixRange(runId))
   await new Promise<void>((resolve, reject) => {

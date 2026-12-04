@@ -26,7 +26,11 @@ const ctx = self as unknown as {
   onmessage: ((e: MessageEvent<InMsg>) => void) | null
 }
 
-const STEP_BUDGET = 64
+// Steps per `advance()` call adapt so one call takes about TARGET_CALL_MS: long enough that the per-call overhead (outcome
+// conversion, a macrotask yield) is noise, short enough that progress and a cancel are seen within a few hundred ms. A step can
+// cost microseconds (a small elastic model) or seconds (a large nonlinear one), so no fixed budget suits both.
+const TARGET_CALL_MS = 250
+const MAX_STEP_BUDGET = 4096
 const PROGRESS_INTERVAL_MS = 100
 // Starting values for measurement, not API guarantees — results-storage-indexeddb.md's
 // "Batching and backpressure" section.
@@ -52,6 +56,15 @@ function yieldToEventLoop() {
 }
 
 const cancelledRuns = new Set<string>()
+
+/** The next call's step budget from the last call's: scaled toward TARGET_CALL_MS at the measured time per step, growing at most
+ * 4x per call (one cheap step says little about the next), never below 1. A call that took no step (a modal or reset stage, or
+ * the end of a stage) keeps the budget. */
+export function nextStepBudget(budget: number, stepsTaken: number, ms: number): number {
+  if (stepsTaken === 0) return budget
+  const want = ms > 0 ? TARGET_CALL_MS * stepsTaken / ms : budget * 4
+  return Math.max(1, Math.min(MAX_STEP_BUDGET, budget * 4, Math.floor(want)))
+}
 
 // The part of `carapace_wasm`'s `StepOutcome` this worker reads. `advance()` returns `any` at the TS boundary.
 interface WasmStepOutcome extends RecorderOutput {
@@ -170,6 +183,7 @@ async function runOne(runId: string, input: CarapaceInputV1, layout: RowLayout, 
   let sampleCount = 0
 
   let modalStageCount = 0
+  let budget = 1
   const finalizeStorage = async () => {
     if (!storageStream) return
     try {
@@ -190,7 +204,9 @@ async function runOne(runId: string, input: CarapaceInputV1, layout: RowLayout, 
     }
     const stageId = session.currentStageId()
     if (stageId && stagesRun[stagesRun.length - 1] !== stageId) stagesRun.push(stageId)
-    const outcome = session.advance(STEP_BUDGET) as WasmStepOutcome
+    const started = performance.now()
+    const outcome = session.advance(budget) as WasmStepOutcome
+    budget = nextStepBudget(budget, outcome.stepsTaken, performance.now() - started)
     sampleCount += outcome.stepsTaken
 
     if (storageStream) {
