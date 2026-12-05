@@ -2,6 +2,7 @@ import { applyModelWrites, deleteEntity, entityExists, removeModelChild, type Mo
 import type { BaseUnits } from '@/app/lib/units/units'
 import { op } from './edit'
 import { error, type EntityRef } from './types'
+import { applyTableEdits, deleteTableRows, type TableEdit, type TableId } from '@/app/lib/modelTables'
 
 const refOf = (w: ModelWrite): EntityRef | null => {
   if (w.kind === 'patternChild' || w.kind === 'sectionChild') return null
@@ -44,4 +45,18 @@ export const unitsAssign = op<{ units: BaseUnits }>({
   id: 'units.assign', label: 'Assign units', tip: 'Give a unitless model its length, force and time units', history: 'snapshot', internal: true,
   validate: (c) => (!c.project.model.config ? [error('Create a model first.')] : c.project.model.config.units ? [error('The model already has units.')] : []),
   apply: ({ project: { model } }, p) => ({ project: { model: { ...model, config: { ...model.config!, units: p.units } } }, message: `Units: ${p.units.length}, ${p.units.force}, ${p.units.time}.` }),
+})
+
+/** Edit, add or delete rows of a model table (Model › Tables): a cell edit, a paste or a delete is one undo step. Rows that fail are
+ * reported and left out; the others apply. */
+export const tableEdit = op<{ table: TableId; edits?: TableEdit[]; deletes?: string[] }>({
+  id: 'table.edit', label: 'Edit table', tip: 'Edit, add or delete rows of a model table', history: 'snapshot', internal: true,
+  validate: (c) => (c.project.model.config ? [] : [error('Create a model first.')]),
+  apply: ({ project: { model } }, p) => {
+    const r = applyTableEdits(model, p.table, p.edits ?? [])
+    const m = p.deletes?.length ? deleteTableRows(r.model, p.deletes) : r.model
+    const parts = [r.changed && `updated ${r.changed}`, r.created && `added ${r.created}`, p.deletes?.length && `deleted ${p.deletes.length}`].filter(Boolean)
+    const message = parts.length ? `${parts.join(', ').replace(/^./, (c) => c.toUpperCase())} row${(r.changed + r.created + (p.deletes?.length ?? 0)) === 1 ? '' : 's'}.` : undefined
+    return { ...(m !== model ? { project: { model: m } } : {}), diagnostics: r.errors.map((message) => ({ severity: 'warning' as const, message })), message: r.errors.length ? `${message ?? 'Nothing changed.'} ${r.errors[0]}` : message }
+  },
 })

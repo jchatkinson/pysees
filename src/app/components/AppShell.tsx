@@ -14,6 +14,7 @@ import { GridlinesDialog } from '@/app/components/GridlinesDialog'
 import { UnderlaysDialog } from '@/app/components/UnderlaysDialog'
 import { UnitsDialog } from '@/app/components/UnitsDialog'
 import { CombosDialog } from '@/app/components/CombosDialog'
+import { ModelTablesDialog } from '@/app/components/ModelTablesDialog'
 import { EditDialog } from '@/app/components/EditDialog'
 import { CommandPalette } from '@/app/components/ribbon/CommandPalette'
 import { FileDialogs } from '@/app/components/ribbon/FileDialogs'
@@ -85,6 +86,7 @@ export function AppShell() {
       <UnderlaysDialog />
       <ConnectedUnitsDialog />
       <CombosDialog />
+      <ModelTablesDialog />
       <EditDialog />
       <CommandPalette />
       <FileDialogs />

@@ -303,3 +303,16 @@ describe('end releases and offsets', () => {
     expect(c.project.model.geomTransfs.get(Number(copy.args.transfTag))!.args).toMatchObject({ dI: [-0.2, 0, 0], dJ: [0.3, 0, 0] })
   })
 })
+
+describe('model tables', () => {
+  it('applies a paste as one step, reports bad rows as warnings, and deletes rows', () => {
+    let c = ctxOf(frame())
+    const r = executeOp(c, 'table.edit', { table: 'nodes', edits: [{ key: 'n:2', values: { z: 4 } }, { key: null, values: { x: 6, y: 0, z: 0, support: 'fixed' } }, { key: 'n:3', values: { support: 'abc' } }] })
+    expect(r.diagnostics).toEqual([{ severity: 'warning', message: expect.stringMatching(/^Row 3: Restraint/) }])
+    expect(r.message).toMatch(/^Updated 1, added 1 rows\./)
+    c = run(c, 'table.edit', { table: 'nodes', edits: [{ key: 'n:2', values: { z: 4 } }] })
+    expect(c.project.model.nodes.get(2)!.coords).toEqual([0, 0, 4])
+    c = run(c, 'table.edit', { table: 'members', deletes: ['e:2'] })
+    expect(c.project.model.elements.has(2)).toBe(false)
+  })
+})

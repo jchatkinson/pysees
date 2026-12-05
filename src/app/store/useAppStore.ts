@@ -226,6 +226,8 @@ export interface AppStore {
   /** Load combinations and envelopes (combined from stored results; saved in the project, not part of the model). */
   comboSet: ComboSet
   combosDialogOpen: boolean
+  tablesOpen: boolean
+  setTablesOpen: (open: boolean) => void
   /** The beam-column whose results along its length the member detail panel shows. */
   memberDetailId: number | null
   /** Section cuts reported in the Results panel (saved in the project, not part of the model). */
@@ -612,6 +614,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   nextSavedPlotId: 1,
   comboSet: EMPTY_COMBO_SET,
   combosDialogOpen: false,
+  tablesOpen: false,
+  setTablesOpen: (tablesOpen) => set({ tablesOpen }),
   memberDetailId: null,
   sectionCuts: [],
   setMemberDetailId: (id) => set({ memberDetailId: id }),

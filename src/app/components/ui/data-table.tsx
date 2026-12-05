@@ -1,4 +1,4 @@
-import { flexRender, type Table as TanstackTable } from "@tanstack/react-table"
+import { flexRender, type Row, type Table as TanstackTable } from "@tanstack/react-table"
 import { useCallback, useState } from "react"
 import { ArrowDown, ArrowUp, EllipsisVertical, ListFilter } from "lucide-react"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/app/components/ui/table"
@@ -8,7 +8,7 @@ import { ColumnHeaderMenu, type ColumnMenuState } from "@/app/components/ui/colu
 /** Every row the table currently matches (sorted + filtered, across all pages) as raw cell values
  * under plain-text headers — what Copy and CSV export, rather than the formatted/paginated view. */
 function exportGrid<TData>(table: TanstackTable<TData>): string[][] {
-  const columns = table.getVisibleLeafColumns()
+  const columns = table.getVisibleLeafColumns().filter((c) => !(c.columnDef.meta as { noExport?: boolean } | undefined)?.noExport)
   const header = columns.map((c) => (typeof c.columnDef.header === "string" ? c.columnDef.header : c.id))
   const body = table.getPrePaginationRowModel().rows.map((row) => columns.map((c) => String(row.getValue(c.id) ?? "")))
   return [header, ...body]
@@ -21,7 +21,7 @@ function csvCell(value: string): string {
 /** Generic sortable/paginated table body for `@tanstack/react-table` — the table instance (data,
  * columns, sorting/filter state) is built by the caller; this just renders it against the
  * project's existing `ui/table.tsx` primitives. */
-export function DataTable<TData>({ table, emptyMessage = "No results." }: { table: TanstackTable<TData>; emptyMessage?: string }) {
+export function DataTable<TData>({ table, emptyMessage = "No results.", fileName = "results.csv", rowClassName }: { table: TanstackTable<TData>; emptyMessage?: string; fileName?: string; rowClassName?: (row: Row<TData>) => string }) {
   const rows = table.getRowModel().rows
   const columnCount = table.getAllLeafColumns().length
   const [copied, setCopied] = useState(false)
@@ -41,7 +41,7 @@ export function DataTable<TData>({ table, emptyMessage = "No results." }: { tabl
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
     const a = document.createElement("a")
     a.href = url
-    a.download = "results.csv"
+    a.download = fileName
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -96,7 +96,7 @@ export function DataTable<TData>({ table, emptyMessage = "No results." }: { tabl
               </TableRow>
             ) : (
               rows.map((row) => (
-                <TableRow key={row.id} className="border-0 hover:bg-muted/40">
+                <TableRow key={row.id} className={`border-0 hover:bg-muted/40 ${rowClassName?.(row) ?? ""}`}>
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id} className="whitespace-nowrap border-b border-r border-border px-1.5 py-0.5 font-mono text-xs tabular-nums first:border-l">
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
