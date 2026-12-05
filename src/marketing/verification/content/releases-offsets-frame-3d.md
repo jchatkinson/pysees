@@ -1,5 +1,5 @@
 ---
-title: End releases and eccentric rigid offsets in a 3D frame
+title: Releases and eccentric offsets in a 3D frame
 description: A one-bay, two-storey frame whose beams hang below the floor nodes, pinned about one or both axes.
 features: elasticBeamColumn -releasez -releasey, geomTransf -jntOffset (off-axis), dispBeamColumn with offsets
 ---

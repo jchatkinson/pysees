@@ -110,6 +110,7 @@ export type StageSpec =
       holdPatternsAfter: number[]
     }
   | { kind: 'modal'; id: string; modes: number }
+  | { kind: 'responseSpectrum'; id: string; modes: number; direction: number; series: TimeSeriesSpec; scaleFactor: number }
   | { kind: 'reset'; id: string }
   | { kind: 'installSheathing'; id: string }
   | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec }

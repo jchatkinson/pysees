@@ -1,5 +1,5 @@
 ---
-title: End releases and rigid joint zones in a 2D frame
+title: Releases and rigid joint zones in a 2D frame
 description: A two-storey, two-bay frame with rigid zones at every joint and pinned beams.
 features: elasticBeamColumn -release, geomTransf -jntOffset, dispBeamColumn with offsets, beamUniform loads
 ---

@@ -31,6 +31,7 @@
 - [ ] Warn before an edit deletes results ("Editing will delete results", with an option to stop warning). Run (F5) and Clear are in the Results tab.
 - [ ] Editable model tables (nodes, elements, supports, loads, sections): sort, filter, edit in the cell, paste from Excel, CSV export; edits go through `applyModelWrite`.
 - [x] Frame end releases and rigid end offsets (Edit › Releases / End offsets; Carapace and OpenSees agree, verification cases `releases-offsets-frame-2d/3d`).
+- [x] Response spectrum analysis (`run-response-spectrum`: a Path series as the T/Sa table, direction, modes, scale): Carapace's `responseSpectrum` stage gives each mode's peak response (one step per mode, matches OpenSees `responseSpectrumAnalysis` mode by mode, verification cases `response-spectrum-cantilever-2d` / `-frame-3d`); PySees combines the modes by CQC or SRSS (`lib/spectrum.ts`), shows a modal participation table, and uses the case in combinations as ± (NBC 100/30 directional groups). Not yet: code spectrum generators (NBC/ASCE), a T/Sa table paste dialog, signed (dominant-mode) combined diagrams, base-shear scaling to the static method, OpenSees' own CQC (`-damp` is parsed but unused there).
 - [ ] Fuller Assign menu: shell area loads on selected shells, local axis rotation (`vecxz`), diaphragms on selected nodes or a story.
 - [ ] Colour elements by section, material, type, story or group, with a legend; overlays for local axes, releases and diaphragms.
 

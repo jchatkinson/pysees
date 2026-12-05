@@ -17,14 +17,14 @@ export const rowLayout = (width: number, columns: number[][]): RowLayout => ({ w
 /** Dense step rows, flat: `count` rows of `1 + width` values. */
 export interface StepRows { stageIndex: number; count: number; data: Float64Array }
 
-/** One `advance()` call's samples as dense step rows, or null for a call that recorded no steps (modal and reset stages never do).
+/** One `advance()` call's samples as dense step rows, or null for a call that recorded no steps (modal and reset stages never do; a response spectrum stage records one per mode).
  * Reads the typed arrays in place (no per-sample objects). Recorders are aligned by frame position in the call, never by their own
  * sample counters. A column no recorder wrote stays NaN. */
 export function recorderRows(out: RecorderOutput, layout: RowLayout, stages: StageSpec[]): StepRows | null {
   const scalars = out.recorderSamples, batches = scalars.recorderIndex.length, bulks = out.bulkBatches ?? []
   if (!bulks.length && !batches) return null
   const stageIndex = bulks.length ? bulks[0].stageIndex : scalars.stageIndex, kind = stages[stageIndex]?.kind
-  if (kind !== 'static' && kind !== 'transient') return null
+  if (kind !== 'static' && kind !== 'transient' && kind !== 'responseSpectrum') return null
   const count = bulks.length ? bulks[0].progress.length : scalars.offsets[1] - scalars.offsets[0]
   const times = bulks.length ? bulks[0].progress : scalars.progress
   const stride = 1 + layout.width

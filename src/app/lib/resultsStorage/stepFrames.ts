@@ -24,13 +24,13 @@ export interface CaseInfo {
   count: number
 }
 
-/** Only actual time-history stages belong on the timeline; modal results are stored separately. */
+/** Stages with steps belong on the timeline (a response spectrum stage's steps are its modes); modal results are stored separately. */
 export function timelineCases(stage: Uint16Array, metadata: StageMetadata[]): CaseInfo[] {
   const out: CaseInfo[] = []
   const stages = new Map(metadata.map((s) => [s.stageIndex, s]))
   for (let i = 0; i < stage.length; i++) {
     const meta = stages.get(stage[i])
-    if (!meta || (meta.kind !== 'static' && meta.kind !== 'transient')) continue
+    if (!meta || (meta.kind !== 'static' && meta.kind !== 'transient' && meta.kind !== 'responseSpectrum')) continue
     const last = out[out.length - 1]
     if (last && last.stageIndex === stage[i] && last.first + last.count === i) last.count++
     else out.push({ stageIndex: stage[i], stageId: meta.stageId, kind: meta.kind, first: i, count: 1 })

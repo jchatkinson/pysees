@@ -401,6 +401,25 @@ function releasesOffsetsFrame3d(): CaseModel {
   return { model: modelFromWrites(3, 6, w), history: history([recorder(), gravity([1], 2), push([2], roof, 1, 0.002, 10)]) }
 }
 
+// Response spectrum
+/** A design-like spectrum table (T in s, Sa in m/s²): plateau to 0.5 s, then 1/T, flat past 4 s with -useLast. */
+const SPECTRUM_T = [0, 0.1, 0.5, 1, 2, 4], SPECTRUM_SA = [4, 9, 9, 4.5, 2.25, 1.125]
+const spectrumSeries = (id: number): ModelWrite => ({ kind: 'timeSeries', entity: { id, tsType: 'Path', args: { type: 'Path', tag: id, time: SPECTRUM_T, values: SPECTRUM_SA, factor: 1, '-useLast': true } } })
+const spectrum = (seriesTag: number, direction: string, modes: number, scale = 1): AnalysisCommand => ({ type: 'ANALYSIS_BLOCK', blockId: 'run-response-spectrum', params: { seriesTag, direction, modes, scale, rule: 'CQC', damping: 0.05 } })
+
+/** A six-storey 2D cantilever, a storey mass at every level, the spectrum along X for every mode. */
+function spectrumCantilever2d(): CaseModel {
+  const w: ModelWrite[] = [transf(1, 'Linear'), spectrumSeries(1), node(1, [0, 0]), fix(1, [1, 2, 3])]
+  for (let k = 1; k <= 6; k++) w.push(node(k + 1, [0, 3 * k]), elastic2(k, [k, k + 1], 0.36, 30e9, 0.0108, 1), { kind: 'mass', entity: { nodeId: k + 1, values: [2e4, 2e4, 0] } })
+  return { model: modelFromWrites(2, 3, w), history: history([recorder(), spectrum(1, 'X', 6, 1.2)]) }
+}
+/** The massed 3D frame template with the spectrum along Y. */
+function spectrumFrame3d(): CaseModel {
+  const t = frame3dTemplate({ stories: 2, storyH: 3, baysX: 2, bayX: 5, baysY: 1, bayY: 4 })
+  const model = modelFromWritesOnto(modelFromWrites(t.ndm, t.ndf, t.writes), spectrumSeries(90))
+  return { model, history: history([recorder(), spectrum(90, 'Y', 6)]), levels: t.levels }
+}
+
 /** Why the P-Delta cases carry a looser tolerance: a formulation difference, documented in Carapace (docs/input-format.md). */
 const PDELTA_WHY = "Carapace's PDelta uses the consistent geometric stiffness, which captures both P-Δ (chord rotation) and P-δ (member curvature); OpenSees' PDelta keeps only the chord term N/L. The two agree exactly without axial load and differ by a few percent under heavy compression, with Carapace closer to the exact beam-column solution."
 const PDELTA_RTOL = { value: 0.05, why: PDELTA_WHY }
@@ -459,6 +478,18 @@ export const NEW_CASES: VerificationCase[] = [
     id: 'releases-offsets-frame-3d', category: 'linear', build: releasesOffsetsFrame3d,
     plots: (m) => [pushoverCurve(m, 'Base shear X against roof X displacement', [1]), { title: 'Roof Y displacement from the coupled push', x: disp(10, 1), y: disp(10, 2), xLabel: 'Roof X displacement (m)', yLabel: 'Roof Y displacement (m)', stages: [1] }],
     shot: { view: '3d', result: 'M', extruded: true }, sources: [SRC.elastic, SRC.disp, SRC.jointOffset],
+  },
+
+  // Response spectrum
+  {
+    id: 'response-spectrum-cantilever-2d', category: 'dynamics', build: spectrumCantilever2d,
+    plots: [{ title: 'Peak top displacement per mode', x: { q: 'step' }, y: disp(7, 1), xLabel: 'Mode', yLabel: 'Top X displacement (m)', origin: true }, { title: 'Peak base moment per mode', x: { q: 'step' }, y: { q: 'reaction', node: 1, dof: 3 }, xLabel: 'Mode', yLabel: 'Base moment (N·m)', origin: true }],
+    shot: { view: 'front', result: 'deformed' }, sources: [SRC.elastic, SRC.modal, SRC.spectrum],
+  },
+  {
+    id: 'response-spectrum-frame-3d', category: 'dynamics', build: spectrumFrame3d,
+    plots: (m) => [{ title: 'Base shear Y per mode', x: { q: 'step' }, y: baseShear(m, 2), xLabel: 'Mode', yLabel: 'Base shear Y (N)', origin: true }],
+    shot: { view: '3d', result: 'deformed', extruded: true }, sources: [SRC.elastic, SRC.modal, SRC.spectrum],
   },
 
   // 3D fiber members

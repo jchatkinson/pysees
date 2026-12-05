@@ -161,7 +161,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   }
   const shellMassDofs = [...shellMassNodes].reduce((count, n) => count + [0, 1, 2].filter((d) => !(model.fixes.get(n)?.dofs.includes(d + 1))).length, 0)
   for (const stage of sequence.stages) {
-    if (stage.kind === 'modal' && stage.modes > massiveDofs + shellMassDofs) {
+    if ((stage.kind === 'modal' || stage.kind === 'responseSpectrum') && stage.modes > massiveDofs + shellMassDofs) {
       diagnostics.push({ severity: 'error', message: `Eigen analysis "${stage.id}" requests ${stage.modes} mode(s) but the model has mass on only ${massiveDofs + shellMassDofs} free DOF(s) — assign nodal masses (mass command) first`, commandIndex: -1 })
     }
   }
@@ -1214,6 +1214,18 @@ function compileStage(
   model: Model,
 ): W.StageSpec | null {
   if (stage.kind === 'modal') return { kind: 'modal', id: stage.id, modes: stage.modes }
+  if (stage.kind === 'responseSpectrum') {
+    const error = (message: string) => diagnostics.push({ severity: 'error', message: `Stage "${stage.id}": ${message}`, commandIndex: -1 })
+    const ts = model.timeSeries.get(stage.seriesTag)
+    if (!ts) { error(`the spectrum time series ${stage.seriesTag} does not exist.`); return null }
+    if (!/path/i.test(ts.tsType)) error(`the spectrum must be a Path time series (periods as times, spectral accelerations as values), not ${ts.tsType}.`)
+    if (!Number.isInteger(stage.direction) || stage.direction < 0 || stage.direction >= model.config!.ndm) error(`the direction must be a global translation (1 to ${model.config!.ndm}).`)
+    if (!Number.isFinite(stage.scale)) error('the scale factor must be finite.')
+    const series = compileTimeSeries(ts, diagnostics)
+    // OpenSees reads a Path series as zero outside its points (past the last too, without -useLast): a period off the table gets no load.
+    if (series.kind === 'boundedPath' && (series.times[0] > 0 || !series.useLast)) diagnostics.push({ severity: 'warning', message: `Stage "${stage.id}": the spectrum ${series.times[0] > 0 ? 'starts after T = 0' : ''}${series.times[0] > 0 && !series.useLast ? ' and ' : ''}${!series.useLast ? 'has no -useLast' : ''}, so a mode whose period is off the table gets Sa = 0, as in OpenSees.`, commandIndex: -1 })
+    return { kind: 'responseSpectrum', id: stage.id, modes: stage.modes, direction: stage.direction, series, scaleFactor: stage.scale }
+  }
   if (stage.kind === 'reset') return { kind: 'reset', id: stage.id }
   if (stage.kind === 'installSheathing') return { kind: 'installSheathing', id: stage.id }
   if (stage.kind === 'transient') {

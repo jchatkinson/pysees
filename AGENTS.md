@@ -52,7 +52,7 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   Effects stay outside ops: running/cancelling Carapace, clearing stored results, file pick/download (`lib/fileActions.ts`), PDF storage.
 - **AnalysisHistory** (`types/analysisCommands.ts`, `analysisSequence.ts`): authored analysis commands,
   with cursor undo/redo. `analysisBlocks.ts` defines blocks that lower to stages/recorders;
-  `compileAnalysisSequence.ts` turns them into a sequence of stages: static (gravity, pushover), modal (eigen),
+  `compileAnalysisSequence.ts` turns them into a sequence of stages: static (gravity, pushover), modal (eigen), response spectrum,
   transient (earthquake ground motion, Rayleigh or modal-anchor damping) and reset.
 - `ndm` (2|3) and `ndf` are fixed at init (`InitModal`); changing them means a new model.
 - Editing the model or analysis history invalidates stored results (store subscription clears them).
@@ -92,6 +92,7 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
 - Large-model timings: `PERF=1 npx vitest run src/app/lib/perf` (`towerTemplate`, a 20-story flat-slab tower with a core of two C-shaped shell walls and coupling beams (`core`); `TOWER=stories,baysX,baysY,mesh`, `DUMP=file.json` for the native CLI).
 - Rebuild the bundled wasm after Carapace changes: `scripts/build-carapace.sh` (needs the `../carapace` checkout,
   `wasm-bindgen`; records the commit in `wasm/build-info.json`), then regenerate the verification page.
+- Response spectrum (`run-response-spectrum`, `spectrumParams`): the spectrum is a Path time series read as a table (periods as `-time`, Sa as `-values`; zero off the table unless `-useLast`, as in OpenSees, warned). Carapace's `responseSpectrum` stage eigensolves the model as it stands and records one step per mode (pseudo-time = mode number, no initial row) with that mode's peak response φΓSa(T)·scale/ω² imposed on a load-free copy, leaving the model untouched for later stages. PySees combines the stored rows by CQC or SRSS at view time (`lib/spectrum.ts`, `spectrumRow` / `useSpectra` in `useResultFrame.ts`: the `r:<stageId>` case pick, unsigned values); combinations treat a spectrum case as ± (`comboSides`: a combination holding one gets max/min sides), and the NBC generator adds 100/30 directional groups. The export writes `eigen`, `modalProperties` and one `responseSpectrumAnalysis … -mode m` per mode; OpenSees parses `-scale` but never applies it, so a scale ≠ 1 is written as a `-factor` copy of the series under a fresh tag, removed afterwards (`scaledSpectrum`).
 - Stage semantics follow OpenSees: a gravity block that holds loads freezes its patterns (`loadConst -time 0`); a pushover holds nothing, so consecutive pushovers on one pattern form a cyclic protocol (Carapace continues the load factor). `ModifiedNewton` reuses the tangent from the start of each step. A 2D fiber member honours `Corotational`; `PDelta` on fiber members and `sp` are warnings.
 - Material Preview (`MaterialPreviewOverlay`, `lib/carapace/materialPreview.ts`) drives Carapace's
   `createMaterialProbe` (unit zero-length spring, prescribed strain) through a load protocol

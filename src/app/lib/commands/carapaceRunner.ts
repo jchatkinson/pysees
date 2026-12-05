@@ -44,8 +44,8 @@ export function runCarapace(model: Model, history: AnalysisHistory): CarapaceRun
     const rows = recorderRows(o, compile.rowLayout, compile.input.sequence.stages)
     for (let f = 0; f < (rows?.count ?? 0); f++) {
       const row = rows!.data.subarray(f * stride, (f + 1) * stride)
-      // The first row a stage produces is its initial condition (the run records them).
-      if (!initial.has(rows!.stageIndex)) { initial.set(rows!.stageIndex, [...row.subarray(1)]); continue }
+      // The first row a static or transient stage produces is its initial condition (the run records them; a response spectrum stage's rows are all modes).
+      if (!initial.has(rows!.stageIndex) && compile.input.sequence.stages[rows!.stageIndex].kind !== 'responseSpectrum') { initial.set(rows!.stageIndex, [...row.subarray(1)]); continue }
       times.push(row[0]); stageOfStep.push(rows!.stageIndex)
       for (let c = 0; c < width; c++) columns[c].push(row[1 + c])
     }

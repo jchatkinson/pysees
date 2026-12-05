@@ -20,13 +20,16 @@ export interface ComboSet {
 
 export const EMPTY_COMBO_SET: ComboSet = { combos: [], envelopes: [], caseTypes: {}, nextId: 1 }
 
-/** What the result views show instead of a case's steps: a combination (`c<id>`) or one side of an envelope (`e<id>:max` / `e<id>:min`). */
-export type ComboPick = { kind: 'combo'; combo: LoadCombo } | { kind: 'envelope'; envelope: LoadEnvelope; side: 'max' | 'min'; combos: LoadCombo[] }
+/** What the result views show instead of a case's steps: a combination (`c<id>`; `c<id>:max` / `c<id>:min` when it holds a response
+ * spectrum case, added and subtracted), one side of an envelope (`e<id>:max` / `e<id>:min`), or a response spectrum case's modes combined
+ * (`r:<stage id>`). */
+export type ComboPick = { kind: 'combo'; combo: LoadCombo; side?: 'max' | 'min' } | { kind: 'envelope'; envelope: LoadEnvelope; side: 'max' | 'min'; combos: LoadCombo[] } | { kind: 'spectrum'; stageId: string }
 
 export function resolveComboPick(key: string | null, set: ComboSet): ComboPick | null {
   if (!key) return null
-  const c = /^c(\d+)$/.exec(key)
-  if (c) { const combo = set.combos.find((x) => x.id === Number(c[1])); return combo ? { kind: 'combo', combo } : null }
+  if (key.startsWith('r:')) return { kind: 'spectrum', stageId: key.slice(2) }
+  const c = /^c(\d+)(?::(max|min))?$/.exec(key)
+  if (c) { const combo = set.combos.find((x) => x.id === Number(c[1])); return combo ? { kind: 'combo', combo, ...(c[2] ? { side: c[2] as 'max' | 'min' } : {}) } : null }
   const e = /^e(\d+):(max|min)$/.exec(key)
   const envelope = e ? set.envelopes.find((x) => x.id === Number(e[1])) : undefined
   if (!e || !envelope) return null
@@ -34,4 +37,4 @@ export function resolveComboPick(key: string | null, set: ComboSet): ComboPick |
   return combos.length ? { kind: 'envelope', envelope, side: e[2] as 'max' | 'min', combos } : null
 }
 
-export const comboLabel = (pick: ComboPick) => (pick.kind === 'combo' ? pick.combo.name : `${pick.envelope.name} (${pick.side})`)
+export const comboLabel = (pick: ComboPick) => (pick.kind === 'spectrum' ? `${pick.stageId} (modes combined)` : pick.kind === 'combo' ? `${pick.combo.name}${pick.side ? ` (${pick.side})` : ''}` : `${pick.envelope.name} (${pick.side})`)

@@ -17,8 +17,10 @@ export function useCases(runId: string | null): CaseInfo[] | null {
   }, [source])
   return useMemo(() => {
     if (!source || !modal || loaded?.source !== source) return null
-    const modalCases: CaseInfo[] = modal.stages.map((m) => ({ stageIndex: m.stageIndex, stageId: m.stageId, kind: 'modal', first: -1, count: 0 }))
-    return [...new Map([...loaded.cases, ...modalCases].map((c) => [c.stageIndex, c])).values()].sort((a, b) => a.stageIndex - b.stageIndex)
+    // A response spectrum stage has modal results and steps (one per mode): its steps make the case.
+    const withSteps = new Set(loaded.cases.map((c) => c.stageIndex))
+    const modalCases: CaseInfo[] = modal.stages.filter((m) => !withSteps.has(m.stageIndex)).map((m) => ({ stageIndex: m.stageIndex, stageId: m.stageId, kind: 'modal', first: -1, count: 0 }))
+    return [...loaded.cases, ...modalCases].sort((a, b) => a.stageIndex - b.stageIndex)
   }, [source, modal, loaded])
 }
 
@@ -34,7 +36,7 @@ export interface CurrentCase {
 export function useCaseBase(): number | null {
   const caseOnly = useAppStore((s) => s.resultsView.caseOnly)
   const { series } = useCurrentCase()
-  return caseOnly && series && series.first > 0 ? series.first - 1 : null
+  return caseOnly && series && series.first > 0 && series.kind !== 'responseSpectrum' ? series.first - 1 : null
 }
 
 export function useCurrentCase(): CurrentCase {

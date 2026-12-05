@@ -136,13 +136,13 @@ function PlaybackControl({ compact }: { compact: boolean }) {
       {!modal && btn('Next step', <ChevronRight className="size-4" />, () => goto(rv.step + 1), rv.step >= last, 'playback.next')}
       {!modal && btn('Last step', <ChevronsRight className="size-4" />, () => goto(last), rv.step >= last, 'playback.last')}
       <span className="px-1 text-[10px] tabular-nums text-muted-foreground w-14 text-center">
-        {combo ? 'combo' : disabled ? '—' : modal ? `mode ${rv.mode + 1}` : `${rv.step - first} / ${last - first}`}
+        {combo ? 'combo' : disabled ? '—' : modal ? `mode ${rv.mode + 1}` : series?.kind === 'responseSpectrum' ? `mode ${rv.step - first + 1}` : `${rv.step - first} / ${last - first}`}
       </span>
     </div>
   )
 }
 
-const caseLabel = (c: CaseInfo, names: Map<string, string>) => `${names.get(c.stageId) ?? c.stageId} · ${c.kind === 'modal' ? 'modal' : `${Math.max(0, c.count - 1)} steps`}`
+const caseLabel = (c: CaseInfo, names: Map<string, string>) => `${names.get(c.stageId) ?? c.stageId} · ${c.kind === 'modal' ? 'modal' : c.kind === 'responseSpectrum' ? `${c.count} modes` : `${Math.max(0, c.count - 1)} steps`}`
 
 /** The case (analysis stage) shown, or a load combination / envelope side, and whether to show a case alone: each step's change since the end of the stage before it. */
 function CaseControl({ compact }: { compact: boolean }) {
@@ -154,9 +154,13 @@ function CaseControl({ compact }: { compact: boolean }) {
   const { cases, current, series } = useCurrentCase()
   const names = useMemo(() => new Map(comboCases(model, history).map((c) => [c.stageId, c.name])), [model, history])
   const pickKey = resolveComboPick(rv.combo, comboSet) ? rv.combo : null
+  // A response spectrum case also offers its modes combined; a combination holding one has a max and a min side.
+  const spectral = new Set((cases ?? []).filter((c) => c.kind === 'responseSpectrum').map((c) => c.stageId))
   const items = [
-    ...(cases ?? []).map((c) => ({ value: `s${c.stageIndex}`, label: caseLabel(c, names) })),
-    ...(cases?.length ? comboSet.combos.map((c) => ({ value: `c${c.id}`, label: `Σ ${c.name}` })) : []),
+    ...(cases ?? []).flatMap((c) => [{ value: `s${c.stageIndex}`, label: caseLabel(c, names) }, ...(c.kind === 'responseSpectrum' ? [{ value: `r:${c.stageId}`, label: `⊕ ${names.get(c.stageId) ?? c.stageId} · modes combined` }] : [])]),
+    ...(cases?.length ? comboSet.combos.flatMap((c) => (Object.keys(c.factors).some((id) => c.factors[id] && spectral.has(id))
+      ? (['max', 'min'] as const).map((side) => ({ value: `c${c.id}:${side}`, label: `Σ ${c.name} (${side})` }))
+      : [{ value: `c${c.id}`, label: `Σ ${c.name}` }])) : []),
     ...(cases?.length ? comboSet.envelopes.flatMap((e) => (['max', 'min'] as const).map((side) => ({ value: `e${e.id}:${side}`, label: `⇕ ${e.name} (${side})` }))) : []),
   ]
   const pick = (v: string | null) => {
@@ -168,7 +172,7 @@ function CaseControl({ compact }: { compact: boolean }) {
       : { combo: null, caseStage: c.stageIndex, playing: false, phase: 0, step: c.first + c.count - 1, stepFrac: 0, type: rv.type === 'mode' || rv.type === 'none' ? 'deformed' : rv.type })
   }
   const [open, setOpen] = useState(false)
-  const onlyOff = !!pickKey || !series || series.first === 0 || current?.kind === 'modal'
+  const onlyOff = !!pickKey || !series || series.first === 0 || current?.kind === 'modal' || current?.kind === 'responseSpectrum'
   useKeyTipAction('case.pick', () => { if (items.length) setOpen(true) })
   useKeyTipAction('case.only', () => { if (!onlyOff) set({ caseOnly: !rv.caseOnly }) })
   return (

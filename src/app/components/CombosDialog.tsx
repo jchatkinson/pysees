@@ -43,19 +43,20 @@ export function CombosDialog() {
         <DialogHeader>
           <DialogTitle>Load combinations</DialogTitle>
           <DialogDescription>
-            A combination adds each static case's change over its stage (what "Case only" shows at the case's end) times its factor; an envelope is the
+            A combination adds each static case's change over its stage (what "Case only" shows at the case's end) times its factor, and adds and
+            subtracts each response spectrum case (its modes combined, unsigned; marked ±), so it has a max and a min side; an envelope is the
             max and min of several combinations, value by value. This is superposition: exact for linear cases, an approximation where members yield,
             walls lift off their bearing or P-Delta matters. Each case should hold its loads so the next one adds to it.
           </DialogDescription>
         </DialogHeader>
-        {!cases.length ? <p className="text-xs text-muted-foreground">The analysis has no static load cases to combine.</p> : (
+        {!cases.length ? <p className="text-xs text-muted-foreground">The analysis has no static or response spectrum cases to combine.</p> : (
           <div className="min-h-0 overflow-auto grid gap-3 pr-1">
             <section className="grid gap-1">
               <h3 className="text-xs font-medium">Cases</h3>
               <div className="flex flex-wrap gap-2">
                 {cases.map((c) => (
                   <div key={c.stageId} className="flex items-center gap-1 border px-1.5 py-0.5">
-                    <span className="text-xs" title={c.stageId}>{c.name}</span>
+                    <span className="text-xs" title={c.stageId}>{c.spectrum ? '± ' : ''}{c.name}</span>
                     <Select value={caseType(set, c)} onValueChange={(v) => v && patch({ caseTypes: { ...set.caseTypes, [c.stageId]: v as LoadType } })}>
                       <SelectTrigger size="sm" className="h-6 w-28 rounded-none text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>{LOAD_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
@@ -68,7 +69,7 @@ export function CombosDialog() {
             <section className="grid gap-1">
               <div className="flex items-center gap-1">
                 <h3 className="text-xs font-medium mr-auto">Combinations</h3>
-                <Button size="xs" variant="outline" onClick={() => addCombos(nbc2020Combos(cases, set))} title="NBC 2020 Table 4.1.3.2.-A, from the case types: 1.25D or 0.9D, each wind and earthquake case in both signs"><Wand2 />NBC 2020</Button>
+                <Button size="xs" variant="outline" onClick={() => addCombos(nbc2020Combos(cases, set))} title="NBC 2020 Table 4.1.3.2.-A, from the case types: 1.25D or 0.9D, each wind and earthquake case in both signs, response spectrum cases 100% / 30% by direction"><Wand2 />NBC 2020</Button>
                 <Button size="xs" variant="outline" onClick={() => addCombos([{ name: `Combo ${set.nextId}`, factors: Object.fromEntries(cases.map((c) => [c.stageId, 1])) }])}><Plus />Add</Button>
                 <Button size="xs" variant="ghost" disabled={!set.combos.length} onClick={() => patch({ combos: [], envelopes: set.envelopes.map((e) => ({ ...e, combos: [] })) })}>Clear</Button>
               </div>
@@ -76,7 +77,7 @@ export function CombosDialog() {
                 <table className="text-xs border-collapse">
                   <thead><tr className="text-muted-foreground">
                     <th className="text-left font-normal px-1">Name</th>
-                    {cases.map((c) => <th key={c.stageId} className="text-right font-normal px-1 max-w-24 truncate" title={c.name}>{c.name}</th>)}
+                    {cases.map((c) => <th key={c.stageId} className="text-right font-normal px-1 max-w-24 truncate" title={c.name}>{c.spectrum ? '± ' : ''}{c.name}</th>)}
                     <th />
                   </tr></thead>
                   <tbody>{set.combos.map((combo) => (

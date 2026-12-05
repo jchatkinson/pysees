@@ -5,6 +5,7 @@ import type { CommandSchema } from '@/app/lib/commandSchemas'
 import type { AlgorithmKind, AnalysisStage, ConvergenceSpec, RecorderSpec } from '@/app/types/analysisSequence'
 import { rayleighDamping, rayleighDampingSpec } from '@/app/lib/rayleighDamping'
 import { isShell } from '@/app/lib/commands/tables'
+import { pathSeries } from '@/app/lib/groundMotion'
 
 export interface AnalysisBlockDef {
   id: string
@@ -291,6 +292,57 @@ const runEigenAnalysis: AnalysisBlockDef = {
   toStage: (params) => ({ kind: 'modal', id: 'eigen', modes: Math.max(1, Math.trunc(Number(params.modes) || 3)) }),
 }
 
+const DIRECTIONS = ['X', 'Y', 'Z']
+/** The block's parameters, read once for build and toStage. */
+export function spectrumParams(params: Record<string, unknown>) {
+  const dir = DIRECTIONS.indexOf(String(params.direction ?? 'X'))
+  return {
+    seriesTag: Math.trunc(Number(params.seriesTag) || 0), direction: dir < 0 ? 0 : dir, modes: Math.max(1, Math.trunc(Number(params.modes) || 12)),
+    scale: params.scale === undefined || params.scale === '' ? 1 : Number(params.scale), damping: params.damping === undefined || params.damping === '' ? 0.05 : Number(params.damping),
+    rule: params.rule === 'SRSS' ? 'SRSS' as const : 'CQC' as const,
+  }
+}
+
+/** OpenSees parses `responseSpectrumAnalysis -scale` but never applies it, so a scale other than 1 goes into a copy of the spectrum (`-factor`) under a fresh tag, removed after the stage so a later spectrum stage can reuse it. */
+function scaledSpectrum(model: Model, tag: number, scale: number): { tag: number; calls: AnalysisCommand[] } {
+  const ts = model.timeSeries.get(tag)
+  if (scale === 1 || !ts || !/path/i.test(ts.tsType)) return { tag, calls: [] }
+  let path: { times: number[]; factors: number[] }
+  try { path = pathSeries(ts.args) } catch { return { tag, calls: [] } }
+  const fresh = Math.max(0, ...model.timeSeries.keys(), model.nextIds.timeSeries - 1) + 1
+  return { tag: fresh, calls: [ops('timeSeries', ['Path', fresh, '-values', ...path.factors, '-time', ...path.times, '-factor', scale, ...(ts.args['-useLast'] === true ? ['-useLast'] : [])])] }
+}
+
+const runResponseSpectrum: AnalysisBlockDef = {
+  id: 'run-response-spectrum',
+  label: 'Run Response Spectrum',
+  description: 'Response spectrum analysis: the lowest `modes` modes of the current model, each mode\'s peak response to the spectrum along one direction (OpenSees `responseSpectrumAnalysis`), combined by CQC or SRSS in the results. The spectrum is a Path time series with the periods as its times and the spectral accelerations as its values (add -useLast so periods past the table keep the last value); the scale factor multiplies it (g, importance, 1/(RdRo)). Use the case in load combinations as ± (100% / 30% for two directions).',
+  paramsSchema: [
+    { kind: 'int', name: 'seriesTag', label: 'Spectrum time series', required: true, description: 'A Path time series: periods as -time, Sa as -values.' },
+    { kind: 'choice', name: 'direction', label: 'Direction', options: DIRECTIONS, yields: { X: [], Y: [], Z: [] }, defaultValue: 'X' },
+    { kind: 'int', name: 'modes', label: 'Number of Modes', defaultValue: 12, required: true },
+    { kind: 'float', name: 'scale', label: 'Scale factor', defaultValue: 1, description: 'Multiplies the spectrum: g if it is in units of g, times importance and 1/(RdRo) for a design spectrum.' },
+    { kind: 'choice', name: 'rule', label: 'Modal combination', options: ['CQC', 'SRSS'], yields: { CQC: [], SRSS: [] }, defaultValue: 'CQC' },
+    { kind: 'float', name: 'damping', label: 'Damping ratio (CQC)', defaultValue: 0.05 },
+  ],
+  build: (params, model) => {
+    const p = spectrumParams(params), series = scaledSpectrum(model, p.seriesTag, p.scale)
+    return [
+      constraintsOp(model),
+      ops('numberer', ['RCM']),
+      ops('system', ['BandGeneral']),
+      ops('algorithm', ['Linear']),
+      ops('integrator', ['LoadControl', 0.0]),
+      ops('analysis', ['Static']),
+      ops('eigen', [p.modes]), ops('modalProperties', []),
+      ...series.calls,
+      ...Array.from({ length: p.modes }, (_, m) => ops('responseSpectrumAnalysis', [series.tag, p.direction + 1, '-mode', m + 1])),
+      ...(series.calls.length ? [ops('remove', ['timeSeries', series.tag])] : []),
+    ]
+  },
+  toStage: (params) => ({ kind: 'responseSpectrum', id: 'response-spectrum', ...spectrumParams(params) }),
+}
+
 const resetModel: AnalysisBlockDef = {
   id: 'reset-model',
   label: 'Reset Model',
@@ -314,7 +366,7 @@ const wipeAnalysis: AnalysisBlockDef = {
   build: () => [ops('wipeAnalysis', [])],
 }
 
-export const ANALYSIS_BLOCKS: AnalysisBlockDef[] = [wholeModelRecorder, runGravityAnalysis, runPushoverAnalysis, runEarthquakeAnalysis, runEigenAnalysis, resetModel, installSheathing, wipeAnalysis]
+export const ANALYSIS_BLOCKS: AnalysisBlockDef[] = [wholeModelRecorder, runGravityAnalysis, runPushoverAnalysis, runEarthquakeAnalysis, runEigenAnalysis, runResponseSpectrum, resetModel, installSheathing, wipeAnalysis]
 
 export function getAnalysisBlock(id: string): AnalysisBlockDef | null {
   return ANALYSIS_BLOCKS.find((b) => b.id === id) ?? null

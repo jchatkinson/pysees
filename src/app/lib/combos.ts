@@ -5,8 +5,9 @@ import type { ComboSet, LoadCombo, LoadType } from '@/app/types/combos'
 import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 
-/** A static case a combination can use: its stage id, a readable name (its patterns' names) and a guessed load type. */
-export interface ComboCase { stageId: string; name: string; guess: LoadType }
+/** A case a combination can use: its stage id, a readable name (its patterns' names) and a guessed load type. A response spectrum case
+ * (`spectrum`) has no sign: a combination adds and subtracts it. */
+export interface ComboCase { stageId: string; name: string; guess: LoadType; spectrum?: boolean }
 
 const TYPE_WORDS: [LoadType, RegExp][] = [
   ['D', /^(dead|d|dl|sw|self|selfweight|gravity|sdl|superimposed)$/], ['L', /^(live|l|ll|occupancy)$/], ['S', /^(snow|s|sl|rain)$/],
@@ -21,10 +22,12 @@ export function guessLoadType(name: string): LoadType {
   return '-'
 }
 
-/** The analysis history's static stages (the ones that produce combinable results), named after their load patterns. */
+/** The analysis history's static stages, named after their load patterns, and its response spectrum stages (earthquake, by direction): the
+ * stages that produce combinable results. */
 export function comboCases(model: Model, history: AnalysisHistory): ComboCase[] {
   const { sequence } = compileAnalysisSequence(history, model)
   return sequence.stages.flatMap((s) => {
+    if (s.kind === 'responseSpectrum') return [{ stageId: s.id, name: `RS ${'XYZ'[s.direction] ?? ''}${s.id === 'response-spectrum' ? '' : ` (${s.id})`}`, guess: 'E' as LoadType, spectrum: true }]
     if (s.kind !== 'static') return []
     const names = (s.patterns ?? []).map((t) => model.patterns.get(t)?.name ?? `Pattern ${t}`)
     const name = names.length ? names.join(' + ') : s.id
@@ -36,7 +39,7 @@ export const caseType = (set: ComboSet, c: ComboCase): LoadType => set.caseTypes
 
 const round = (v: number) => Math.round(v * 1000) / 1000
 function termText(factors: Record<string, number>, cases: ComboCase[]): string {
-  return cases.filter((c) => factors[c.stageId]).map((c) => `${round(factors[c.stageId])}${c.name}`).join(' + ').replace(/\+ -/g, '- ')
+  return cases.filter((c) => factors[c.stageId]).map((c) => `${c.spectrum ? '±' : ''}${round(factors[c.stageId])}${c.name}`).join(' + ').replace(/\+ -/g, '- ')
 }
 
 /**
@@ -48,10 +51,13 @@ function termText(factors: Record<string, number>, cases: ComboCase[]): string {
 export function nbc2020Combos(cases: ComboCase[], set: ComboSet): Omit<LoadCombo, 'id'>[] {
   const of = (t: LoadType) => cases.filter((c) => caseType(set, c) === t)
   const D = of('D'), L = of('L'), S = of('S')
-  // Each lateral alternative: one case, in both signs.
-  const alt = (t: LoadType) => of(t).flatMap((c) => [{ cases: [c], sign: 1 }, { cases: [c], sign: -1 }])
-  const W = alt('W'), E = alt('E')
-  type Group = { cases: ComboCase[]; sign: number }
+  type Group = { cases: ComboCase[]; sign: number; weights?: number[] }
+  // Each lateral alternative: one case, in both signs. Response spectrum cases are signless; with more than one (two directions), each in
+  // turn at 100% with the others at 30% (NBC 4.1.8.8.(1)(c)).
+  const alt = (t: LoadType): Group[] => of(t).filter((c) => !c.spectrum).flatMap((c) => [{ cases: [c], sign: 1 }, { cases: [c], sign: -1 }])
+  const rs = of('E').filter((c) => c.spectrum)
+  const directional: Group[] = rs.length < 2 ? rs.map((c) => ({ cases: [c], sign: 1 })) : rs.map((c) => ({ cases: rs, sign: 1, weights: rs.map((x) => (x === c ? 1 : 0.3)) }))
+  const W = alt('W'), E = [...alt('E'), ...directional]
   const group = (cs: ComboCase[]): Group[] => (cs.length ? [{ cases: cs, sign: 1 }] : [])
   const out: Omit<LoadCombo, 'id'>[] = []
   // A term marked optional (case 5's companions) drops out when there is no case of its type; any other empty term skips the combination.
@@ -63,7 +69,7 @@ export function nbc2020Combos(cases: ComboCase[], set: ComboSet): Omit<LoadCombo
     for (const [f, gs] of terms) picks = picks.flatMap((p) => gs.map((g) => [...p, [f, g] as [number, Group]]))
     for (const p of picks) {
       const factors: Record<string, number> = {}
-      for (const [f, g] of p) for (const c of g.cases) factors[c.stageId] = round((factors[c.stageId] ?? 0) + f * g.sign)
+      for (const [f, g] of p) g.cases.forEach((c, k) => { factors[c.stageId] = round((factors[c.stageId] ?? 0) + f * g.sign * (g.weights?.[k] ?? 1)) })
       const name = `NBC ${n}: ${termText(factors, cases)}`
       if (!out.some((o) => o.name === name)) out.push({ name, factors })
     }

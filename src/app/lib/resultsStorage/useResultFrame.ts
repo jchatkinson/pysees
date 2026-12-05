@@ -3,8 +3,11 @@ import { useAppStore } from '@/app/store/useAppStore'
 import type { RecorderKind, RunExtents } from '@/app/types/resultsStorage'
 import { resolveComboPick, type ComboPick, type LoadCombo } from '@/app/types/combos'
 import { combineRows, envelopeRow, rowExtents } from '@/app/lib/combos'
+import { combineModes, type ModalRule } from '@/app/lib/spectrum'
 import type { StepFrame, StepFrameSource } from './stepFrames'
 import { useCaseBase } from './useCases'
+import { useModalResults } from './useModalResults'
+import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
 
 /** What combining needs from a run's results (a `StepFrameSource`, or a test's stand-in). */
 export type ComboSource = Pick<StepFrameSource, 'cases' | 'getSince' | 'descriptive'>
@@ -38,15 +41,48 @@ export function comboRow(source: ComboSource, combo: LoadCombo): Promise<Float64
   })
 }
 
-/** The rows a pick is drawn from: one for a combination, every member for an envelope (for its extents). */
-async function pickRows(source: ComboSource, pick: ComboPick): Promise<Float64Array[]> {
-  const rows = await Promise.all((pick.kind === 'combo' ? [pick.combo] : pick.combos).map((c) => comboRow(source, c)))
-  return rows.filter((r): r is Float64Array => !!r)
+/** How a response spectrum case's modes combine: each mode's circular frequency (its row's pseudo-time is the 1-based mode number), the rule
+ * and the damping ratio CQC uses. */
+export interface SpectrumInfo { omegas: number[]; rule: ModalRule; damping: number }
+export type Spectra = Map<string, SpectrumInfo>
+
+/** A response spectrum case's modes combined value by value (unsigned). */
+export function spectrumRow(source: ComboSource, stageId: string, info: SpectrumInfo): Promise<Float64Array | null> {
+  return cached(source, `rsa:${stageId}:${info.rule}:${info.damping}:${info.omegas.join(',')}`, async () => {
+    const c = (await source.cases()).find((x) => x.stageId === stageId && x.kind === 'responseSpectrum')
+    if (!c) return null
+    const frames = await Promise.all(Array.from({ length: c.count }, (_, k) => source.getSince(c.first + k, null)))
+    const rows = frames.filter((f): f is NonNullable<typeof f> => !!f)
+    return combineModes(rows.map((f) => f.row.slice()), rows.map((f) => info.omegas[Math.round(f.pseudoTime) - 1] ?? 0), info.rule, info.damping, source.descriptive())
+  })
 }
 
-export async function pickRow(source: ComboSource, pick: ComboPick): Promise<Float64Array | null> {
-  const rows = await pickRows(source, pick)
-  return pick.kind === 'combo' ? rows[0] ?? null : envelopeRow(rows, pick.side, source.descriptive())
+/** A combination's two sides: its static cases' sum ± Σ |factor| × each response spectrum case's combined row (equal sides without one). */
+export async function comboSides(source: ComboSource, combo: LoadCombo, spectra: Spectra): Promise<{ max: Float64Array; min: Float64Array } | null> {
+  const statics = Object.fromEntries(Object.entries(combo.factors).filter(([id]) => !spectra.has(id)))
+  const spread = await Promise.all(Object.entries(combo.factors).filter(([id, f]) => f && spectra.has(id)).map(async ([id, factor]) => ({ factor: Math.abs(factor), row: await spectrumRow(source, id, spectra.get(id)!) })))
+  const e = combineRows(spread.filter((t): t is { factor: number; row: Float64Array } => !!t.row), source.descriptive())
+  const base = await comboRow(source, { ...combo, factors: statics })
+  if (!base && !e) return null
+  if (!e) return { max: base!, min: base! }
+  const s = base ?? new Float64Array(e.length), max = s.slice(), min = s.slice(), keep = new Set(source.descriptive())
+  for (let i = 1; i < max.length; i++) if (!keep.has(i)) { max[i] = s[i] + e[i]; min[i] = s[i] - e[i] }
+  for (const i of keep) { max[i] = e[i]; min[i] = e[i] }
+  return { max, min }
+}
+
+/** The rows a pick is drawn from: one for a combination or a spectrum case, every member's side for an envelope (for its extents; both sides of
+ * a two-sided combination). */
+async function pickRows(source: ComboSource, pick: ComboPick, spectra: Spectra): Promise<Float64Array[]> {
+  if (pick.kind === 'spectrum') { const info = spectra.get(pick.stageId); const r = info ? await spectrumRow(source, pick.stageId, info) : null; return r ? [r] : [] }
+  const sides = await Promise.all((pick.kind === 'combo' ? [pick.combo] : pick.combos).map((c) => comboSides(source, c, spectra)))
+  const side = pick.side ?? 'max'
+  return sides.filter((x): x is NonNullable<typeof x> => !!x).map((x) => x[side])
+}
+
+export async function pickRow(source: ComboSource, pick: ComboPick, spectra: Spectra = new Map()): Promise<Float64Array | null> {
+  const rows = await pickRows(source, pick, spectra)
+  return pick.kind !== 'envelope' ? rows[0] ?? null : envelopeRow(rows, pick.side, source.descriptive())
 }
 
 export interface ResultFrameQuery {
@@ -60,20 +96,44 @@ export interface ResultFrameQuery {
   extents: (source: StepFrameSource, range?: { first: number; last: number }, kinds?: RecorderKind[]) => Promise<RunExtents>
 }
 
-/** What every results view reads a row through: a step of the shown case (with "Case only"), or a load combination / envelope. */
+/** The run's response spectrum cases by stage id: their modes' frequencies (stored with the run) and the block's rule and damping (from the
+ * analysis history the run was made from). Empty while the modes load. */
+export function useSpectra(runId: string | null): Spectra {
+  const modal = useModalResults(runId)
+  const history = useAppStore((s) => s.analysisHistory)
+  const model = useAppStore((s) => s.model)
+  return useMemo(() => {
+    const out: Spectra = new Map()
+    if (!modal) return out
+    const stages = compileAnalysisSequence(history, model).sequence.stages
+    for (const st of stages) {
+      if (st.kind !== 'responseSpectrum') continue
+      const m = modal.stages.find((x) => x.stageId === st.id)
+      if (m) out.set(st.id, { omegas: m.modes.map((x) => x.frequency), rule: st.rule, damping: st.damping })
+    }
+    return out
+  }, [modal, history, model])
+}
+
+/** What every results view reads a row through: a step of the shown case (with "Case only"), a load combination / envelope, or a response
+ * spectrum case's modes combined. */
 export function useResultFrame(): ResultFrameQuery {
   const runId = useAppStore((s) => s.resultsView.runId)
   const comboKey = useAppStore((s) => s.resultsView.combo)
   const comboSet = useAppStore((s) => s.comboSet)
   const base = useCaseBase()
+  const spectra = useSpectra(runId)
   return useMemo(() => {
     const pick = resolveComboPick(comboKey, comboSet)
     if (pick) {
-      const def = JSON.stringify(pick.kind === 'combo' ? pick.combo.factors : [pick.side, pick.combos.map((c) => c.factors)])
+      const def = JSON.stringify(pick.kind === 'spectrum' ? pick.stageId : pick.kind === 'combo' ? [pick.combo.factors, pick.side] : [pick.side, pick.combos.map((c) => c.factors)])
+      const spec = JSON.stringify([...spectra])
       return {
-        key: `${runId}|combo|${def}`, pick,
-        frame: async (source) => { const row = await pickRow(source, pick); return row ? { step: -1, pseudoTime: 0, row } : null },
-        extents: async (source) => rowExtents(source.layout, await pickRows(source, pick)),
+        key: `${runId}|combo|${def}|${spec}`, pick,
+        frame: async (source) => { const row = await pickRow(source, pick, spectra); return row ? { step: -1, pseudoTime: 0, row } : null },
+        // Both sides of a two-sided combination, so its scale holds when switching side.
+        extents: async (source) => rowExtents(source.layout, pick.kind === 'spectrum' ? await pickRows(source, pick, spectra)
+          : [...await pickRows(source, { ...pick, side: 'max' } as ComboPick, spectra), ...await pickRows(source, { ...pick, side: 'min' } as ComboPick, spectra)]),
       }
     }
     return {
@@ -81,5 +141,5 @@ export function useResultFrame(): ResultFrameQuery {
       frame: (source, step) => source.getSince(step, base),
       extents: (source, range, kinds) => source.extents(range, kinds),
     }
-  }, [runId, comboKey, comboSet, base])
+  }, [runId, comboKey, comboSet, base, spectra])
 }

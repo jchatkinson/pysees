@@ -38,18 +38,20 @@ const RESULT_TYPES = [
   { id: 'reactions', label: 'Reactions' },
   { id: 'modal-periods', label: 'Modal Periods and Frequencies' },
   { id: 'modal-mass', label: 'Modal Participating Mass Ratios' },
+  { id: 'modal-participation', label: 'Modal Participation Factors' },
   { id: 'mode-shapes', label: 'Mode Shapes' },
 ] as const
 
 /** One row of a modal table: `node` is only set for mode shapes; `values` line up with `modalValueLabels`. */
 interface ModalRow { runId: string; stageId: string; mode: number; node: number | null; values: number[] }
-const MODAL_TABLES = ['modal-periods', 'modal-mass', 'mode-shapes']
+const MODAL_TABLES = ['modal-periods', 'modal-mass', 'modal-participation', 'mode-shapes']
 const isModalTable = (id: string) => MODAL_TABLES.includes(id)
 /** Value columns of a modal table; mass ratios and shape components follow the model's dimension. */
 function modalValueLabels(id: string, ndm: number): string[] {
   const dirs = ndm === 3 ? ['UX', 'UY', 'UZ'] : ['UX', 'UY']
   if (id === 'modal-periods') return ['Period (s)', 'Frequency (Hz)', 'ω (rad/s)', 'ω² (rad²/s²)']
   if (id === 'modal-mass') return [...dirs, ...dirs.map((d) => `Sum ${d}`)]
+  if (id === 'modal-participation') return dirs.map((d) => `Γ ${d}`)
   return ndm === 3 ? ['dx', 'dy', 'dz', 'rx', 'ry', 'rz'] : ['dx', 'dy', 'rz']
 }
 
@@ -101,7 +103,8 @@ export function ResultsPanel() {
                 else if (resultType === 'modal-mass') {
                   cumulative = cumulative.map((c, d) => c + (m.massRatio[d] ?? 0))
                   rows.push({ ...base, node: null, values: [...m0.map((_, d) => m.massRatio[d] ?? 0), ...cumulative] })
-                } else nodeTags.forEach((tag, n) => {
+                } else if (resultType === 'modal-participation') rows.push({ ...base, node: null, values: m0.map((_, d) => m.participation[d] ?? 0) })
+                else nodeTags.forEach((tag, n) => {
                   const dofs = Array.from(m.shape.slice(n * stage.ndf, (n + 1) * stage.ndf))
                   rows.push({ ...base, node: tag, values: stage.ndf === 6 ? dofs : [dofs[0], dofs[1], dofs[2]] })
                 })
