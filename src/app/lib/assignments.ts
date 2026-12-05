@@ -1,4 +1,5 @@
 import type { ElementEntity, LoadAssignment, Model } from '@/app/types/model'
+import { memberEndsOf } from '@/app/lib/memberEnds'
 import type { Category } from '@/app/lib/units/units'
 import type { OpId, ParamsOf } from '@/app/lib/ops/registry'
 import { eleLoadKind } from '@/app/lib/shells'
@@ -18,11 +19,11 @@ export type Part = string | { value: number; cat: Category | null }
 export type OpCall = { [K in OpId]: { id: K; params: ParamsOf<K> } }[OpId]
 export interface AssignmentRow {
   /** Groups rows in the pane and in a multi-selection summary. */
-  kind: 'load' | 'support' | 'mass' | 'constraint' | 'spring' | 'soil' | 'autoMesh' | 'axes'
+  kind: 'load' | 'support' | 'mass' | 'constraint' | 'spring' | 'soil' | 'autoMesh' | 'axes' | 'releases' | 'offsets'
   label: string
   parts: Part[]
   remove?: OpCall
-  edit?: 'soil' | 'frameMesh' | 'nodeSpring'
+  edit?: 'soil' | 'frameMesh' | 'nodeSpring' | 'releases' | 'offsets'
 }
 export type Target = { kind: 'node' | 'element'; id: number }
 
@@ -104,6 +105,14 @@ export function assignmentsOf(model: Model, target: Target): AssignmentRow[] {
   if (isMember(e) && e.args.transfTag !== undefined) {
     const t = model.geomTransfs.get(Number(e.args.transfTag))
     if (t) rows.push({ kind: 'axes', label: 'Local axes', parts: [`${t.transfType} transformation ${t.id}`, ...(Array.isArray(t.args.vecxz) ? [`vecxz (${(t.args.vecxz as number[]).join(', ')})`] : [])] })
+  }
+  const ends = memberEndsOf(e, model.geomTransfs, ndm)
+  if (ends && (ends.releaseZ || ends.releaseY)) {
+    const words = ['', 'end i', 'end j', 'both ends']
+    rows.push({ kind: 'releases', label: 'End releases', parts: ndm === 2 ? [words[ends.releaseZ]] : [...(ends.releaseZ ? [`${words[ends.releaseZ]} about z`] : []), ...(ends.releaseY ? [`${words[ends.releaseY]} about y`] : [])], remove: { id: 'assign.releases', params: { elements: [id], z: 0, ...(ndm === 3 ? { y: 0 } : {}) } }, edit: 'releases' })
+  }
+  if (ends && [...ends.dI, ...ends.dJ].some((v) => v !== 0)) {
+    rows.push({ kind: 'offsets', label: 'End offsets', parts: ['i', { value: Math.hypot(...ends.dI), cat: 'length' }, '· j', { value: Math.hypot(...ends.dJ), cat: 'length' }], remove: { id: 'assign.offsets', params: { elements: [id], mode: 'none' } }, edit: 'offsets' })
   }
   if (Number(e.args.mass) > 0) rows.push({ kind: 'mass', label: 'Mass', parts: ['per length', { value: Number(e.args.mass), cat: 'massPerLength' }] })
   if (Number(e.args.rho) > 0) rows.push({ kind: 'mass', label: 'Mass', parts: ['rho', { value: Number(e.args.rho), cat: e.eleType === 'Truss' ? 'density' : 'massPerLength' }] })

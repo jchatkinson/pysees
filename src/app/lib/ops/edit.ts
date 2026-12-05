@@ -2,7 +2,7 @@ import type { Model } from '@/app/types/model'
 import { deleteEntity } from '@/app/lib/modelWrite'
 import { assignDiaphragms, copySelection, divideMembers, memberLoadWrite, mergeNodes, mirror, moveSelection, nodalLoadWrites, removeDiaphragms, translate } from '@/app/lib/editor/edit'
 import { meshShells, type MeshOptions } from '@/app/lib/editor/meshShells'
-import { DrawBatch, isFrameTemplate, storyMap, supportDofs, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
+import { DrawBatch, hasOffsets, isFrameTemplate, storyMap, supportDofs, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
 import { levelElevations } from '@/app/lib/levels'
 import type { LevelEntity } from '@/app/types/levels'
 import { deriveProperties, templateKey, templateOf } from '@/app/lib/editor/properties'
@@ -11,6 +11,8 @@ import { takesSoil, type SoilSpring } from '@/app/lib/soilSprings'
 import { isArea } from '@/app/lib/areas'
 import { explodeAreas, mergeIntoArea } from '@/app/lib/areaEdit'
 import { isShell } from '@/app/lib/commands/tables'
+import { autoOffsets, axialOffsets } from '@/app/lib/editor/memberOffsets'
+import { transfWithOffsets } from '@/app/lib/memberEnds'
 import { assignFlexibleDiaphragms, removeFlexibleDiaphragms } from '@/app/lib/diaphragms'
 import { error, plural, type Diagnostic, type OpContext, type OpDef, type SceneSelection } from './types'
 
@@ -325,4 +327,68 @@ export const diaphragmRemove = op<{ nodes: number[] }>({
   enabled: (c) => (scene(c).nodes.length ? true : 'Select nodes first.'),
   defaults: (c) => ({ nodes: [...scene(c).nodes] }),
   apply: ({ project: { model } }, p) => ({ project: { model: removeFlexibleDiaphragms(removeDiaphragms(model, p.nodes), p.nodes) }, message: 'Diaphragms removed.' }),
+})
+
+const isBeamColumn = (m: Model, id: number) => { const e = m.elements.get(id); return !!e && e.nodes.length === 2 && /BeamColumn$/i.test(e.eleType) }
+const isElastic = (m: Model, id: number) => m.elements.get(id)?.eleType === 'ElasticBeamColumn'
+const RELEASE_CODES = ['none', 'end i', 'end j', 'both ends']
+
+/**
+ * End moment releases on the selected elastic beam-columns (OpenSees `-release` in 2D, `-releasez` / `-releasey` in 3D): codes 0 none,
+ * 1 end i, 2 end j, 3 both, about local z (`z`) and, in 3D, local y (`y`; omitted = unchanged). Other members are skipped.
+ */
+export const assignReleases = op<{ elements: number[]; z: number; y?: number }>({
+  id: 'assign.releases', label: 'End releases', tip: 'Release the end moments of the selected elastic members (pins at end i, end j or both)', history: 'snapshot',
+  enabled: (c) => (scene(c).elements.some((id) => isElastic(c.project.model, id)) ? true : 'Select elastic beam-columns first.'),
+  validate: (c, p) => [...(p.elements.some((id) => isElastic(c.project.model, id)) ? [] : [error('Select elastic beam-columns first (only they take end releases).', 'elements')]),
+    ...intIn(p.z, 0, 3, 'The release code', 'z'), ...(p.y === undefined ? [] : intIn(p.y, 0, 3, 'The release code', 'y'))],
+  apply: ({ project: { model } }, p) => {
+    const ndm = ndmOf(model), elements = new Map(model.elements), ids = p.elements.filter((id) => isElastic(model, id)), skipped = p.elements.length - ids.length
+    const set = (args: Record<string, unknown>, key: string, code: number) => { if (code) args[key] = code; else delete args[key] }
+    for (const id of ids) {
+      const e = elements.get(id)!, args = { ...e.args }
+      if (ndm === 2) set(args, 'release', p.z)
+      else { set(args, 'releasez', p.z); if (p.y !== undefined) set(args, 'releasey', p.y) }
+      elements.set(id, { ...e, args })
+    }
+    const what = ndm === 2 || p.y === undefined || p.y === p.z ? RELEASE_CODES[p.z] : `${RELEASE_CODES[p.z]} about z, ${RELEASE_CODES[p.y]} about y`
+    return {
+      project: { model: { ...model, elements } }, message: `Releases (${what}) on ${plural(ids.length, 'member')}.`,
+      diagnostics: skipped ? [{ severity: 'warning', message: `${plural(skipped, 'element')} skipped: only elastic beam-columns take end releases.` }] : [],
+    }
+  },
+})
+
+/**
+ * Rigid end offsets (`geomTransf ... -jntOffset`) on the selected beam-columns: `auto` from the joints (the reach of the sections they
+ * frame into times `factor`, the rigid-zone factor), `length` along each member's axis, or `none`. Each member gets a transformation of its
+ * own type and axes with those offsets (shared with others that match); offset transformations left unused are removed.
+ */
+export const assignOffsets = op<{ elements: number[]; mode: 'auto' | 'length' | 'none'; factor?: number; lengthI?: number; lengthJ?: number }>({
+  id: 'assign.offsets', label: 'End offsets', tip: 'Rigid end offsets on the selected members: from the joint sizes, given lengths, or none', history: 'snapshot',
+  enabled: (c) => (scene(c).elements.some((id) => isBeamColumn(c.project.model, id)) ? true : 'Select beam-columns first.'),
+  validate: (c, p) => [...(p.elements.some((id) => isBeamColumn(c.project.model, id)) ? [] : [error('Select beam-columns first.', 'elements')]),
+    ...(p.mode === 'auto' && !((p.factor ?? 1) >= 0 && (p.factor ?? 1) <= 1) ? [error('The rigid-zone factor must be between 0 and 1.', 'factor')] : []),
+    ...(p.mode === 'length' && !((p.lengthI ?? 0) >= 0 && (p.lengthJ ?? 0) >= 0) ? [error('Offset lengths must be zero or positive.', 'lengthI')] : [])],
+  apply: ({ project: { model } }, p) => {
+    const ndm = ndmOf(model), elements = new Map(model.elements), geomTransfs = new Map(model.geomTransfs), nextIds = { ...model.nextIds }
+    const ids = p.elements.filter((id) => isBeamColumn(model, id)), diagnostics: Diagnostic[] = []
+    let done = 0, tooLong = 0
+    for (const id of ids) {
+      const e = elements.get(id)!, base = geomTransfs.get(Number(e.args.transfTag))
+      if (!base) continue
+      const zero = new Array(ndm).fill(0)
+      const d = p.mode === 'none' ? { dI: zero, dJ: zero } : p.mode === 'auto' ? autoOffsets(model, e, p.factor ?? 1) : axialOffsets(model, e, p.lengthI ?? 0, p.lengthJ ?? 0)
+      if (!d) { tooLong++; continue }
+      if (ndm === 2 && base.transfType === 'Corotational' && d.dI.concat(d.dJ).some((v) => v !== 0)) { diagnostics.push({ severity: 'warning', message: `Member ${id} skipped: a Corotational member cannot take offsets.` }); continue }
+      elements.set(id, { ...e, args: { ...e.args, transfTag: transfWithOffsets(geomTransfs, nextIds, base, d.dI, d.dJ) } })
+      done++
+    }
+    const used = new Set([...elements.values()].map((e) => Number(e.args.transfTag)))
+    for (const t of model.geomTransfs.values()) if (hasOffsets(t) && !used.has(t.id)) geomTransfs.delete(t.id)
+    for (const t of [...geomTransfs.values()]) if (!model.geomTransfs.has(t.id) && !used.has(t.id)) geomTransfs.delete(t.id)
+    if (tooLong) diagnostics.push({ severity: 'warning', message: `${plural(tooLong, 'member')} skipped: the offsets would leave less than a tenth of the member deformable.` })
+    if (ids.length < p.elements.length) diagnostics.push({ severity: 'warning', message: `${plural(p.elements.length - ids.length, 'element')} skipped: only beam-columns take end offsets.` })
+    return { project: { model: { ...model, elements, geomTransfs, nextIds } }, diagnostics, message: `${p.mode === 'none' ? 'Offsets removed from' : 'Offsets on'} ${plural(done, 'member')}.` }
+  },
 })

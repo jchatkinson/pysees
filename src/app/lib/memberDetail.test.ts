@@ -55,6 +55,47 @@ ops.eleLoad('-ele', 1, '-type', '-beamUniform', ${-w})
     expect(d.note).toBeUndefined()
   })
 
+  it('recovers a released end\'s rotation: a beam pinned at both ends (-release 3) between fixed supports is a simple span', () => {
+    const d = detail(`import openseespy.opensees as ops
+ops.model('basic', '-ndm', 2, '-ndf', 3)
+ops.node(1, 0, 0)
+ops.node(2, ${L}, 0)
+ops.fix(1, 1, 1, 1)
+ops.fix(2, 1, 1, 1)
+ops.geomTransf('Linear', 1)
+ops.element('elasticBeamColumn', 1, 1, 2, 0.01, ${E}, ${I}, 1, '-release', 3)
+ops.timeSeries('Linear', 1)
+ops.pattern('Plain', 1, 1)
+ops.eleLoad('-ele', 1, '-type', '-beamUniform', ${-w})
+`)
+    const M = get(d, 'M'), dy = get(d, 'dy')
+    expect(Math.abs(M[0])).toBeLessThan(1e-6 * w * L * L)
+    expect(Math.abs(M.at(-1)!)).toBeLessThan(1e-6 * w * L * L)
+    expect(seriesAt(d.x, dy, L / 2) / (-5 * w * L ** 4 / (384 * E * I))).toBeCloseTo(1, 9)
+  })
+
+  it('runs along the deformable part between rigid end offsets: a fixed-ended span of L - 2a, measured from node i', () => {
+    const a = 0.5, Lf = L - 2 * a
+    const d = detail(`import openseespy.opensees as ops
+ops.model('basic', '-ndm', 2, '-ndf', 3)
+ops.node(1, 0, 0)
+ops.node(2, ${L}, 0)
+ops.fix(1, 1, 1, 1)
+ops.fix(2, 1, 1, 1)
+ops.geomTransf('Linear', 1, '-jntOffset', ${a}, 0, ${-a}, 0)
+ops.element('elasticBeamColumn', 1, 1, 2, 0.01, ${E}, ${I}, 1)
+ops.timeSeries('Linear', 1)
+ops.pattern('Plain', 1, 1)
+ops.eleLoad('-ele', 1, '-type', '-beamUniform', ${-w})
+`)
+    expect(d.length).toBeCloseTo(L, 12)
+    expect(d.x[0]).toBeCloseTo(a, 12)
+    expect(d.x.at(-1)!).toBeCloseTo(L - a, 12)
+    const M = get(d, 'M'), dy = get(d, 'dy')
+    expect(M[0] / (-w * Lf * Lf / 12)).toBeCloseTo(1, 9)
+    expect(seriesAt(d.x, dy, L / 2) / (-w * Lf ** 4 / (384 * E * I))).toBeCloseTo(1, 9)
+  })
+
   it('stitches a beam meshed at compile into pieces back into one diagram along it', () => {
     const d = detail(`import openseespy.opensees as ops
 ops.model('basic', '-ndm', 2, '-ndf', 3)

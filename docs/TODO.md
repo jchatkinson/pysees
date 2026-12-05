@@ -30,7 +30,8 @@
 - [ ] Precise drawing: type a length or a dx,dy offset while drawing a frame; snap to intersections, perpendicular, element ends and nearest point; a snap toggle bar in `DrawOptions`; quick braces (X/V/Λ/diagonal) in elevations.
 - [ ] Warn before an edit deletes results ("Editing will delete results", with an option to stop warning). Run (F5) and Clear are in the Results tab.
 - [ ] Editable model tables (nodes, elements, supports, loads, sections): sort, filter, edit in the cell, paste from Excel, CSV export; edits go through `applyModelWrite`.
-- [ ] Fuller Assign menu: shell area loads on selected shells, frame end releases (diagnostic where OpenSees/Carapace can't express them), local axis rotation (`vecxz`), diaphragms on selected nodes or a story.
+- [x] Frame end releases and rigid end offsets (Edit › Releases / End offsets; Carapace and OpenSees agree, verification cases `releases-offsets-frame-2d/3d`).
+- [ ] Fuller Assign menu: shell area loads on selected shells, local axis rotation (`vecxz`), diaphragms on selected nodes or a story.
 - [ ] Colour elements by section, material, type, story or group, with a legend; overlays for local axes, releases and diaphragms.
 
 ## Shell design and reporting

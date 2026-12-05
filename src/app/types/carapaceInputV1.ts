@@ -17,11 +17,15 @@ export type TransformSpec3 = { kind: 'linear3'; vecXz: [number, number, number] 
 export type IntegrationSpec = { kind: 'legendre'; points: number } | { kind: 'lobatto'; points: number }
 
 export interface TrussTable { nodeI: number[]; nodeJ: number[]; area: number[]; material: number[]; density: number[] }
-export interface ElasticBeamColumn2dTable { nodeI: number[]; nodeJ: number[]; e: number[]; a: number[]; iz: number[]; transform: TransformSpec[]; density: number[] }
-export interface ElasticBeamColumn3dTable { nodeI: number[]; nodeJ: number[]; e: number[]; g: number[]; a: number[]; j: number[]; iy: number[]; iz: number[]; transform: TransformSpec3[]; density: number[] }
+/** An elastic beam-column's end moment releases as OpenSees codes (0 none, 1 end i, 2 end j, 3 both): `z` about local z (2D `-release`, 3D `-releasez`), `y` about local y (3D `-releasey`). Sparse, one per row. */
+export interface ReleaseRow { row: number; z?: number; y?: number }
+/** Rigid end offsets (`geomTransf -jntOffset dI dJ`): global vectors (`ndm` components) from node i / j to the ends of the deformable part. Sparse, one per row. */
+export interface JointOffsetRow { row: number; i: number[]; j: number[] }
+export interface ElasticBeamColumn2dTable { nodeI: number[]; nodeJ: number[]; e: number[]; a: number[]; iz: number[]; transform: TransformSpec[]; density: number[]; releases?: ReleaseRow[]; jointOffsets?: JointOffsetRow[] }
+export interface ElasticBeamColumn3dTable { nodeI: number[]; nodeJ: number[]; e: number[]; g: number[]; a: number[]; j: number[]; iy: number[]; iz: number[]; transform: TransformSpec3[]; density: number[]; releases?: ReleaseRow[]; jointOffsets?: JointOffsetRow[] }
 /** 3D `DispBeamColumn`: `g`/`j` supply the decoupled elastic torsion (a fiber section carries none); no `corotational` flag. */
-export interface FiberBeamColumn3dTable { nodeI: number[]; nodeJ: number[]; g: number[]; j: number[]; vecXz: [number, number, number][]; fiberSection: number[]; integration: IntegrationSpec[]; density: number[] }
-export interface FiberBeamColumn2dTable { nodeI: number[]; nodeJ: number[]; fiberSection: number[]; integration: IntegrationSpec[]; corotational: boolean[]; density: number[] }
+export interface FiberBeamColumn3dTable { nodeI: number[]; nodeJ: number[]; g: number[]; j: number[]; vecXz: [number, number, number][]; fiberSection: number[]; integration: IntegrationSpec[]; density: number[]; jointOffsets?: JointOffsetRow[] }
+export interface FiberBeamColumn2dTable { nodeI: number[]; nodeJ: number[]; fiberSection: number[]; integration: IntegrationSpec[]; corotational: boolean[]; density: number[]; jointOffsets?: JointOffsetRow[] }
 /** Sparse OpenSees `-orient` row; rows without one use the global axes. 2D: `x = [x1, x2, 0]` and no `yp`; 3D adds `yp`. */
 export interface OrientRow { row: number; x: [number, number, number]; yp?: [number, number, number] }
 /** A `ZeroLength` driven by a coupled `FiberSection` (axial + moment) instead of independent per-DOF materials. `materials` is a sparse spring for the one DOF (`uy`) the section has no resultant for. */

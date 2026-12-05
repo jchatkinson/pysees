@@ -116,6 +116,9 @@ function elementArgsFromGenerated(): ArgDef[] {
         { kind: 'float', name: 'Iz', label: 'Moment of Inertia (Iz)', defaultValue: 1, required: true },
         { kind: 'int', name: 'transfTag', label: 'Transformation Tag', required: true },
         { kind: 'flag', flag: '-mass', args: [{ kind: 'float', name: 'mass', label: 'Mass per unit length' }] },
+        { kind: 'flag', flag: '-release', ndm: 2, args: [{ kind: 'int', name: 'release', label: 'Moment release', description: '0 none, 1 end i, 2 end j, 3 both ends (pinned).' }] },
+        { kind: 'flag', flag: '-releasez', ndm: 3, args: [{ kind: 'int', name: 'releasez', label: 'Moment release about local z', description: '0 none, 1 end i, 2 end j, 3 both ends.' }] },
+        { kind: 'flag', flag: '-releasey', ndm: 3, args: [{ kind: 'int', name: 'releasey', label: 'Moment release about local y', description: '0 none, 1 end i, 2 end j, 3 both ends.' }] },
       ],
       DispBeamColumn: [
         { kind: 'vec', name: 'nodes', label: 'Node IDs', length: 2, defaultValue: [1, 2], nodeSync: true },

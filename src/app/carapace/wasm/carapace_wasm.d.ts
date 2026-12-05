@@ -64,6 +64,16 @@ export interface ZeroLengthSectionTable {
 }
 
 /**
+ * A beam-column's rigid end offsets (OpenSees `geomTransf ... -jntOffset dI dJ`): global vectors from node i and node
+ * j to the ends of the member's deformable part, `ndm` components each. Sparse: rows without an entry have none.
+ */
+export interface JointOffsetRow {
+    row: number;
+    i: number[];
+    j: number[];
+}
+
+/**
  * A floor load in span-aligned coordinates, positive down (`building::FloorLoadSpec` without the building's
  * load slot: the pattern of the `floorLoads` row says which pattern it belongs to).
  */
@@ -120,6 +130,16 @@ export interface AnchorageSpringWire {
      * Omitted is the book's `1e-2`.
      */
     ksn?: number;
+}
+
+/**
+ * An elastic beam-column's end moment releases, as OpenSees release codes (`0` none, `1` end i, `2` end j, `3` both):
+ * `z` is the moment about local z (2D `-release`, 3D `-releasez`), `y` about local y (3D `-releasey`, absent in 2D).
+ */
+export interface ReleaseRow {
+    row: number;
+    z?: number;
+    y?: number;
 }
 
 /**
@@ -637,6 +657,10 @@ export interface FiberBeamColumn2dTable {
     integration: IntegrationSpec[];
     corotational: boolean[];
     density: number[];
+    /**
+     * Rigid end offsets (2D: not with `corotational`).
+     */
+    jointOffsets?: JointOffsetRow[];
 }
 
 /**
@@ -669,6 +693,10 @@ export interface FiberBeamColumn3dTable {
     fiberSection: number[];
     integration: IntegrationSpec[];
     density: number[];
+    /**
+     * Rigid end offsets (2D: not with `corotational`).
+     */
+    jointOffsets?: JointOffsetRow[];
 }
 
 /**
@@ -1199,6 +1227,8 @@ export interface ElasticBeamColumn2dTable {
     iz: number[];
     transform: TransformSpec[];
     density: number[];
+    releases?: ReleaseRow[];
+    jointOffsets?: JointOffsetRow[];
 }
 
 export interface ElasticBeamColumn3dTable {
@@ -1215,6 +1245,8 @@ export interface ElasticBeamColumn3dTable {
     iz: number[];
     transform: TransformSpec3[];
     density: number[];
+    releases?: ReleaseRow[];
+    jointOffsets?: JointOffsetRow[];
 }
 
 export interface ElementLoadTable {

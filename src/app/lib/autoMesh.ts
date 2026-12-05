@@ -2,6 +2,7 @@ import type { ElementEntity, LoadAssignment, Model, NodeEntity, PatternEntity } 
 import { mergeTolerance } from '@/app/lib/editor/draw'
 import { isShell } from '@/app/lib/commands/tables'
 import { AREA_ONLY_KEYS, areaArgs, areaPolygon, canonicalNormal, cross, dot, inPolygon, isArea, len, newell, planeAxes, scale, sub, add, unit, v3, type AreaArgs, type P2, type V3 } from '@/app/lib/areas'
+import { pieceArgs } from '@/app/lib/memberEnds'
 
 /**
  * Mesh at compile: the analysis model of a model with area objects. Never stored (like joist elements): the compiler, the results
@@ -69,7 +70,7 @@ function divideFrames(model: Model): AutoMesh {
   const auto = [...model.elements.values()].filter((e) => isMember(e) && frameMesh(e)).sort((a, b) => a.id - b.id)
   if (!auto.length) return { model, problems: [], pieces: new Map() }
   const tol = mergeTolerance(model) * 10
-  const nodes = new Map(model.nodes), elements = new Map(model.elements), nextIds = { ...model.nextIds }
+  const nodes = new Map(model.nodes), elements = new Map(model.elements), nextIds = { ...model.nextIds }, geomTransfs = new Map(model.geomTransfs), ndm = model.config?.ndm ?? 3
   const grid = new NodeGrid(tol, (id) => v3(nodes.get(id)!.coords))
   for (const n of model.nodes.values()) grid.add(n.id, v3(n.coords))
   const nodeAt = (x: V3): number => {
@@ -126,12 +127,13 @@ function divideFrames(model: Model): AutoMesh {
     const ids: number[] = []
     for (let k = 0; k + 1 < chain.length; k++) {
       const id = k === 0 ? e.id : nextIds.element++
-      elements.set(id, { ...e, id, nodes: [chain[k], chain[k + 1]], args: k === 0 ? e.args : { ...e.args, meshOf: e.id } })
+      const args = pieceArgs(e, k, chain.length - 1, geomTransfs, nextIds, ndm)
+      elements.set(id, { ...e, id, nodes: [chain[k], chain[k + 1]], args: k === 0 ? args : { ...args, meshOf: e.id } })
       ids.push(id)
     }
     pieces.set(e.id, ids)
   }
-  return { model: { ...model, nodes, elements, nextIds, patterns: remapLoads(model.patterns, pieces) }, problems: [], pieces }
+  return { model: { ...model, nodes, elements, nextIds, geomTransfs, patterns: remapLoads(model.patterns, pieces) }, problems: [], pieces }
 }
 
 function meshAreas(model: Model): AutoMesh {
@@ -337,7 +339,7 @@ class NodeGrid {
 function meshPlanes(model: Model, planes: Plane[], extra: P2[][], meets: [V3, V3][][], tol: number) {
   const problems: MeshProblem[] = []
   const nodes = new Map(model.nodes), elements = new Map(model.elements)
-  const nextIds = { ...model.nextIds }
+  const nextIds = { ...model.nextIds }, geomTransfs = new Map(model.geomTransfs)
   const grid = new NodeGrid(tol, (id) => v3(nodes.get(id)!.coords))
   for (const n of model.nodes.values()) grid.add(n.id, v3(n.coords))
   const nodeAt = (x: V3): number => {
@@ -507,13 +509,14 @@ function meshPlanes(model: Model, planes: Plane[], extra: P2[][], meets: [V3, V3
     const ids: number[] = []
     for (let k = 0; k + 1 < chain.length; k++) {
       const id = k === 0 ? e.id : nextIds.element++
-      elements.set(id, { ...e, id, nodes: [chain[k], chain[k + 1]], args: k === 0 ? e.args : { ...e.args, meshOf: meshOwner(e) } })
+      const args = pieceArgs(e, k, chain.length - 1, geomTransfs, nextIds, model.config?.ndm ?? 3)
+      elements.set(id, { ...e, id, nodes: [chain[k], chain[k + 1]], args: k === 0 ? args : { ...args, meshOf: meshOwner(e) } })
       ids.push(id)
     }
     pieces.set(e.id, ids)
   }
 
-  return { model: { ...model, nodes, elements, nextIds, patterns: remapLoads(model.patterns, pieces) }, problems, pieces, planeNodes }
+  return { model: { ...model, nodes, elements, nextIds, geomTransfs, patterns: remapLoads(model.patterns, pieces) }, problems, pieces, planeNodes }
 }
 
 /** Element loads on a meshed object moved to its pieces. */

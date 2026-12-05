@@ -12,7 +12,7 @@ import { SRC, baseShear, disp, pushoverCurve } from './helpers'
 
 const node = (id: number, coords: number[]): ModelWrite => ({ kind: 'node', entity: { id, coords } })
 const fix = (nodeId: number, dofs: number[]): ModelWrite => ({ kind: 'fix', entity: { nodeId, dofs } })
-const transf = (id: number, type: 'Linear' | 'PDelta' | 'Corotational', vecxz?: number[]): ModelWrite => ({ kind: 'geomTransf', entity: { id, transfType: type, args: { type, transfTag: id, ...(vecxz ? { vecxz } : {}) } } })
+const transf = (id: number, type: 'Linear' | 'PDelta' | 'Corotational', vecxz?: number[], dI?: number[], dJ?: number[]): ModelWrite => ({ kind: 'geomTransf', entity: { id, transfType: type, args: { type, transfTag: id, ...(vecxz ? { vecxz } : {}), ...(dI ? { dI, dJ } : {}) } } })
 const elastic2 = (id: number, nodes: number[], A: number, E: number, Iz: number, transfTag: number): ModelWrite => ({ kind: 'element', entity: { id, eleType: 'ElasticBeamColumn', nodes, args: { A, E, Iz, transfTag } } })
 const elastic3 = (id: number, nodes: number[], p: { A: number; E: number; G: number; J: number; Iy: number; Iz: number }, transfTag: number): ModelWrite => ({ kind: 'element', entity: { id, eleType: 'ElasticBeamColumn', nodes, args: { ...p, transfTag } } })
 const fiberEle = (id: number, nodes: number[], transfTag: number, integrationTag: number): ModelWrite => ({ kind: 'element', entity: { id, eleType: 'DispBeamColumn', nodes, args: { transfTag, integrationTag } } })
@@ -339,6 +339,68 @@ function hingeFrame(): CaseModel {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// End releases and rigid joint offsets
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** A two-storey, two-bay 2D frame with rigid joint zones (`-jntOffset`: half the beam depth at column ends, half the column width at
+ * beam ends) and pinned beams (`-release`): the right bay's beams are pinned at both ends, the left roof beam at its outer end. One
+ * ground-storey column is an elastic-fiber `dispBeamColumn` with the same offsets. Gravity on the beams, then a lateral push. */
+function releasesOffsetsFrame2d(): CaseModel {
+  const col = { A: 0.25, E: 30e9, Iz: 5.2e-3 }, beam = { A: 0.18, E: 30e9, Iz: 5.4e-3 }
+  const xs = [0, 6, 12], ys = [0, 3.5, 7], hc = 0.25, hb = 0.3
+  const id = (i: number, k: number) => k * 3 + i + 1
+  const w: ModelWrite[] = [
+    transf(1, 'Linear', undefined, [0, 0], [0, -hb]), transf(2, 'Linear', undefined, [0, hb], [0, -hb]), transf(3, 'Linear', undefined, [hc, 0], [-hc, 0]),
+    mat(1, 'Elastic', { e: 30e9 }), { kind: 'section', entity: { id: 1, secType: 'Fiber', args: { type: 'Fiber', secTag: 1 }, children: [{ kind: 'patch', subType: 'rect', args: { matTag: 1, numSubdivY: 8, numSubdivZ: 1, y1: -0.25, z1: -0.25, y2: 0.25, z2: 0.25 } }] } },
+    integration(1, 1, 'Lobatto', 4),
+  ]
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 3; i++) w.push(node(id(i, k), [xs[i], ys[k]]))
+  for (let i = 0; i < 3; i++) w.push(fix(id(i, 0), [1, 2, 3]))
+  let e = 1
+  for (let k = 0; k < 2; k++) for (let i = 0; i < 3; i++) w.push(k === 0 && i === 2 ? fiberEle(e++, [id(i, k), id(i, k + 1)], 1, 1) : elastic2(e++, [id(i, k), id(i, k + 1)], col.A, col.E, col.Iz, k === 0 ? 1 : 2))
+  const beams: number[] = []
+  for (let k = 1; k < 3; k++) for (let i = 0; i < 2; i++) {
+    const release = i === 1 ? 3 : k === 2 ? 1 : 0
+    beams.push(e)
+    w.push({ kind: 'element', entity: { id: e++, eleType: 'ElasticBeamColumn', nodes: [id(i, k), id(i + 1, k)], args: { ...beam, transfTag: 3, ...(release ? { release } : {}) } } })
+  }
+  w.push(...pattern(1, []), { kind: 'patternChild', patternId: 1, child: { kind: 'eleLoad', args: { eleTags: beams, wx: 0, wy: -30e3 } } })
+  w.push(...pattern(2, [[id(0, 1), [0.5, 0, 0]], [id(0, 2), [1, 0, 0]]]))
+  return { model: modelFromWrites(2, 3, w), history: history([recorder(), gravity([1], 2), push([2], id(0, 2), 1, 0.002, 10)]) }
+}
+
+/** A two-storey, one-bay 3D frame whose beams hang below the floor nodes and stop at the column faces (`-jntOffset` off the member
+ * axis), with column rigid zones over the beam depth, beams pinned about one or both local axes (`-releasez`, `-releasey`) and one
+ * elastic-fiber ground column with offsets. Gravity on the beams, then a lateral push with a Y component. */
+function releasesOffsetsFrame3d(): CaseModel {
+  const col = { A: 0.16, E: 30e9, G: 12.5e9, J: 3.6e-3, Iy: 2.1e-3, Iz: 2.1e-3 }, beam = { A: 0.12, E: 30e9, G: 12.5e9, J: 2e-3, Iy: 9e-4, Iz: 3.6e-3 }
+  const xs = [0, 6], ys = [0, 5], zs = [0, 3.5, 7], hc = 0.2, hb = 0.3
+  const id = (i: number, j: number, k: number) => k * 4 + j * 2 + i + 1
+  const w: ModelWrite[] = [
+    transf(1, 'Linear', [1, 0, 0], [0, 0, 0], [0, 0, -2 * hb]), transf(2, 'Linear', [1, 0, 0], [0, 0, 0], [0, 0, -2 * hb]),
+    transf(3, 'Linear', [0, 0, 1], [hc, 0, -hb], [-hc, 0, -hb]), transf(4, 'Linear', [0, 0, 1], [0, hc, -hb], [0, -hc, -hb]),
+    mat(1, 'Elastic', { e: 30e9 }), { kind: 'section', entity: { id: 1, secType: 'Fiber', args: { type: 'Fiber', secTag: 1, gJ: 12.5e9 * 3.6e-3 }, children: [{ kind: 'patch', subType: 'rect', args: { matTag: 1, numSubdivY: 6, numSubdivZ: 6, y1: -0.2, z1: -0.2, y2: 0.2, z2: 0.2 } }] } },
+    integration(1, 1, 'Lobatto', 4),
+  ]
+  for (let k = 0; k < 3; k++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) w.push(node(id(i, j, k), [xs[i], ys[j], zs[k]]))
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) w.push(fix(id(i, j, 0), [1, 2, 3, 4, 5, 6]))
+  let e = 1
+  for (let k = 0; k < 2; k++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+    w.push(k === 0 && i === 1 && j === 1 ? fiberEle(e++, [id(i, j, k), id(i, j, k + 1)], 1, 1) : elastic3(e++, [id(i, j, k), id(i, j, k + 1)], col, k === 0 ? 1 : 2))
+  }
+  const beams: number[] = []
+  const beamEle = (nodes: number[], transfTag: number, rel: Record<string, number>) => { beams.push(e); w.push({ kind: 'element', entity: { id: e++, eleType: 'ElasticBeamColumn', nodes, args: { ...beam, transfTag, ...rel } } }) }
+  for (let k = 1; k < 3; k++) {
+    for (let j = 0; j < 2; j++) beamEle([id(0, j, k), id(1, j, k)], 3, j === 0 && k === 1 ? { releasez: 3 } : {})
+    for (let i = 0; i < 2; i++) beamEle([id(i, 0, k), id(i, 1, k)], 4, k === 2 ? { releasez: 2, releasey: 2 } : i === 1 ? { releasez: 1 } : {})
+  }
+  w.push(...pattern(1, []), { kind: 'patternChild', patternId: 1, child: { kind: 'eleLoad', args: { eleTags: beams, wx: 0, wy: 0, wz: -25e3 } } })
+  const roof = id(1, 0, 2)
+  w.push(...pattern(2, [[id(1, 0, 1), [0.5, 0.25, 0, 0, 0, 0]], [roof, [1, 0.5, 0, 0, 0, 0]]]))
+  return { model: modelFromWrites(3, 6, w), history: history([recorder(), gravity([1], 2), push([2], roof, 1, 0.002, 10)]) }
+}
+
 /** Why the P-Delta cases carry a looser tolerance: a formulation difference, documented in Carapace (docs/input-format.md). */
 const PDELTA_WHY = "Carapace's PDelta uses the consistent geometric stiffness, which captures both P-Δ (chord rotation) and P-δ (member curvature); OpenSees' PDelta keeps only the chord term N/L. The two agree exactly without axial load and differ by a few percent under heavy compression, with Carapace closer to the exact beam-column solution."
 const PDELTA_RTOL = { value: 0.05, why: PDELTA_WHY }
@@ -385,6 +447,18 @@ export const NEW_CASES: VerificationCase[] = [
     id: 'pdelta-frame-3d', category: 'geometric', build: pdeltaFrame3d, rtol: PDELTA_RTOL,
     plots: (m) => [{ title: 'Base shear X', x: disp(15, 1), y: baseShear(m, 1), xLabel: 'Roof corner X displacement (m)', yLabel: 'Base shear X (N)', stages: [1] }, { title: 'Base shear Y', x: disp(15, 2), y: baseShear(m, 2), xLabel: 'Roof corner Y displacement (m)', yLabel: 'Base shear Y (N)', stages: [1] }],
     shot: { view: '3d', result: 'deformed', extruded: true }, sources: [SRC.elastic, SRC.transform],
+  },
+
+  // End releases and rigid joint offsets
+  {
+    id: 'releases-offsets-frame-2d', category: 'linear', build: releasesOffsetsFrame2d,
+    plots: (m) => [pushoverCurve(m, 'Base shear against roof sway', [1]), { title: 'Left roof beam (pinned at its outer end): moment at the inner column face', x: { q: 'step' }, y: { q: 'force', ele: 9, component: 5 }, xLabel: 'Load step', yLabel: 'End j moment (N·m)', origin: true }],
+    shot: { view: 'front', result: 'M' }, sources: [SRC.elastic, SRC.disp, SRC.jointOffset],
+  },
+  {
+    id: 'releases-offsets-frame-3d', category: 'linear', build: releasesOffsetsFrame3d,
+    plots: (m) => [pushoverCurve(m, 'Base shear X against roof X displacement', [1]), { title: 'Roof Y displacement from the coupled push', x: disp(10, 1), y: disp(10, 2), xLabel: 'Roof X displacement (m)', yLabel: 'Roof Y displacement (m)', stages: [1] }],
+    shot: { view: '3d', result: 'M', extruded: true }, sources: [SRC.elastic, SRC.disp, SRC.jointOffset],
   },
 
   // 3D fiber members

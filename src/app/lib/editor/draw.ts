@@ -1,4 +1,4 @@
-import type { ElementEntity, Model, NodeEntity } from '@/app/types/model'
+import type { ElementEntity, GeomTransfEntity, Model, NodeEntity } from '@/app/types/model'
 import type { ModelWrite } from '@/app/lib/modelWrite'
 import { ModelDraft } from '@/app/lib/modelWrite'
 import { isShell } from '@/app/lib/commands/tables'
@@ -50,7 +50,7 @@ export class DrawBatch {
     const vertical = Math.abs(dir[2] / len) > 0.999
     const vecxz: P3 = vertical ? [1, 0, 0] : [0, 0, 1]
     for (const t of [...this.model.geomTransfs.values()].sort((a, b) => a.id - b.id)) {
-      if (t.transfType !== transfType) continue
+      if (t.transfType !== transfType || hasOffsets(t)) continue
       if (ndm === 2) return t.id
       const v = Array.isArray(t.args.vecxz) ? (t.args.vecxz as unknown[]).map(Number) : null
       if (!v || v.length !== 3) continue
@@ -97,6 +97,8 @@ export class DrawBatch {
       args.transfTag = this.model.geomTransfs.has(old) && this.model.geomTransfs.get(old)!.transfType === transfType ? old
         : this.transform([b.coords[0] - a.coords[0], (b.coords[1] ?? 0) - (a.coords[1] ?? 0), (b.coords[2] ?? 0) - (a.coords[2] ?? 0)], transfType)
     }
+    // A member keeps its end releases while it stays an elastic beam-column (the only element that takes them).
+    if (template.eleType === 'ElasticBeamColumn' && e.eleType === 'ElasticBeamColumn') for (const k of ['release', 'releasez', 'releasey']) if (e.args[k] !== undefined) args[k] = e.args[k]
     this.write({ kind: 'element', entity: { ...e, eleType: template.eleType, args } })
     return true
   }
@@ -104,6 +106,8 @@ export class DrawBatch {
   support(nodeId: number, dofs: number[]) { this.write({ kind: 'fix', entity: { nodeId, dofs } }) }
 }
 
+/** A transformation with rigid end offsets belongs to the members it was made for, so drawing never reuses one. */
+export const hasOffsets = (t: GeomTransfEntity) => [t.args.dI, t.args.dJ].some((d) => Array.isArray(d) && d.some((v) => Number(v) !== 0))
 export const needsTransform = (eleType: string) => eleType === 'ElasticBeamColumn' || eleType === 'DispBeamColumn' || eleType === 'ForceBeamColumn'
 export const isFrameTemplate = (t: DrawTemplate) => !isShell(t.eleType) && !/^zeroLength/.test(t.eleType)
 

@@ -1,6 +1,6 @@
 import type { RunLayout, StepFrame } from './resultsStorage/stepFrames'
 import type { ResultType } from '@/app/types/resultsView'
-import type { SceneIndex } from '@/app/components/r3f/sceneIndex'
+import { memberSpan, type SceneIndex } from '@/app/components/r3f/sceneIndex'
 import { sectionForces } from '@/app/components/r3f/diagrams'
 import { shellNodalValues, type ContourQuantity } from './shellContour'
 import { readWallHeaders, readWallMembers } from './studBuilding'
@@ -38,8 +38,7 @@ export function createExtremaAccumulator(index: SceneIndex, layout: RunLayout, t
         index.elementIds.forEach((id, e) => {
           const nodes = index.elementNodes[e], kind = index.elementKind[e], entry = layout.columns.force.get(id)
           if (!entry || nodes.length !== 2 || kind === 'other' || kind === 'shell' || (kind === 'truss' && type !== 'axial')) return
-          const a = nodes[0] * 3, b = nodes[1] * 3, c = index.nodeCoords
-          const chord = [c[b] - c[a], c[b + 1] - c[a + 1], c[b + 2] - c[a + 2]], length = Math.hypot(...chord)
+          const { chord, length } = memberSpan(index, e)
           if (length < 1e-9) return
           const f = (label: string, fallback = NaN) => { const col = entry.labels.indexOf(label); return col < 0 ? fallback : row[entry.offset + col] }
           if (kind === 'truss') {

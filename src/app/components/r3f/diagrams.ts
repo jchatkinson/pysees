@@ -1,6 +1,6 @@
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 import type { DiagramLabel, DiagramResult } from './displayBuffers'
-import { wallPoint, type SceneIndex, type WallChords } from './sceneIndex'
+import { memberSpan, wallPoint, type SceneIndex, type WallChords } from './sceneIndex'
 import { readWallHeaders, readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
 import { wallPierForces, type WallResultsMode } from '@/app/lib/studWallPierForces'
 
@@ -74,12 +74,10 @@ export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Ar
     const entry = layout.columns.force.get(id)
     const elementKind = index.elementKind[e]
     if (!entry || rows.length !== 2 || elementKind === 'other' || (elementKind === 'truss' && kind !== 'axial')) return
-    const a = rows[0] * 3
-    const b = rows[1] * 3
-    const dx = c[b] - c[a]
-    const dy = c[b + 1] - c[a + 1]
-    const dz = c[b + 2] - c[a + 2]
-    const len = Math.hypot(dx, dy, dz)
+    // Along the deformable part (between any rigid end offsets), where the recorded end forces act.
+    const span = memberSpan(index, e), p0 = span.a
+    const [dx, dy, dz] = span.chord
+    const len = span.length
     if (len < 1e-9) return
     const fr = index.elementFrames.subarray(e * 9, e * 9 + 9)
     const f = (label: string) => row[entry.offset + entry.labels.indexOf(label)]
@@ -111,7 +109,7 @@ export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Ar
     const dir = kind === 'moment' || kind === 'momentY' ? -1 : 1
     const o = plane === 'z' ? 6 : 3
     const ox = fr[o] * dir * scale, oy = fr[o + 1] * dir * scale, oz = fr[o + 2] * dir * scale
-    const base = (k: number) => [c[a] + (k / n) * dx, c[a + 1] + (k / n) * dy, c[a + 2] + (k / n) * dz]
+    const base = (k: number) => [p0[0] + (k / n) * dx, p0[1] + (k / n) * dy, p0[2] + (k / n) * dz]
     const off = (p: number[], v: number) => [p[0] + v * ox, p[1] + v * oy, p[2] + v * oz]
 
     for (let k = 0; k < n; k++) {

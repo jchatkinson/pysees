@@ -2,7 +2,7 @@ import type { ElementEntity, Model, PatternEntity } from '@/app/types/model'
 import type { SchemaContext } from '@/app/types/schema'
 import { getSchemaForFn } from '@/app/lib/commandSchemas'
 import { encodeArgs } from '@/app/lib/commands/grammar'
-import { CHILD_SHAPES, beamUniformOrder, childShapeKey, elementArgs, elementByType } from '@/app/lib/commands/tables'
+import { CHILD_SHAPES, beamUniformOrder, childShapeKey, elementArgs, elementByType, elementFlags } from '@/app/lib/commands/tables'
 import type { Call, Tok } from '@/app/lib/commands/tokens'
 import { eleLoadKind, shellNodalAreas } from '@/app/lib/shells'
 import type { Vec3 } from '@/app/lib/memberFrame'
@@ -221,7 +221,11 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
     }
     calls.push(call)
   }
-  for (const gt of byId(model.geomTransfs)) calls.push(schemaCall('geomTransf', gt.transfType, gt.args, ctx))
+  for (const gt of byId(model.geomTransfs)) {
+    const call = schemaCall('geomTransf', gt.transfType, gt.args, ctx)
+    // A transformation the analysis model adds (the end pieces of a split member with offsets): made again at compile.
+    calls.push(...(annotate && !annotate.authored.geomTransfs.has(gt.id) ? generated({ kind: 'autoMesh', writes: [] }, [call]) : [call]))
+  }
   for (const bi of byId(model.beamIntegrations)) calls.push(schemaCall('beamIntegration', bi.intType, bi.args, ctx))
   const studWalls = studWallExport(model)
   const derivedOwners = new Set([...model.elements.values()].filter(isMeshPiece).map(meshOwner))
@@ -263,7 +267,7 @@ function elementCalls(e: ElementEntity, ctx: SchemaContext): { calls: Call[]; ca
     const spec = elementByType(e.eleType)
     if (!spec) return { calls: [{ fn: 'element', args: [e.eleType, e.id, ...e.nodes] }] }
     const args: Tok[] = [spec.opsName, e.id, ...e.nodes, ...elementArgs(spec, ctx.ndm).map((k) => (e.args[k] as Tok | undefined) ?? 0)]
-    for (const [flag, { key, vec }] of Object.entries(spec.flags ?? {})) {
+    for (const [flag, { key, vec }] of elementFlags(spec, ctx.ndm)) {
       const v = e.args[key]
       if (vec ? Array.isArray(v) && v.length : typeof v === 'number') args.push(flag, ...(vec ? (v as number[]) : [v as number]))
     }

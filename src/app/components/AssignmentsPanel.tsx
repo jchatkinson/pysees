@@ -24,6 +24,8 @@ function openDialog(kind: EditDialogKind, sel: { nodes: number[]; elements: numb
 }
 
 const iconButton = 'inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+/** The Edit dialog that edits a kind of assignment. */
+const EDITABLE: Partial<Record<AssignmentRow['kind'], EditDialogKind>> = { soil: 'soil', autoMesh: 'frameMesh', releases: 'releases', offsets: 'offsets' }
 
 /**
  * Everything assigned to the selected element or node (`assignmentsOf`): loads, supports, masses, constraints, springs, soil, auto
@@ -91,6 +93,8 @@ export function AssignmentsSummary({ nodes, elements }: { nodes: number[]; eleme
     const ids = [...g.ids]
     if (g.kind === 'support') runOp('support.remove', { nodes: ids })
     if (g.kind === 'autoMesh') runOp('assign.frameMesh', { elements: ids, atIntersections: false, off: true })
+    if (g.kind === 'releases') runOp('assign.releases', { elements: ids, z: 0, ...(model.config?.ndm === 3 ? { y: 0 } : {}) })
+    if (g.kind === 'offsets') runOp('assign.offsets', { elements: ids, mode: 'none' })
     if (g.kind === 'soil') {
       const surface = ids.filter((id) => { const e = model.elements.get(id); return !!e && (isShell(e.eleType) || isArea(e.eleType)) })
       if (surface.length) runOp('assign.soil', { elements: surface, kind: 'area', spring: null })
@@ -106,8 +110,8 @@ export function AssignmentsSummary({ nodes, elements }: { nodes: number[]; eleme
         <div key={`${g.of}|${g.kind}|${g.label}`} className="flex items-center gap-1.5">
           <span className="w-24 shrink-0 truncate text-muted-foreground" title={g.label}>{g.kind === 'load' ? `Load: ${g.label}` : g.label}</span>
           <span className="flex-1 tabular-nums">{g.ids.size} of {of(g)} {g.of}{of(g) === 1 ? '' : 's'}</span>
-          {(g.kind === 'soil' || g.kind === 'autoMesh') && <button className={iconButton} title="Edit" onClick={() => useAppStore.getState().setEditDialog(g.kind === 'soil' ? 'soil' : 'frameMesh')}><Pencil className="size-3" /></button>}
-          {(g.kind === 'support' || g.kind === 'autoMesh' || g.kind === 'soil') && <button className={iconButton} title={`Remove from all ${g.ids.size}`} onClick={() => removeAll(g)}><X className="size-3.5" /></button>}
+          {EDITABLE[g.kind] && <button className={iconButton} title="Edit" onClick={() => useAppStore.getState().setEditDialog(EDITABLE[g.kind]!)}><Pencil className="size-3" /></button>}
+          {(g.kind === 'support' || g.kind === 'autoMesh' || g.kind === 'soil' || g.kind === 'releases' || g.kind === 'offsets') && <button className={iconButton} title={`Remove from all ${g.ids.size}`} onClick={() => removeAll(g)}><X className="size-3.5" /></button>}
         </div>
       ))}
     </div>

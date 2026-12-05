@@ -3,7 +3,7 @@ import type { SchemaContext } from '@/app/types/schema'
 import type { ModelWrite } from '@/app/lib/modelWrite'
 import { getSchemaForFn } from '@/app/lib/commandSchemas'
 import { decodeArgs } from '@/app/lib/commands/grammar'
-import { CHILD_SHAPES, INLINE_SERIES, beamUniformOrder, childShapeKey, elementArgs, elementByOpsName, elementNodeCount } from '@/app/lib/commands/tables'
+import { CHILD_SHAPES, INLINE_SERIES, beamUniformOrder, childShapeKey, elementArgs, elementByOpsName, elementFlags, elementNodeCount } from '@/app/lib/commands/tables'
 import { ELE_LOAD_TYPES } from '@/app/lib/shells'
 import { isFlag, isNum, need, numsFrom, skip, tag, type Tok } from '@/app/lib/commands/tokens'
 
@@ -75,7 +75,7 @@ function element(t: Tok[], s: DecodeSink) {
     return skip(`expected ${keys.join(' ')}${spec.exact ? ' (the section-based form is not supported)' : ''}`)
   }
   const args: Record<string, unknown> = Object.fromEntries(keys.map((k, i) => [k, nums[i]]))
-  for (const [flag, { key, vec }] of Object.entries(spec.flags ?? {})) {
+  for (const [flag, { key, vec }] of elementFlags(spec, s.ndm)) {
     const at = tail.indexOf(flag)
     if (at < 0) continue
     if (vec) args[key] = numsFrom(tail, at + 1)

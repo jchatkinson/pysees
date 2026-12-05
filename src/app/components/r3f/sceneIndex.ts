@@ -1,3 +1,4 @@
+import { flexibleEnds, memberEndsOf, type MemberEnds } from '@/app/lib/memberEnds'
 import type { ElementEntity, GeomTransfEntity, NodeEntity } from '@/app/types/model'
 import { memberFrame } from '@/app/lib/memberFrame'
 import { shellFrame } from '@/app/lib/shells'
@@ -115,6 +116,18 @@ export interface SceneIndex {
   /** Soil springs under areas and shells (`lib/soilSprings.ts`): the structure node's row, the ground node, the spring's axis (from
    * the soil to the structure) and the tributary area, for the bearing pressure contour. */
   bearing: { row: number; ground: number; axis: [number, number, number]; area: number }[]
+  /** Beam-columns with rigid end offsets or end releases, by element row (`lib/memberEnds.ts`), with an elastic member's flexural
+   * stiffnesses for recovering a released end's rotation. Their frame, diagrams and member detail use the part between the offsets. */
+  memberEnds: Map<number, MemberEnds & { eiz: number; eiy: number }>
+}
+
+/** A two-node member's deformable part: its ends (the nodes plus any rigid offsets), chord and length. Diagrams and member detail run
+ * along it; the recorded end forces belong to its ends. */
+export function memberSpan(index: SceneIndex, e: number): { a: number[]; b: number[]; chord: number[]; length: number } {
+  const [ra, rb] = index.elementNodes[e], c = index.nodeCoords
+  const [a, b] = flexibleEnds(c.subarray(ra * 3, ra * 3 + 3), c.subarray(rb * 3, rb * 3 + 3), index.memberEnds.get(e))
+  const chord = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  return { a, b, chord, length: Math.hypot(chord[0], chord[1], chord[2]) }
 }
 
 /** The selected ids with every piece of each selected object (`SceneIndex.pieces`). */
@@ -156,6 +169,7 @@ export function buildSceneIndex(
   const areaLoopList: SceneIndex['areaLoops'] = new Map()
   const pieces: SceneIndex['pieces'] = new Map()
   const bearing: SceneIndex['bearing'] = []
+  const memberEnds: SceneIndex['memberEnds'] = new Map()
   for (const el of elements.values()) {
     const b = el.args.bearing as { node: number; ground: number; area: number; axis: [number, number, number] } | undefined
     if (b && nodeIndex.has(b.node)) bearing.push({ row: nodeIndex.get(b.node)!, ground: b.ground, axis: b.axis, area: b.area })
@@ -185,7 +199,10 @@ export function buildSceneIndex(
     elementNodes.push(rows)
     elementKind.push(kind)
     const shell = kind === 'wall' ? shellFrame([el.nodes[0], el.nodes[1], el.nodes[2], el.nodes[3]].map((id) => nodeIndex.get(id)!).map((r) => [nodeCoords[r * 3], nodeCoords[r * 3 + 1], nodeCoords[r * 3 + 2]])) : kind === 'diaphragm' ? shellFrame(diaphragmCorners(el).map((id) => nodeIndex.get(id)!).map((r) => [nodeCoords[r * 3], nodeCoords[r * 3 + 1], nodeCoords[r * 3 + 2]])) : kind === 'shell' ? shellFrame(rows.map((r) => [nodeCoords[r * 3], nodeCoords[r * 3 + 1], nodeCoords[r * 3 + 2]])) : null
-    const frame = shell ? { x: shell.e1, y: shell.e2, z: shell.e3 } : isClosed(kind) ? null : memberFrame(nodeCoords.subarray(rows[0] * 3, rows[0] * 3 + 3), nodeCoords.subarray(rows[1] * 3, rows[1] * 3 + 3), ndm, geomTransfs.get(Number(el.args.transfTag))?.args.vecxz)
+    const ends = kind === 'beam' && rows.length === 2 ? memberEndsOf(el, geomTransfs, ndm) : null
+    if (ends) memberEnds.set(elementIds.length - 1, { ...ends, eiz: Number(el.args.E) * Number(el.args.Iz) || 0, eiy: Number(el.args.E) * Number(el.args.Iy) || 0 })
+    const [fa, fb] = isClosed(kind) ? [[], []] : flexibleEnds(nodeCoords.subarray(rows[0] * 3, rows[0] * 3 + 3), nodeCoords.subarray(rows[1] * 3, rows[1] * 3 + 3), ends)
+    const frame = shell ? { x: shell.e1, y: shell.e2, z: shell.e3 } : isClosed(kind) ? null : memberFrame(fa, fb, ndm, geomTransfs.get(Number(el.args.transfTag))?.args.vecxz)
     frames.push(...(frame ? [...frame.x, ...frame.y, ...frame.z] : [0, 0, 0, 0, 0, 0, 0, 0, 0]))
     starts.push(segmentCount)
     const mine: number[] = []
@@ -212,7 +229,7 @@ export function buildSceneIndex(
   }
   starts.push(segmentCount)
 
-  return hideFromDevTools({ ndm, nodeIds, nodeIndex, nodeCoords, elementIds, elementNodes, elementKind, elementFrames: Float32Array.from(frames), elementSpans: spans, segmentsPerSpan: SEGMENTS_PER_SPAN, elementSegmentStart: Uint32Array.from(starts), segmentCount, wallPiers: wallPierList, studWalls: studWallList, areaLoops: areaLoopList, pieces, bearing })
+  return hideFromDevTools({ ndm, nodeIds, nodeIndex, nodeCoords, elementIds, elementNodes, elementKind, elementFrames: Float32Array.from(frames), elementSpans: spans, segmentsPerSpan: SEGMENTS_PER_SPAN, elementSegmentStart: Uint32Array.from(starts), segmentCount, wallPiers: wallPierList, studWalls: studWallList, areaLoops: areaLoopList, pieces, bearing, memberEnds })
 }
 
 /**

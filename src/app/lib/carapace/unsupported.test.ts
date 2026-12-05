@@ -36,7 +36,8 @@ const disp = (eleType = 'DispBeamColumn'): ModelWrite => ({ kind: 'element', ent
 
 const CASES: [string, () => { ndm: 2 | 3; writes: ModelWrite[] }, RegExp][] = [
   ['3D Corotational', () => ({ ndm: 3, writes: frame3([elastic3], 'Corotational') }), /Corotational geomTransf is not supported in 3D/],
-  ['joint offsets', () => ({ ndm: 2, writes: frame2([elastic2], 'Linear', { dI: [0, 0.2], dJ: [0, -0.2] }) }), /joint offsets \(-jntOffset\)/],
+  ['joint offsets with Corotational', () => ({ ndm: 2, writes: frame2([elastic2], 'Corotational', { dI: [0, 0.2], dJ: [0, -0.2] }) }), /joint offsets with Linear or PDelta geometry only/],
+  ['bad release code', () => ({ ndm: 2, writes: frame2([{ kind: 'element', entity: { id: 1, eleType: 'ElasticBeamColumn', nodes: [1, 2], args: { A: 0.01, E: 2e11, Iz: 1e-4, transfTag: 1, release: 5 } } }]) }), /-release must be 0/],
   ['2D fiber PDelta', () => ({ ndm: 2, writes: frame2([...fiber(rect), disp()], 'PDelta') }), /PDelta was treated as Linear/],
   ['3D fiber PDelta', () => ({ ndm: 3, writes: frame3([...fiber(rect, 1e6), disp()], 'PDelta') }), /3D fiber beam-columns only support Linear/],
   ['forceBeamColumn', () => ({ ndm: 2, writes: frame2([...fiber(rect), disp('forceBeamColumn')]) }), /forceBeamColumn\) is not yet supported/],

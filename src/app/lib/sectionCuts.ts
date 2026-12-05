@@ -1,5 +1,5 @@
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
-import type { SceneIndex } from '@/app/components/r3f/sceneIndex'
+import { memberSpan, type SceneIndex } from '@/app/components/r3f/sceneIndex'
 import { isShell } from '@/app/lib/commands/tables'
 import type { Model } from '@/app/types/model'
 import { extrapolateToCorners } from '@/app/lib/shellContour'
@@ -168,8 +168,12 @@ export function planCut(model: Pick<Model, 'elements'>, index: SceneIndex, layou
       const force = layout.columns.force.get(id)
       const reader = (entry: { offset: number; labels: string[] }) => (row: Float64Array) => (l: string) => { const k = entry.labels.indexOf(l); return k < 0 ? 0 : row[entry.offset + k] }
       if ((kind === 'beam' || kind === 'truss') && rows.length === 2) {
-        const [a, b] = rows, pa = pos(a), pb = pos(b), da = dist(g, pa), db = dist(g, pb)
-        const t = Math.min(1, Math.max(0, da / (da - db))), at = add(pa, sub(pb, pa), t)
+        const [a, b] = rows, na = pos(a), nb = pos(b)
+        // A member with rigid end offsets is cut on its deformable part; a cut through an arm carries that part's end force there.
+        const span = kind === 'beam' && index.memberEnds.has(e) ? memberSpan(index, e) : null
+        const pa: V3 = span ? [span.a[0], span.a[1], span.a[2]] : na, pb: V3 = span ? [span.b[0], span.b[1], span.b[2]] : nb
+        const da = dist(g, pa), db = dist(g, pb)
+        const t = span && da * db > 0 ? (Math.sign(da) === Math.sign(dist(g, na)) ? 1 : 0) : Math.min(1, Math.max(0, da / (da - db))), at = add(pa, sub(pb, pa), t)
         if (!within(g, at)) continue
         if (!force) { if (!counted) skip(el?.eleType ?? kind); counted = true; continue }
         use(force)

@@ -113,6 +113,10 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
 
   const { sequence, diagnostics: seqDiagnostics } = compileAnalysisSequence(analysisHistory, model)
   diagnostics.push(...seqDiagnostics)
+  if (ndm === 2) {
+    const free = freeReleasedJoints(model)
+    if (free.length) diagnostics.push({ severity: 'warning', message: `Every member at node${free.length > 1 ? 's' : ''} ${free.slice(0, 10).join(', ')}${free.length > 10 ? ', …' : ''} is released there, so nothing holds ${free.length > 1 ? 'their rotations' : 'its rotation'} and the stiffness is singular: remove one member's release or fix the rotation.`, commandIndex: -1 })
+  }
 
   // --- nodes ---
   const nodeIds = [...model.nodes.keys()].sort((a, b) => a - b)
@@ -192,10 +196,10 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
 
   // --- elements ---
   const trusses: W.TrussTable = { nodeI: [], nodeJ: [], area: [], material: [], density: [] }
-  const elasticBeamColumns: W.ElasticBeamColumn2dTable = { nodeI: [], nodeJ: [], e: [], a: [], iz: [], transform: [], density: [] }
-  const dispBeamColumns: W.FiberBeamColumn2dTable = { nodeI: [], nodeJ: [], fiberSection: [], integration: [], corotational: [], density: [] }
-  const elasticBeamColumns3d: W.ElasticBeamColumn3dTable = { nodeI: [], nodeJ: [], e: [], g: [], a: [], j: [], iy: [], iz: [], transform: [], density: [] }
-  const dispBeamColumns3d: W.FiberBeamColumn3dTable = { nodeI: [], nodeJ: [], g: [], j: [], vecXz: [], fiberSection: [], integration: [], density: [] }
+  const elasticBeamColumns: W.ElasticBeamColumn2dTable = { nodeI: [], nodeJ: [], e: [], a: [], iz: [], transform: [], density: [], releases: [], jointOffsets: [] }
+  const dispBeamColumns: W.FiberBeamColumn2dTable = { nodeI: [], nodeJ: [], fiberSection: [], integration: [], corotational: [], density: [], jointOffsets: [] }
+  const elasticBeamColumns3d: W.ElasticBeamColumn3dTable = { nodeI: [], nodeJ: [], e: [], g: [], a: [], j: [], iy: [], iz: [], transform: [], density: [], releases: [], jointOffsets: [] }
+  const dispBeamColumns3d: W.FiberBeamColumn3dTable = { nodeI: [], nodeJ: [], g: [], j: [], vecXz: [], fiberSection: [], integration: [], density: [], jointOffsets: [] }
   const zeroLengths: W.ZeroLengthTable = { nodeI: [], nodeJ: [], materials: [], friction: [], orient: [] }
   const zeroLengthSections: W.ZeroLengthSectionTable = { nodeI: [], nodeJ: [], fiberSection: [], materials: [], orient: [] }
   const shell3s: W.Shell3Table = { nodeIds: [], section: [] }
@@ -224,6 +228,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     } else if (ndm === 3 && ele.eleType === 'ElasticBeamColumn') {
       const ctx = `ElasticBeamColumn ${ele.id}`
       const transform = compileTransform3(model, Number(ele.args.transfTag), ctx, diagnostics)
+      { const row = elasticBeamColumns3d.nodeI.length; const off = jointOffsetRow(model, Number(ele.args.transfTag), row, ndm, ctx, diagnostics); if (off) elasticBeamColumns3d.jointOffsets!.push(off); const rel = releaseRow(ele, row, ndm, ctx, diagnostics); if (rel) elasticBeamColumns3d.releases!.push(rel) }
       elasticBeamColumns3d.nodeI.push(resolveNode(ele.nodes[0], ctx))
       elasticBeamColumns3d.nodeJ.push(resolveNode(ele.nodes[1], ctx))
       elasticBeamColumns3d.e.push(Number(ele.args.E) || 0)
@@ -250,6 +255,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
       // A fiber section carries no torsion: its `-GJ` becomes the element's decoupled elastic torsion (g = 1, j = GJ).
       const gj = Number(model.sections.get(secTag)?.args.gJ)
       if (!(gj > 0)) diagnostics.push({ severity: 'error', message: `${ctx}: 3D fiber section ${secTag} needs a torsional stiffness (section Fiber ... -GJ)`, commandIndex: -1 })
+      { const row = dispBeamColumns3d.nodeI.length; const off = jointOffsetRow(model, Number(ele.args.transfTag), row, ndm, ctx, diagnostics); if (off) dispBeamColumns3d.jointOffsets!.push(off) }
       dispBeamColumns3d.nodeI.push(resolveNode(ele.nodes[0], ctx))
       dispBeamColumns3d.nodeJ.push(resolveNode(ele.nodes[1], ctx))
       dispBeamColumns3d.g.push(1)
@@ -274,14 +280,15 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     } else if (ndm === 3 && ele.eleType === 'zeroLengthSection') {
       diagnostics.push({ severity: 'warning', message: `Element ${ele.id} (zeroLengthSection) is not yet supported in 3D models by the Carapace compiler and was skipped`, commandIndex: -1 })
     } else if (ele.eleType === 'ElasticBeamColumn') {
+      const ctx = `ElasticBeamColumn ${ele.id}`
       const transfTag = Number(ele.args.transfTag)
       const transfType = model.geomTransfs.get(transfTag)?.transfType
+      { const row = elasticBeamColumns.nodeI.length; const off = jointOffsetRow(model, Number(ele.args.transfTag), row, ndm, ctx, diagnostics); if (off) elasticBeamColumns.jointOffsets!.push(off); const rel = releaseRow(ele, row, ndm, ctx, diagnostics); if (rel) elasticBeamColumns.releases!.push(rel) }
       elasticBeamColumns.nodeI.push(resolveNode(ele.nodes[0], `ElasticBeamColumn ${ele.id}`))
       elasticBeamColumns.nodeJ.push(resolveNode(ele.nodes[1], `ElasticBeamColumn ${ele.id}`))
       elasticBeamColumns.e.push(Number(ele.args.E) || 0)
       elasticBeamColumns.a.push(Number(ele.args.A) || 0)
       elasticBeamColumns.iz.push(Number(ele.args.Iz) || 0)
-      warnJointOffsets(model, transfTag, `ElasticBeamColumn ${ele.id}`, diagnostics)
       elasticBeamColumns.transform.push(compileTransform(transfType, `ElasticBeamColumn ${ele.id}`, diagnostics))
       elasticBeamColumns.density.push(0)
       elementRefs.set(ele.id, { kind: 'elasticBeamColumn2d', index: elasticBeamColumns.nodeI.length - 1 })
@@ -293,11 +300,12 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
         continue
       }
       const secIdx = resolveSection(Number(integration.args.secTag), `DispBeamColumn ${ele.id}`)
+      const ctx = `DispBeamColumn ${ele.id}`
+      { const row = dispBeamColumns.nodeI.length; const off = jointOffsetRow(model, Number(ele.args.transfTag), row, ndm, ctx, diagnostics); if (off) dispBeamColumns.jointOffsets!.push(off) }
       dispBeamColumns.nodeI.push(resolveNode(ele.nodes[0], `DispBeamColumn ${ele.id}`))
       dispBeamColumns.nodeJ.push(resolveNode(ele.nodes[1], `DispBeamColumn ${ele.id}`))
       dispBeamColumns.fiberSection.push(secIdx)
       dispBeamColumns.integration.push(compileIntegration(integration, `DispBeamColumn ${ele.id}`, diagnostics))
-      warnJointOffsets(model, Number(ele.args.transfTag), `DispBeamColumn ${ele.id}`, diagnostics)
       const fiberTransf = model.geomTransfs.get(Number(ele.args.transfTag))?.transfType
       if (fiberTransf === 'PDelta') diagnostics.push({ severity: 'warning', message: `DispBeamColumn ${ele.id}: Carapace's 2D fiber beam-column supports Linear and Corotational geometry; PDelta was treated as Linear`, commandIndex: -1 })
       dispBeamColumns.corotational.push(fiberTransf === 'Corotational')
@@ -678,9 +686,9 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     materials,
     fibers,
     trusses,
-    elasticBeamColumns2d: elasticBeamColumns,
-    dispBeamColumns2d: dispBeamColumns,
-    ...(ndm === 3 ? { elasticBeamColumns3d, dispBeamColumns3d, shellSections, shell3s, shell4s } : {}),
+    elasticBeamColumns2d: dropEmptyRows(elasticBeamColumns),
+    dispBeamColumns2d: dropEmptyRows(dispBeamColumns),
+    ...(ndm === 3 ? { elasticBeamColumns3d: dropEmptyRows(elasticBeamColumns3d), dispBeamColumns3d: dropEmptyRows(dispBeamColumns3d), shellSections, shell3s, shell4s } : {}),
     ...(zeroLengths.nodeI.length ? { zeroLengths } : {}),
     zeroLengthSections,
     ...constraintTables,
@@ -703,6 +711,20 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
  * material directions; supports, rigid diaphragms and equalDOFs the directions they fix or tie. A bearing wall's bottom node (`ties`:
  * node → the base nodes it follows) is held along the wall's normal only where all of its base nodes are (Carapace bearing D9).
  */
+/** 2D nodes whose rotation nothing holds: every member there is an elastic beam-column released at that end (or a truss), with no
+ * rotational support and no constraint. */
+export function freeReleasedJoints(model: Model): number[] {
+  const held = new Set<number>(), released = new Set<number>()
+  for (const c of model.mpConstraints.values()) [c.args.rNodeTag, c.args.cNodeTag, ...(Array.isArray(c.args.cNodeTags) ? c.args.cNodeTags : [])].forEach((id) => held.add(Number(id)))
+  for (const [id, f] of model.fixes) if (f.dofs.includes(3)) held.add(id)
+  for (const e of model.elements.values()) {
+    if (/^truss$/i.test(e.eleType)) continue
+    const code = e.eleType === 'ElasticBeamColumn' && e.nodes.length === 2 ? Number(e.args.release) || 0 : 0
+    e.nodes.forEach((n, k) => ((code & (k === 0 ? 1 : 2)) ? released : held).add(n))
+  }
+  return [...released].filter((n) => !held.has(n)).sort((a, b) => a - b)
+}
+
 function unheldWallNodes(model: Model, ties: Map<number, number[]>): { wall: ElementEntity; axis: 0 | 1; nodes: number[] }[] {
   const held = new Map<number, Set<number>>()
   const hold = (n: number, axes: number[]) => { const h = held.get(n) ?? new Set<number>(); axes.forEach((a) => h.add(a)); held.set(n, h) }
@@ -1093,7 +1115,6 @@ function compileTransform3(model: Model, transfTag: number, context: string, dia
   const vecXz: [number, number, number] = valid ? [Number(raw[0]), Number(raw[1]), Number(raw[2])] : [1, 0, 0]
   if (!transf) diagnostics.push({ severity: 'error', message: `${context} references unknown geomTransf ${transfTag}`, commandIndex: -1 })
   else if (!valid) diagnostics.push({ severity: 'error', message: `${context}: 3D geomTransf ${transfTag} needs a vecxz (3 numbers)`, commandIndex: -1 })
-  if (transf && (transf.args.dI || transf.args.dJ)) diagnostics.push({ severity: 'warning', message: `${context}: geomTransf ${transfTag} joint offsets (-jntOffset) are not supported by Carapace and were ignored`, commandIndex: -1 })
   switch (transf?.transfType) {
     case 'PDelta': return { kind: 'pDelta3', vecXz }
     case 'Corotational':
@@ -1106,10 +1127,46 @@ function compileTransform3(model: Model, transfTag: number, context: string, dia
   }
 }
 
-/** Carapace has no rigid end offsets: a transformation's `-jntOffset` is ignored, with a warning. */
-function warnJointOffsets(model: Model, transfTag: number, context: string, diagnostics: CompileDiagnostic[]) {
+/** Leaves a beam-column table's sparse `releases` / `jointOffsets` out when they hold no row. */
+function dropEmptyRows<T extends { releases?: unknown[]; jointOffsets?: unknown[] }>(table: T): T {
+  const { releases, jointOffsets, ...rest } = table
+  return { ...rest, ...(releases?.length ? { releases } : {}), ...(jointOffsets?.length ? { jointOffsets } : {}) } as T
+}
+
+/** A beam-column's rigid end offsets (its transformation's `-jntOffset dI dJ`, `ndm` global components each) as a sparse
+ * wire row, or nothing when it has none. Carapace forms the member between the offset points (small-displacement geometry
+ * only, so a 2D Corotational member with offsets is an error). */
+function jointOffsetRow(model: Model, transfTag: number, row: number, ndm: number, context: string, diagnostics: CompileDiagnostic[]): W.JointOffsetRow | null {
   const transf = model.geomTransfs.get(transfTag)
-  if (transf && (transf.args.dI || transf.args.dJ)) diagnostics.push({ severity: 'warning', message: `${context}: geomTransf ${transfTag} joint offsets (-jntOffset) are not supported by Carapace and were ignored`, commandIndex: -1 })
+  const { dI, dJ } = transf?.args ?? {}
+  if ((dI === undefined || dI === '') && (dJ === undefined || dJ === '')) return null
+  const vec = (v: unknown) => (Array.isArray(v) ? v.map(Number) : [])
+  const i = vec(dI), j = vec(dJ)
+  if (i.length !== ndm || j.length !== ndm || ![...i, ...j].every(Number.isFinite)) {
+    diagnostics.push({ severity: 'error', message: `${context}: geomTransf ${transfTag} -jntOffset needs ${ndm} numbers at each end`, commandIndex: -1 })
+    return null
+  }
+  if (![...i, ...j].some((v) => v !== 0)) return null
+  if (ndm === 2 && transf?.transfType === 'Corotational') {
+    diagnostics.push({ severity: 'error', message: `${context}: Carapace applies joint offsets with Linear or PDelta geometry only, not Corotational (geomTransf ${transfTag})`, commandIndex: -1 })
+    return null
+  }
+  return { row, i, j }
+}
+
+/** An elastic beam-column's end moment releases (`-release` in 2D, `-releasez` / `-releasey` in 3D; OpenSees codes 0-3) as a
+ * sparse wire row, or nothing when it has none. */
+function releaseRow(ele: ElementEntity, row: number, ndm: number, context: string, diagnostics: CompileDiagnostic[]): W.ReleaseRow | null {
+  const code = (key: string) => {
+    const raw = ele.args[key]
+    if (raw === undefined || raw === '') return 0
+    const v = Number(raw)
+    if (Number.isInteger(v) && v >= 0 && v <= 3) return v
+    diagnostics.push({ severity: 'error', message: `${context}: -${key} must be 0 (none), 1 (end i), 2 (end j) or 3 (both), got ${String(raw)}`, commandIndex: -1 })
+    return 0
+  }
+  const z = code(ndm === 3 ? 'releasez' : 'release'), y = ndm === 3 ? code('releasey') : 0
+  return z || y ? { row, ...(z ? { z } : {}), ...(y ? { y } : {}) } : null
 }
 
 function compileTransform(transfType: string | undefined, context: string, diagnostics: CompileDiagnostic[]): W.TransformSpec {

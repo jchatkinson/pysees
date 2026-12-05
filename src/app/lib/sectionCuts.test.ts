@@ -5,6 +5,7 @@ import type { ModelWrite } from '@/app/lib/modelWrite'
 import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
 import { drawnCut, sectionCut, type SectionCut } from '@/app/lib/sectionCuts'
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
+import { NEW_CASES } from '@/app/lib/verification/newCases'
 
 type V3 = [number, number, number]
 
@@ -57,6 +58,18 @@ describe('section cuts', () => {
     expectBalancesReactions(r, reactions, scale)
     // In the cut's local axes P is along +Y (the normal), the downward load on top showing as compression from above.
     expect(r.local.force[0]).toBeCloseTo(r.force[1], 9)
+  })
+
+  it('cuts members with rigid end offsets on their deformable part, or through an arm: both balance the base reactions', () => {
+    const c = NEW_CASES.find((x) => x.id === 'releases-offsets-frame-2d')!.build()
+    const { cut, reactions } = setup({ name: 'releases-offsets', model: c.model, history: c.history } as Fixture)
+    const scale = Math.max(...reactions.flatMap((x) => x.f.map(Math.abs)))
+    // The ground-storey columns' deformable parts end 0.3 below the first floor (y = 3.5): y = 3.35 cuts their rigid arms.
+    for (const at of [1.5, 3.35]) {
+      const r = cut({ id: 1, name: `y ${at}`, kind: 'level', at })
+      expect(r.frames).toBe(3)
+      expectBalancesReactions(r, reactions, scale)
+    }
   })
 
   it('cuts a loaded beam at midspan: shear and moment as the free body gives them', () => {

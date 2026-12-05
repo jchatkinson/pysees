@@ -19,7 +19,8 @@ export interface DerivedProperty {
 /** What a draw tool creates: an element type and its args minus the transform. */
 export interface DrawTemplate { eleType: string; args: Record<string, unknown> }
 
-const PER_MEMBER = new Set(['transfTag'])
+/** Args that belong to one member, not its property: its transformation (axes, offsets) and end releases. */
+export const PER_MEMBER = new Set(['transfTag', 'release', 'releasez', 'releasey'])
 
 export function templateOf(e: Pick<ElementEntity, 'eleType' | 'args'>): DrawTemplate {
   return { eleType: e.eleType, args: Object.fromEntries(Object.entries(e.args).filter(([k]) => !PER_MEMBER.has(k))) }

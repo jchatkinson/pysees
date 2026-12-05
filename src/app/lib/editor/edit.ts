@@ -1,12 +1,29 @@
 import type { ElementEntity, LoadAssignment, Model, PatternEntity } from '@/app/types/model'
+import { pieceArgs, transfWithOffsets } from '@/app/lib/memberEnds'
 import { applyModelWrite } from '@/app/lib/modelWrite'
-import { DrawBatch, coordsOf, mergeTolerance, type P3 } from './draw'
+import { DrawBatch, coordsOf, hasOffsets, mergeTolerance, type P3 } from './draw'
 
 /** A point mapping for move / copy / mirror. */
 export type Xform = (p: P3) => P3
 export const translate = (d: P3): Xform => (p) => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]
 /** Reflection across the plane `axis = c` (axis 0 = X, 1 = Y, 2 = Z). */
 export const mirror = (axis: 0 | 1 | 2, c: number): Xform => (p) => p.map((v, i) => (i === axis ? 2 * c - v : v)) as P3
+
+/** A copied member's args: its offsets (global vectors) carried through the transform as the nodes are, so a mirrored copy's arms mirror. */
+function copiedArgs(b: DrawBatch, model: Model, e: ElementEntity, xf: Xform, k: number): Record<string, unknown> {
+  const t = model.geomTransfs.get(Number(e.args.transfTag))
+  if (!t || !hasOffsets(t)) return { ...e.args }
+  const ndm = model.config?.ndm ?? 3, map = (p: P3) => { for (let i = 0; i < k; i++) p = xf(p); return p }
+  const arm = (node: number, d: unknown): number[] => {
+    const p = coordsOf(model.nodes.get(node)!), v = Array.isArray(d) ? d.map(Number) : [], q = p.map((x, i) => x + (v[i] ?? 0)) as P3
+    const a = map(p), c = map(q)
+    return c.slice(0, ndm).map((x, i) => clean(x - a[i]))
+  }
+  const transfs = new Map(b.model.geomTransfs), next = { geomTransf: b.model.nextIds.geomTransf }
+  const id = transfWithOffsets(transfs, next, t, arm(e.nodes[0], t.args.dI), arm(e.nodes[1], t.args.dJ))
+  if (!b.model.geomTransfs.has(id)) b.writeRaw({ kind: 'geomTransf', entity: transfs.get(id)! })
+  return { ...e.args, transfTag: id }
+}
 
 export interface Selection { nodes: number[]; elements: number[] }
 
@@ -63,7 +80,7 @@ export function copySelection(model: Model, sel: Selection, xf: Xform, count = 1
       const key = [...nodes].sort((x, y) => x - y).join(',')
       if ([...b.model.elements.values()].some((o) => [...o.nodes].sort((x, y) => x - y).join(',') === key)) continue
       const id = b.model.nextIds.element
-      b.writeRaw({ kind: 'element', entity: { id, eleType: e.eleType, nodes, args: { ...e.args } } })
+      b.writeRaw({ kind: 'element', entity: { id, eleType: e.eleType, nodes, args: copiedArgs(b, model, e, xf, k) } })
       newElements.push(id)
     }
     for (const id of free) newNodes.push(at(id))
@@ -104,9 +121,12 @@ export function divideMembers(model: Model, elementIds: number[], n: number): { 
     for (let k = 1; k < n; k++) ids.push(b.node(a.map((v, i) => clean(v + ((z[i] - v) * k) / n)) as P3))
     ids.push(e.nodes[1])
     const parts: number[] = []
+    const transfs = new Map(b.model.geomTransfs), next = { geomTransf: b.model.nextIds.geomTransf }, ndm = b.model.config?.ndm ?? 3
+    const args = Array.from({ length: n }, (_, k) => pieceArgs(e, k, n, transfs, next, ndm))
+    for (const t of transfs.values()) if (!b.model.geomTransfs.has(t.id)) b.writeRaw({ kind: 'geomTransf', entity: t })
     for (let k = 0; k < n; k++) {
       const pid = k === 0 ? id : b.model.nextIds.element
-      b.writeRaw({ kind: 'element', entity: { ...e, id: pid, nodes: [ids[k], ids[k + 1]], args: { ...e.args } } })
+      b.writeRaw({ kind: 'element', entity: { ...e, id: pid, nodes: [ids[k], ids[k + 1]], args: args[k] } })
       parts.push(pid)
     }
     m = remapEleLoads(b.model, id, parts)

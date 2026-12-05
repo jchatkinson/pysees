@@ -25,13 +25,15 @@ const TITLES: Record<EditDialogKind, [string, string]> = {
   soil: ['Soil springs', 'Winkler springs on the selected areas and shells (a subgrade modulus) or members (per length), made at the analysis mesh nodes when the model runs: each node gets the modulus times its tributary area or length, to a fixed ground node. Compression-only springs let the structure lift off.'],
   nodeSpring: ['Node springs', 'A spring from each selected node to a new fixed node at its place (a zero-length element). Compression-only resists the node moving toward the negative side of the axis.'],
   frameMesh: ['Auto mesh members', 'Split the selected members when the model runs (they stay whole here): where other auto-meshed members cross them and nodes lie on them, and into pieces no longer than a maximum length. Areas always split the members that meet them.'],
+  releases: ['End releases', 'Release the end moments of the selected elastic beam-columns (a pin at end i, end j or both). Their forces in a released direction are zero at that end; a joint where every member is released needs a support or another member to hold its rotation.'],
+  offsets: ['End offsets', 'Rigid zones at the ends of the selected members: the member deforms only between the offset points, joined to its nodes by rigid arms, and reports its forces at the faces. Auto takes each end\'s reach from the sections of the members it frames into, times the rigid-zone factor (0 none, 1 fully rigid joint).'],
   nodalLoad: ['Nodal load', 'Add a load to each selected node in a load pattern (global directions).'],
   memberLoad: ['Member load', 'Add a uniform load on the selected members in a load pattern (local axes: wy, wz across, wx along).'],
 }
 
 /** The form's text from the operation's last parameters this session (in display units), so a dialog opens where it was left. */
 function lastText(kind: EditDialogKind, last: unknown, u: UnitContext, ndm: 2 | 3, ndf: number): Record<string, string> {
-  const t: Record<string, string> = { count: '1', n: '2', axis: '0', c: '0' }
+  const t: Record<string, string> = { count: '1', n: '2', axis: '0', c: '0', factor: '0.5' }
   if (!last) return t
   const len = (v: number) => String(Number(u.toDisplay('length', v).toPrecision(12)))
   const p = last as Partial<ParamsOf<'edit.copy'> & ParamsOf<'edit.mirror'> & ParamsOf<'edit.divide'> & ParamsOf<'edit.mesh'>>
@@ -40,6 +42,7 @@ function lastText(kind: EditDialogKind, last: unknown, u: UnitContext, ndm: 2 | 
   if (kind === 'mirror' && p.axis !== undefined && p.at !== undefined) { t.axis = String(p.axis); t.c = len(p.at) }
   if (kind === 'divide' && p.n) t.n = String(p.n)
   if (kind === 'frameMesh' && (last as ParamsOf<'assign.frameMesh'>).maxLength) t.max = len((last as ParamsOf<'assign.frameMesh'>).maxLength!)
+  if (kind === 'offsets') { const o = last as ParamsOf<'assign.offsets'>; t.factor = String(o.factor ?? 0.5); if (o.lengthI !== undefined) t.lengthI = len(o.lengthI); if (o.lengthJ !== undefined) t.lengthJ = len(o.lengthJ) }
   if (kind === 'mesh' && p.options) { t.n = String(p.options.n); if (p.options.size) t.size = len(p.options.size) }
   if (kind === 'nodalLoad') { const v = (last as ParamsOf<'assign.nodalLoad'>).values; (ndm === 2 ? ['Fx', 'Fy', 'Mz'] : ['Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz']).slice(0, ndf).forEach((l, i) => { if (v?.[i] !== undefined) t[l] = String(Number(u.toDisplay(i < ndm ? 'force' : 'moment', v[i]).toPrecision(12))) }) }
   if (kind === 'memberLoad') { const w = (last as ParamsOf<'assign.memberLoad'>).w; if (w) for (const k of ['wy', 'wz', 'wx'] as const) t[k] = String(Number(u.toDisplay('forcePerLength', w[k]).toPrecision(12))) }
@@ -75,6 +78,8 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const [text, setText] = useState<Record<string, string>>(() => lastText(kind, last, units, ndm, ndf))
   const [frameJoints, setFrameJoints] = useState(() => (last as ParamsOf<'assign.frameMesh'> | undefined)?.atIntersections ?? true)
   const [frameOff, setFrameOff] = useState(false)
+  const [release, setRelease] = useState(() => { const r = last as ParamsOf<'assign.releases'> | undefined; return { z: r?.z ?? 3, y: r?.y ?? r?.z ?? 3 } })
+  const [offsetMode, setOffsetMode] = useState<ParamsOf<'assign.offsets'>['mode']>(() => (last as ParamsOf<'assign.offsets'> | undefined)?.mode ?? 'auto')
   // Soil springs: on the selected areas and shells, or members; the axis or the shell normal; linear or compression only.
   const hasSurface = sel.elements.some((id) => { const e = s.model.elements.get(id); return !!e && (e.eleType === 'area' || /^Shell/.test(e.eleType)) })
   const [soilKind, setSoilKind] = useState<'area' | 'line'>(() => (hasSurface ? 'area' : 'line'))
@@ -139,6 +144,14 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
       const max = text.max?.trim() ? num('max', 'length') : undefined
       if (max === null) return setError('Enter a positive maximum length, or leave it blank.')
       return run(runOp('assign.frameMesh', { elements: sel.elements, atIntersections: frameJoints, maxLength: max, off: frameOff }))
+    }
+    if (kind === 'releases') return run(runOp('assign.releases', { elements: sel.elements, z: release.z, ...(ndm === 3 ? { y: release.y } : {}) }))
+    if (kind === 'offsets') {
+      if (offsetMode === 'none') return run(runOp('assign.offsets', { elements: sel.elements, mode: 'none' }))
+      if (offsetMode === 'auto') { const f = Number(text.factor); return run(runOp('assign.offsets', { elements: sel.elements, mode: 'auto', factor: f })) }
+      const a = num('lengthI', 'length'), b = num('lengthJ', 'length')
+      if (a === null || b === null) return setError('Enter the offset lengths.')
+      return run(runOp('assign.offsets', { elements: sel.elements, mode: 'length', lengthI: a, lengthJ: b }))
     }
     if (kind === 'mesh') {
       const size = num('size', 'length')
@@ -258,6 +271,26 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
             </label>
             {field('max', 'Max length', 'length')}
           </>}
+        </>
+      )}
+      {kind === 'releases' && (ndm === 3 ? (['z', 'y'] as const) : (['z'] as const)).map((ax) => (
+        <label key={ax} className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+          <span>{ndm === 3 ? `About ${ax}` : 'Release'}</span>
+          <ToggleGroup variant="outline" size="sm" className="w-full" value={[String(release[ax])]} onValueChange={(v) => v[0] && setRelease({ ...release, [ax]: Number(v[0]) })}>
+            {['None', 'End i', 'End j', 'Both'].map((l, c) => <ToggleGroupItem key={l} value={String(c)} className="h-7 flex-1 text-xs">{l}</ToggleGroupItem>)}
+          </ToggleGroup>
+        </label>
+      ))}
+      {kind === 'offsets' && (
+        <>
+          <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+            <span>Offsets</span>
+            <ToggleGroup variant="outline" size="sm" className="w-full" value={[offsetMode]} onValueChange={(v) => v[0] && setOffsetMode(v[0] as ParamsOf<'assign.offsets'>['mode'])}>
+              <ToggleGroupItem value="auto" className="h-7 flex-1 text-xs">From joints</ToggleGroupItem><ToggleGroupItem value="length" className="h-7 flex-1 text-xs">Lengths</ToggleGroupItem><ToggleGroupItem value="none" className="h-7 flex-1 text-xs">None</ToggleGroupItem>
+            </ToggleGroup>
+          </label>
+          {offsetMode === 'auto' && field('factor', 'Factor', null)}
+          {offsetMode === 'length' && <>{field('lengthI', 'End i', 'length')}{field('lengthJ', 'End j', 'length')}</>}
         </>
       )}
       {kind === 'mesh' && (

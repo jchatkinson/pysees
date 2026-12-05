@@ -88,7 +88,7 @@ const quickOk = (s: AppStore, tool: 'quickBeam' | 'quickColumn') => {
 }
 const hasSelection = (s: AppStore) => hasModel(s) && s.selectedNodeIds.length + s.selectedElementIds.length > 0
 /** The operation each Edit / Assign dialog gathers parameters for. */
-export const EDIT_DIALOG_OPS: Record<EditDialogKind, OpId> = { move: 'edit.move', copy: 'edit.copy', mirror: 'edit.mirror', divide: 'edit.divide', mesh: 'edit.mesh', frameMesh: 'assign.frameMesh', soil: 'assign.soil', nodeSpring: 'assign.nodeSpring', nodalLoad: 'assign.nodalLoad', memberLoad: 'assign.memberLoad' }
+export const EDIT_DIALOG_OPS: Record<EditDialogKind, OpId> = { move: 'edit.move', copy: 'edit.copy', mirror: 'edit.mirror', divide: 'edit.divide', mesh: 'edit.mesh', frameMesh: 'assign.frameMesh', releases: 'assign.releases', offsets: 'assign.offsets', soil: 'assign.soil', nodeSpring: 'assign.nodeSpring', nodalLoad: 'assign.nodalLoad', memberLoad: 'assign.memberLoad' }
 const opOk = (s: AppStore, id: OpId) => opEnabled(opContext(s), id) === true
 const dialog = (kind: EditDialogKind, label: string, icon: LucideIcon, hotkey?: string[], extra: (s: AppStore) => boolean = () => true): RibbonCommand => {
   const op = EDIT_DIALOG_OPS[kind]
@@ -147,6 +147,8 @@ const COMMAND_TABLE = {
   editDivide: dialog('divide', 'Divide', Scissors, ['shift+d']),
   editMesh: dialog('mesh', 'Mesh', Grid2x2Plus, ['shift+h'], (s) => s.selectedElementIds.some((id) => isShell(s.model.elements.get(id)?.eleType ?? ''))),
   editFrameMesh: dialog('frameMesh', 'Auto mesh', Spline, ['shift+k']),
+  assignReleases: dialog('releases', 'Releases', CircleDot, undefined, (s) => s.selectedElementIds.some((id) => s.model.elements.get(id)?.eleType === 'ElasticBeamColumn')),
+  assignOffsets: dialog('offsets', 'End offsets', MoveHorizontal),
   editToArea: opCommand('edit.toArea', Pentagon, { hotkey: ['shift+u'] }),
   editExplode: opCommand('edit.explode', Grid2x2, { hotkey: ['shift+e'] }),
   assignSoil: dialog('soil', 'Soil springs', Waves, ['shift+o']),
@@ -273,7 +275,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'History', commands: ['undo', 'redo', 'repeatLast'] },
     { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection', 'isolate'], custom: 'selectBy' },
-    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'editToArea', 'editExplode', 'editMerge'] },
+    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'assignReleases', 'assignOffsets', 'editToArea', 'editExplode', 'editMerge'] },
     { label: 'Assign loads', commands: ['assignNodalLoad', 'assignMemberLoad'] },
     { label: 'Supports', commands: ['assignSupport', 'removeSupport', 'assignSoil', 'assignNodeSpring', 'diaphragmRigid', 'diaphragmRemove'] },
   ] },

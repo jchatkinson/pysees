@@ -1,6 +1,8 @@
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 import type { SceneIndex } from '@/app/components/r3f/sceneIndex'
 import { sectionForces } from '@/app/components/r3f/diagrams'
+import { memberSpan } from '@/app/components/r3f/sceneIndex'
+import { armDisplacement, releasedRotations } from '@/app/lib/memberEnds'
 import type { ElementEntity } from '@/app/types/model'
 
 export type DetailCat = 'force' | 'moment' | 'length'
@@ -70,16 +72,22 @@ export function memberDetail(index: SceneIndex, layout: RunLayout, row: Float64A
   const e = index.elementIds.indexOf(element.id)
   const force = layout.columns.force.get(element.id)
   if (e < 0 || !force || index.elementKind[e] !== 'beam' || index.elementNodes[e].length !== 2) return null
-  const [ra, rb] = index.elementNodes[e], c = index.nodeCoords, ndm3 = index.ndm === 3
-  const L = Math.hypot(c[rb * 3] - c[ra * 3], c[rb * 3 + 1] - c[ra * 3 + 1], c[rb * 3 + 2] - c[ra * 3 + 2])
+  const [ra, rb] = index.elementNodes[e], ndm3 = index.ndm === 3
+  // The deformable part, between any rigid end offsets: the forces are recorded at its ends. Stations count from node i along it, so a
+  // rigid zone at end i shows as the gap before the first station.
+  const ends = index.memberEnds.get(e)
+  const L = memberSpan(index, e).length
   if (!(L > 1e-12)) return null
   const fr = index.elementFrames.subarray(e * 9, e * 9 + 9)
+  const along = (d: number[] | undefined) => (d ? d[0] * fr[0] + d[1] * fr[1] + d[2] * fr[2] : 0)
+  const x0 = along(ends?.dI), total = x0 + L - along(ends?.dJ)
   const f = (l: string) => { const k = force.labels.indexOf(l); return k < 0 ? 0 : row[force.offset + k] }
-  const x = Float64Array.from({ length: n + 1 }, (_, k) => (k / n) * L)
+  const s0 = Float64Array.from({ length: n + 1 }, (_, k) => (k / n) * L)
+  const x = s0.map((s) => x0 + s)
   const series: DetailSeries[] = []
   // Round-off (a shear of 1e-16 where it crosses zero, a moment of 1e-14 at a pin) reads as zero next to the series' largest value.
   const add = (key: string, label: string, cat: DetailCat, at: (s: number) => number) => {
-    const values = x.map(at), tiny = 1e-10 * Math.max(...values.map(Math.abs))
+    const values = s0.map(at), tiny = 1e-10 * Math.max(...values.map(Math.abs))
     series.push({ key, label, cat, values: values.map((v) => (Math.abs(v) <= tiny ? 0 : v)) })
   }
 
@@ -104,7 +112,9 @@ export function memberDetail(index: SceneIndex, layout: RunLayout, row: Float64A
   }
   const A = disp(ra), B = disp(rb)
   const loc = (v: number[], axis: number) => v[0] * fr[axis * 3] + v[1] * fr[axis * 3 + 1] + v[2] * fr[axis * 3 + 2]
-  if ([...A.u, ...B.u].some(Number.isNaN)) return { length: L, x, series }
+  if ([...A.u, ...B.u].some(Number.isNaN)) return { length: total, x, series }
+  // The deformable part's ends move with the rigid arms.
+  if (ends && ![...A.r, ...B.r].some(Number.isNaN)) { A.u = armDisplacement(A.u, A.r, ends.dI); B.u = armDisplacement(B.u, B.r, ends.dJ) }
   const rotOk = ![A.r[2], B.r[2], ...(ndm3 ? [A.r[1], B.r[1]] : [])].some(Number.isNaN)
   const elastic = element.eleType === 'ElasticBeamColumn'
   const E = Number(element.args.E), Iz = Number(element.args.Iz), Iy = Number(element.args.Iy)
@@ -114,9 +124,14 @@ export function memberDetail(index: SceneIndex, layout: RunLayout, row: Float64A
     if (!rotOk) return a + t * (b - a)
     return a * (1 - 3 * t * t + 2 * t ** 3) + ta * L * (t - 2 * t * t + t ** 3) + b * (3 * t * t - 2 * t ** 3) + tb * L * (-t * t + t ** 3) + extra(s)
   }
-  add('dy', ndm3 ? 'δy' : 'δ', 'length', shape(loc(A.u, 1), loc(B.u, 1), loc(A.r, 2), loc(B.r, 2), bulge(wy, E * Iz)))
-  if (ndm3) add('dz', 'δz', 'length', shape(loc(A.u, 2), loc(B.u, 2), -loc(A.r, 1), -loc(B.r, 1), bulge(wz, E * Iy)))
+  // A released end turns freely of its node: its rotation is the one that leaves its moment zero (Carapace's condensation, load included).
+  const plane = (v1: number, v2: number, t1: number, t2: number, code: number, w: number, EI: number) => {
+    const [a1, a2] = code && rotOk ? releasedRotations(code, L, EI, w, v1, t1, v2, t2) : [t1, t2]
+    return shape(v1, v2, a1, a2, bulge(w, EI))
+  }
+  add('dy', ndm3 ? 'δy' : 'δ', 'length', plane(loc(A.u, 1), loc(B.u, 1), loc(A.r, 2), loc(B.r, 2), ends?.releaseZ ?? 0, wy, E * Iz))
+  if (ndm3) add('dz', 'δz', 'length', plane(loc(A.u, 2), loc(B.u, 2), -loc(A.r, 1), -loc(B.r, 1), ends?.releaseY ?? 0, wz, E * Iy))
   const loaded = wy !== 0 || (ndm3 && wz !== 0)
   const note = !rotOk ? 'Deflection interpolated linearly (end rotations not recorded).' : loaded && !elastic ? 'Deflection from end displacements and rotations only (member-load bulge needs an elastic section).' : undefined
-  return { length: L, x, series, ...(note ? { note } : {}) }
+  return { length: total, x, series, ...(note ? { note } : {}) }
 }

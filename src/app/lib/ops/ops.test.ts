@@ -256,3 +256,50 @@ describe('springs and auto mesh', () => {
     expect(spring.args.dir).toEqual([3])
   })
 })
+
+describe('end releases and offsets', () => {
+  const transf = (c: OpContext, id: number) => c.project.model.geomTransfs.get(Number(c.project.model.elements.get(id)!.args.transfTag))!
+  it('assigns and clears releases on elastic members only', () => {
+    let c = run(ctxOf(frame()), 'assign.releases', { elements: [1, 2], z: 2, y: 0 })
+    expect(c.project.model.elements.get(2)!.args).toMatchObject({ releasez: 2 })
+    expect(c.project.model.elements.get(2)!.args.releasey).toBeUndefined()
+    c = run(c, 'assign.releases', { elements: [2], z: 0, y: 0 })
+    expect(c.project.model.elements.get(2)!.args.releasez).toBeUndefined()
+    expect(c.project.model.elements.get(1)!.args.releasez).toBe(2)
+  })
+
+  it('offsets members from the joint sizes, by length, and removes them', () => {
+    const model = frame(), unchanged = model.geomTransfs.size
+    let c = run(ctxOf(model), 'assign.offsets', { elements: [1, 2], mode: 'auto', factor: 1 })
+    // The beam reaches the column's face along global X (the column's local z half-depth); the column stops under the beam's soffit.
+    const hz = Math.sqrt(12 * 1e-4 / 0.1) / 2
+    expect(transf(c, 2).args.dI).toEqual([Number(hz.toPrecision(12)), 0, 0])
+    expect(transf(c, 2).args.dJ).toEqual([0, 0, 0])
+    expect(transf(c, 2).args.vecxz).toEqual([0, 0, 1])
+    expect(transf(c, 1).args).toMatchObject({ dI: [0, 0, 0], dJ: [0, 0, -Number(hz.toPrecision(12))], vecxz: [1, 0, 0] })
+    c = run(c, 'assign.offsets', { elements: [2], mode: 'length', lengthI: 0.2, lengthJ: 0.3 })
+    expect(transf(c, 2).args).toMatchObject({ dI: [0.2, 0, 0], dJ: [-0.3, 0, 0] })
+    expect(executeOp(c, 'assign.offsets', { elements: [2], mode: 'length', lengthI: 3, lengthJ: 3 }).diagnostics?.[0].message).toMatch(/less than a tenth/)
+    c = run(c, 'assign.offsets', { elements: [1, 2], mode: 'none' })
+    expect(transf(c, 1).args.dI).toBeUndefined()
+    expect(transf(c, 2).args.dI).toBeUndefined()
+    expect(c.project.model.geomTransfs.size).toBe(unchanged)
+  })
+
+  it('keeps end i\'s offset and release on the first piece and end j\'s on the last when dividing', () => {
+    let c = run(ctxOf(frame()), 'assign.offsets', { elements: [2], mode: 'length', lengthI: 0.2, lengthJ: 0.3 })
+    c = run(c, 'assign.releases', { elements: [2], z: 3 })
+    c = run(c, 'edit.divide', { elements: [2], n: 3 })
+    const pieces = c.selection.scene.elements.map((id) => c.project.model.elements.get(id)!)
+    expect(pieces.map((e) => e.args.releasez)).toEqual([1, undefined, 2])
+    const t = pieces.map((e) => c.project.model.geomTransfs.get(Number(e.args.transfTag))!.args)
+    expect(t.map((a) => [a.dI, a.dJ])).toEqual([[[0.2, 0, 0], [0, 0, 0]], [undefined, undefined], [[0, 0, 0], [-0.3, 0, 0]]])
+  })
+
+  it('mirrors a copied member\'s offsets', () => {
+    let c = run(ctxOf(frame()), 'assign.offsets', { elements: [2], mode: 'length', lengthI: 0.2, lengthJ: 0.3 })
+    c = run(c, 'edit.mirror', { nodes: [], elements: [2], axis: 0, at: 0 })
+    const copy = [...c.project.model.elements.values()].find((e) => e.id > 2)!
+    expect(c.project.model.geomTransfs.get(Number(copy.args.transfTag))!.args).toMatchObject({ dI: [-0.2, 0, 0], dJ: [0.3, 0, 0] })
+  })
+})
