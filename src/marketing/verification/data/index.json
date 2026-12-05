@@ -1,11 +1,11 @@
 {
- "generated": "2026-12-04",
+ "generated": "2026-12-05",
  "pysees": {
-  "commit": "8af7ba0fdc18253dfae06dc81dcbacdb5e5b96ad"
+  "commit": "978a1ae5c1ada3cbdd7408fc7aab68a02238d86c"
  },
  "carapace": {
-  "commit": "73d34b315825b0a6d218e35565d6624ed24e4d3f",
-  "wasmSha256": "546aa7d74481fee076320c9d83d789b99063f33a0bb86a71fc490a9b0cb0d93b"
+  "commit": "3ac6e969d34081da187394ca753e0881e25da563",
+  "wasmSha256": "edb9e49da0912281f90261029f21ec2618d7f8d866221d0e92d33b93932e4a53"
  },
  "opensees": {
   "package": "openseespy",
@@ -758,7 +758,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 350
+    "line": 412
    }
   },
   {
@@ -788,7 +788,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 359
+    "line": 421
    }
   },
   {
@@ -817,7 +817,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 364
+    "line": 426
    }
   },
   {
@@ -846,7 +846,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 373
+    "line": 435
    }
   },
   {
@@ -883,7 +883,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 379
+    "line": 441
    }
   },
   {
@@ -914,7 +914,68 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 385
+    "line": 447
+   }
+  },
+  {
+   "id": "releases-offsets-frame-2d",
+   "category": "linear",
+   "skip": [],
+   "rtol": {
+    "value": 0.00001
+   },
+   "sources": [
+    "core/src/model/elements/elastic_beam_column.rs",
+    "core/src/model/elements/disp_beam_column.rs",
+    "core/src/model/elements/joint_offset.rs"
+   ],
+   "shot": {
+    "view": "front",
+    "result": "M"
+   },
+   "ndm": 2,
+   "elements": 10,
+   "nodes": 9,
+   "steps": {
+    "carapace": 12,
+    "opensees": 12
+   },
+   "worst": 0.000002640919999894168,
+   "pass": true,
+   "source": {
+    "file": "src/app/lib/verification/newCases.ts",
+    "line": 454
+   }
+  },
+  {
+   "id": "releases-offsets-frame-3d",
+   "category": "linear",
+   "skip": [],
+   "rtol": {
+    "value": 0.00001
+   },
+   "sources": [
+    "core/src/model/elements/elastic_beam_column.rs",
+    "core/src/model/elements/disp_beam_column.rs",
+    "core/src/model/elements/joint_offset.rs"
+   ],
+   "shot": {
+    "view": "3d",
+    "result": "M",
+    "extruded": true
+   },
+   "ndm": 3,
+   "elements": 16,
+   "nodes": 12,
+   "steps": {
+    "carapace": 12,
+    "opensees": 12
+   },
+   "worst": 0.000002443901545399271,
+   "pass": true,
+   "source": {
+    "file": "src/app/lib/verification/newCases.ts",
+    "line": 459
    }
   },
   {
@@ -947,7 +1008,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 392
+    "line": 466
    }
   },
   {
@@ -980,7 +1041,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 397
+    "line": 471
    }
   },
   {
@@ -1013,7 +1074,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 402
+    "line": 476
    }
   },
   {
@@ -1042,7 +1103,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 407
+    "line": 481
    }
   },
   {
@@ -1071,7 +1132,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 408
+    "line": 482
    }
   },
   {
@@ -1100,7 +1161,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 409
+    "line": 483
    }
   },
   {
@@ -1129,7 +1190,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 410
+    "line": 484
    }
   },
   {
@@ -1158,7 +1219,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 411
+    "line": 485
    }
   },
   {
@@ -1187,7 +1248,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 412
+    "line": 486
    }
   },
   {
@@ -1216,7 +1277,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 413
+    "line": 487
    }
   },
   {
@@ -1245,7 +1306,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 414
+    "line": 488
    }
   },
   {
@@ -1274,7 +1335,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 417
+    "line": 491
    }
   },
   {
@@ -1303,7 +1364,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 421
+    "line": 495
    }
   },
   {
@@ -1332,7 +1393,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 425
+    "line": 499
    }
   },
   {
@@ -1363,7 +1424,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 429
+    "line": 503
    }
   },
   {
@@ -1455,7 +1516,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 439
+    "line": 513
    }
   },
   {
@@ -1485,7 +1546,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 445
+    "line": 519
    }
   },
   {
@@ -1515,7 +1576,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 457
+    "line": 531
    }
   },
   {
@@ -1545,7 +1606,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 457
+    "line": 531
    }
   },
   {
@@ -1575,7 +1636,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 457
+    "line": 531
    }
   },
   {
@@ -1606,7 +1667,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 457
+    "line": 531
    }
   },
   {
@@ -1637,7 +1698,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 457
+    "line": 531
    }
   },
   {
@@ -1668,7 +1729,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
-    "line": 463
+    "line": 537
    }
   }
  ]
