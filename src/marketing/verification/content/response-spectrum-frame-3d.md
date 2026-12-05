@@ -1,5 +1,5 @@
 ---
-title: Response spectrum on a 3D frame along Y
+title: Response spectrum, 3D frame along Y
 description: A two-storey, two-by-one-bay 3D frame with floor masses, the peak response of each of six modes to a spectrum along Y.
 features: eigen, responseSpectrumAnalysis (direction 2), Path time series with -time and -useLast
 ---

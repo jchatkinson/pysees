@@ -1,5 +1,5 @@
 ---
-title: Response spectrum on a 2D cantilever, mode by mode
+title: Response spectrum, 2D cantilever
 description: A six-storey cantilever with storey masses, the peak response of each of its six modes to a spectrum along X.
 features: eigen, responseSpectrumAnalysis -scale -mode, Path time series with -time and -useLast
 ---
