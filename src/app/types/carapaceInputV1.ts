@@ -40,7 +40,7 @@ export interface ZeroLengthSectionTable { nodeI: number[]; nodeJ: number[]; fibe
  * OpenSees has no equivalent: results match only when all `f` equal `f`, all `m` equal `m` and `v13 = v23 = m` (export `E*f`, `Ep_modifier = m/f`). */
 export interface ShellModifiersSpec { f11?: number; f22?: number; f12?: number; m11?: number; m22?: number; m12?: number; v13?: number; v23?: number }
 /** Shell section arena entry (3D). Strain and resultants follow OpenSees' ElasticMembranePlateSection. */
-export type ShellSectionSpec = { kind: 'elasticMembranePlate'; e: number; nu: number; h: number; rho: number; modifiers?: ShellModifiersSpec }
+export type ShellSectionSpec = { kind: 'elasticMembranePlate'; e: number; nu: number; h: number; rho: number; modifiers?: ShellModifiersSpec; /** Mass density for the mass matrix when it differs from `rho` (which then sets only the self-weight). */ massRho?: number }
 /** 3-node DKT/Allman shells (ShellDKGT): `nodeIds` has stride 3, `section` indexes `shellSections`. */
 export interface Shell3Table { nodeIds: number[]; section: number[] }
 /** 4-node MITC4 shells: `nodeIds` has stride 4 (the node order fixes the normal), `section` indexes `shellSections`. */

@@ -4,7 +4,7 @@ import { getSchemaForFn } from '@/app/lib/commandSchemas'
 import { encodeArgs } from '@/app/lib/commands/grammar'
 import { CHILD_SHAPES, beamUniformOrder, childShapeKey, elementArgs, elementByType, elementFlags } from '@/app/lib/commands/tables'
 import type { Call, Tok } from '@/app/lib/commands/tokens'
-import { eleLoadKind, shellNodalAreas } from '@/app/lib/shells'
+import { eleLoadKind, selfWeightOnNodes, shellNodalAreas } from '@/app/lib/shells'
 import type { Vec3 } from '@/app/lib/memberFrame'
 import { directive } from '@/app/lib/project/annotations'
 import { readShellModifiers, sectionNeedsShear, shellModifiersExport, type ShellModifiers } from '@/app/lib/shellModifiers'
@@ -86,7 +86,7 @@ function shellNodalLoads(pattern: PatternEntity, model: Model | undefined, ndf: 
       for (const tag of a.eleTags) {
         const ele = model.elements.get(tag)
         const xyz = ele?.nodes.map((n) => model.nodes.get(n)?.coords as Vec3 | undefined)
-        if (!ele || !xyz || xyz.some((c) => !c) || (source === 'selfWeight' && ele.eleType !== 'ShellDKGT')) continue
+        if (!ele || !xyz || xyz.some((c) => !c) || (source === 'selfWeight' && !selfWeightOnNodes(ele, model.sections))) continue
         const geometry = shellNodalAreas(xyz as Vec3[])
         if (!geometry) continue
         const section = model.sections.get(Number(ele.args.secTag))
@@ -114,7 +114,7 @@ function shellNodalLoads(pattern: PatternEntity, model: Model | undefined, ndf: 
 const isShellExpanded = (child: PatternEntity['children'][number], model?: Model) => {
   if (child.kind !== 'eleLoad') return false
   const kind = eleLoadKind(child.args)
-  return kind === 'pressure' || (kind === 'selfWeight' && (child.args as { eleTags: number[] }).eleTags.some((t) => model?.elements.get(t)?.eleType === 'ShellDKGT'))
+  return kind === 'pressure' || (kind === 'selfWeight' && (child.args as { eleTags: number[] }).eleTags.some((t) => selfWeightOnNodes(model?.elements.get(t), model?.sections)))
 }
 
 /** `authored` is the pattern as the user built it when `pattern` is the analysis model's (element loads moved to the shells and member
@@ -130,7 +130,7 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
     if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'pressure') return []
     if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'selfWeight') {
       const a = child.args as { eleTags: number[]; bx: number; by: number; bz: number }
-      const quads = a.eleTags.filter((tag) => model?.elements.get(tag)?.eleType !== 'ShellDKGT')
+      const quads = a.eleTags.filter((tag) => !selfWeightOnNodes(model?.elements.get(tag), model?.sections))
       return quads.length ? [{ fn: 'eleLoad', args: ['-ele', ...quads, '-type', '-selfWeight', ...[a.bx, a.by, a.bz].map((v) => 0 - v)] }] : []
     }
     return [encodeChild(child, ctx)]
@@ -150,7 +150,7 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
         authoredShell.push({ index, child })
         if (kind === 'selfWeight') {
           const a = child.args as { eleTags: number[]; bx: number; by: number; bz: number }
-          const quads = a.eleTags.filter((tag) => model?.elements.get(tag)?.eleType !== 'ShellDKGT')
+          const quads = a.eleTags.filter((tag) => !selfWeightOnNodes(model?.elements.get(tag), model?.sections))
           if (quads.length) enclosed.push({ fn: 'eleLoad', args: ['-ele', ...quads, '-type', '-selfWeight', ...[a.bx, a.by, a.bz].map((v) => 0 - v)] })
         }
         return []
@@ -160,7 +160,7 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
       if (kind === 'pressure') return []
       if (kind === 'selfWeight') {
         const a = child.args as { eleTags: number[]; bx: number; by: number; bz: number }
-        const quads = a.eleTags.filter((tag) => model?.elements.get(tag)?.eleType !== 'ShellDKGT')
+        const quads = a.eleTags.filter((tag) => !selfWeightOnNodes(model?.elements.get(tag), model?.sections))
         return quads.length ? [{ fn: 'eleLoad', args: ['-ele', ...quads, '-type', '-selfWeight', ...[a.bx, a.by, a.bz].map((v) => 0 - v)] }] : []
       }
     }
@@ -202,7 +202,10 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
     if (annotate && m.usage) call.before = [directive('entity', { kind: 'material', id: m.id, usage: m.usage })]
     calls.push(call)
   }
-  for (const sec of byId(model.sections)) {
+  for (const authoredSec of byId(model.sections)) {
+    // A section the mass source gave a mass density of its own: OpenSees gets that as rho (its shells' self-weight goes on the nodes).
+    const massRho = authoredSec.args.massRho
+    const sec = massRho === undefined ? authoredSec : { ...authoredSec, args: Object.fromEntries(Object.entries({ ...authoredSec.args, rho: massRho }).filter(([k]) => k !== 'massRho')) }
     const modifiers = sec.secType === 'ElasticMembranePlateSection' ? readShellModifiers(sec.args) : undefined
     const folded = modifiers ? foldShellModifiers(sec.args, modifiers, sectionNeedsShear(model, sec.id)) : null
     // A project file keeps the authored section and the modifiers in its directive; a plain script folds them into E and Ep_modifier when OpenSees can represent them.
@@ -219,7 +222,10 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
         return { fn: c.kind, args: c.kind === 'fiber' ? vals : [c.subType, ...vals] }
       })
     }
-    calls.push(call)
+    if (massRho !== undefined) call.comment = [call.comment, `rho ${massRho} for the mass (mass source); its shells' self-weight is written as nodal loads.`].filter(Boolean).join(' ')
+    const authored = annotate?.authored.sections.get(sec.id)
+    if (annotate && authored && massRho !== undefined) calls.push(...generated({ kind: 'beamMass', sectionId: sec.id, writes: [{ kind: 'section', entity: authored }] }, [call]))
+    else calls.push(call)
   }
   for (const gt of byId(model.geomTransfs)) {
     const call = schemaCall('geomTransf', gt.transfType, gt.args, ctx)

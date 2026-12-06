@@ -26,7 +26,11 @@ export interface MiscEntity { id: number; fn: string; args: Record<string, unkno
 
 /** Mass from loads (Define › Mass source): each listed Plain pattern's gravity loads × `factor`, over `g` (in model units), added at the
  * nodes as translational mass, in every direction or (`lateralOnly`) the horizontal ones. Applied to the analysis model, never stored. */
-export interface MassSource { patterns: { id: number; factor: number }[]; g: number; lateralOnly: boolean }
+/** A kind of mass the model carries without a mass source: nodal masses, beam mass per length (`-mass`), truss mass per length (`-rho`), shell section density. */
+export type MassKind = 'nodes' | 'beams' | 'trusses' | 'shells'
+export const MASS_KINDS: MassKind[] = ['nodes', 'beams', 'trusses', 'shells']
+/** Mass source: mass from load patterns (`patterns`, × factor / g), `lateralOnly` = no vertical translational mass from any source, `exclude` = kinds of mass left out. */
+export interface MassSource { patterns: { id: number; factor: number }[]; g: number; lateralOnly: boolean; exclude?: MassKind[] }
 
 export interface Model {
   config: ModelConfig | null

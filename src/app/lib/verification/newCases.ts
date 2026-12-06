@@ -280,6 +280,19 @@ function massSourceFrame3d(): CaseModel {
   const model = { ...modelFromWrites(t.ndm, t.ndf, t.writes), masses: new Map(), massSource: { patterns: [{ id: 1, factor: 1 }], g: 9.80665, lateralOnly: true } }
   return { model, history: history([eigen(6)]), levels: t.levels }
 }
+/** A one-storey 3D frame with a shell roof slab: the mass source keeps the slab's density and an authored roof mass, leaves the members'
+ * `-mass` out and keeps no vertical mass, so the slab's mass is lumped at its nodes in X and Y (the export writes rho 0 and those masses). */
+function massKindsFrame3d(): CaseModel {
+  const t = frame3dTemplate({ stories: 1, storyH: 3.5, baysX: 2, bayX: 5, baysY: 1, bayY: 4 })
+  const roof = (i: number, k: number) => (2 + k) * 3 + i + 1 // the template's node at (i, storey 1, k) for baysX = 2, baysY = 1
+  let model = modelFromWrites(t.ndm, t.ndf, [...t.writes,
+    { kind: 'section', entity: { id: 1, secType: 'ElasticMembranePlateSection', args: { secTag: 1, eMod: 30e9, nu: 0.2, h: 0.2, rho: 2400 }, children: [] } },
+    ...[0, 1].map((i): ModelWrite => ({ kind: 'element', entity: { id: 100 + i, eleType: 'ShellMITC4', nodes: [roof(i, 0), roof(i + 1, 0), roof(i + 1, 1), roof(i, 1)], args: { secTag: 1 } } })),
+    { kind: 'mass', entity: { nodeId: roof(1, 0), values: [5000, 5000, 5000, 0, 0, 0] } }])
+  model = { ...model, elements: new Map([...model.elements].map(([k, e]) => [k, e.eleType === 'ElasticBeamColumn' ? { ...e, args: { ...e.args, mass: 400 } } : e])),
+    massSource: { patterns: [], g: 0, lateralOnly: true, exclude: ['beams'] } }
+  return { model, history: history([eigen(4)]), levels: t.levels }
+}
 /** A 2D frame whose only mass is the beams' and columns' own (`-mass` per length); the export lumps it to the nodes, as Carapace does. */
 function elementMassFrame(): CaseModel {
   const t = frameTemplate({ stories: 2, storyH: 3.5, bays: 2, bayW: 6, eleType: 'elasticBeamColumn', base: 'fixed' })
@@ -545,6 +558,10 @@ export const NEW_CASES: VerificationCase[] = [
   {
     id: 'mass-source-frame-3d', category: 'dynamics', build: massSourceFrame3d, modes: 6, plots: [],
     shot: { view: '3d', result: 'mode' }, sources: [SRC.modal, SRC.elastic],
+  },
+  {
+    id: 'mass-source-kinds-3d', category: 'dynamics', build: massKindsFrame3d, modes: 4, plots: [],
+    shot: { view: '3d', result: 'mode' }, sources: [SRC.modal, SRC.elastic, SRC.shell4, SRC.shellSection],
   },
   {
     id: 'modal-element-mass', category: 'dynamics', build: elementMassFrame, modes: 4, plots: [],

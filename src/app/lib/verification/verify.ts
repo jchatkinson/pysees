@@ -2,7 +2,8 @@
 import { exportScript } from '@/app/lib/exportScript'
 import { runCarapace, runCarapaceModal, type CarapaceRun } from '@/app/lib/commands/carapaceRunner'
 import { compareRuns, openseesColumn, openseesTables, type ColumnAdjust, type OpenSeesTables, type Quantity } from '@/app/lib/commands/comparison'
-import { eleLoadKind, shellNodalAreas } from '@/app/lib/shells'
+import { eleLoadKind, selfWeightOnNodes, shellNodalAreas } from '@/app/lib/shells'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
 import type { Model } from '@/app/types/model'
 import { runOpenSees } from '@/app/lib/commands/opensesRunner'
 import { RTOL, type CaseResult, type ModalResult, type PlotResult, type PlotSpec, type QuantityMetric, type Signal, type VerificationCase } from './types'
@@ -94,7 +95,8 @@ function shapeDifference(mine: number[], theirs: number[]): number {
  * integral the export uses) makes them comparable. Every
  * pattern is taken to ramp with the recorded time, as in a single load-controlled stage.
  */
-export function shellPressureAdjust(model: Model): ColumnAdjust | undefined {
+export function shellPressureAdjust(authored: Model): ColumnAdjust | undefined {
+  const model = withAnalysisModel(authored).model // the mass source can move a shell's self-weight onto the nodes
   const perElement = new Map<number, number[]>()
   for (const pattern of model.patterns.values()) for (const child of pattern.children) {
     const kind = child.kind === 'eleLoad' ? eleLoadKind(child.args) : null
@@ -103,7 +105,7 @@ export function shellPressureAdjust(model: Model): ColumnAdjust | undefined {
     for (const tag of a.eleTags) {
       const ele = model.elements.get(tag)
       // A ShellDKGT's self-weight is exported as nodal loads too (OpenSees' own doubles it); a quad's stays an element load.
-      if (!ele || (kind === 'selfWeight' && ele.eleType !== 'ShellDKGT')) continue
+      if (!ele || (kind === 'selfWeight' && !selfWeightOnNodes(ele, model.sections))) continue
       const g = shellNodalAreas(ele.nodes.map((n) => model.nodes.get(n)!.coords as [number, number, number]))
       if (!g) continue
       const section = model.sections.get(Number(ele.args.secTag))

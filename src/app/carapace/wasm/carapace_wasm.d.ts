@@ -118,7 +118,7 @@ export type ProbeMaterialSpec = { kind: "core"; index: number } | { kind: "combi
  * A shell section, referenced by `shell3s` and `shell4s` rows through the `shellSections` arena. Generalized
  * strain and resultants follow OpenSees' `ElasticMembranePlateSection` ordering.
  */
-export type ShellSectionSpec = { kind: "elasticMembranePlate"; e: number; nu: number; h: number; rho: number; modifiers?: ShellModifiersSpec };
+export type ShellSectionSpec = { kind: "elasticMembranePlate"; e: number; nu: number; h: number; rho: number; modifiers?: ShellModifiersSpec; massRho?: number };
 
 /**
  * An anchorage end spring: yield force `fau` (N), elastic stiffness `ka` (N/mm), hardening `ksn * ka`.

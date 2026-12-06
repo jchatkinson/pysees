@@ -9,7 +9,7 @@ const plain = (_q: unknown, t: string) => { const n = Number(t); return Number.i
 function portal(): Model {
   const b = new DrawBatch({ ...emptyModel(), config: { ndm: 2, ndf: 3 } })
   const el = { eleType: 'ElasticBeamColumn', args: { A: 0.01, E: 2e11, Iz: 1e-4 } }
-  b.member(el, [0, 0], [0, 3]); b.member(el, [0, 3], [6, 3]); b.member(el, [6, 3], [6, 0])
+  b.member(el, [0, 0, 0], [0, 3, 0]); b.member(el, [0, 3, 0], [6, 3, 0]); b.member(el, [6, 3, 0], [6, 0, 0])
   b.support(1, [1, 2, 3]); b.support(4, [1, 2, 3])
   return applyModelWrites(b.model, [
     { kind: 'pattern', entity: { id: 1, patternType: 'Plain', args: {}, children: [] } },

@@ -1,7 +1,7 @@
 import { LOAD_TYPES, type ComboSet } from '@/app/types/combos'
 import type { SectionCut } from '@/app/lib/sectionCuts'
 import { emptyAnalysisHistory, type AnalysisCommand } from '@/app/types/analysisCommands'
-import { emptyModel, type LoadAssignment, type Model, type SectionTemplateMeta } from '@/app/types/model'
+import { emptyModel, MASS_KINDS, type LoadAssignment, type MassKind, type Model, type SectionTemplateMeta } from '@/app/types/model'
 import type { ModelWrite } from '@/app/lib/modelWrite'
 import { getAnalysisBlock } from '@/app/lib/analysisBlocks'
 import { buildModel, PROJECT_HOOK, type Builder } from '@/app/lib/scriptImport/build'
@@ -176,7 +176,8 @@ export function parseProject(text: string): ImportResult {
   if (h.massSource !== undefined) {
     const s = h.massSource as Rec
     const ok = isRec(s) && isNum(s.g) && typeof s.lateralOnly === 'boolean' && Array.isArray(s.patterns) && s.patterns.every((x) => isRec(x) && isInt(x.id) && isNum(x.factor) && model.patterns.has(x.id as number))
-    if (ok) model = { ...model, massSource: { g: s.g as number, lateralOnly: s.lateralOnly as boolean, patterns: (s.patterns as Rec[]).map((x) => ({ id: x.id as number, factor: x.factor as number })) } }
+      && (s.exclude === undefined || (Array.isArray(s.exclude) && s.exclude.every((k) => MASS_KINDS.includes(k as MassKind))))
+    if (ok) model = { ...model, massSource: { g: s.g as number, lateralOnly: s.lateralOnly as boolean, patterns: (s.patterns as Rec[]).map((x) => ({ id: x.id as number, factor: x.factor as number })), ...(Array.isArray(s.exclude) && s.exclude.length ? { exclude: s.exclude as MassKind[] } : {}) } }
     else error('Invalid mass source in the "project" annotation.', single.project?.line)
   }
 

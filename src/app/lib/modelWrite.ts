@@ -214,7 +214,7 @@ export function deleteEntity(model: Model, kind: ModelDeletableKind, id: number)
   // A deleted pattern leaves the mass source too.
   if (kind === 'pattern' && model.massSource?.patterns.some((p) => p.id === id)) {
     const patterns = model.massSource.patterns.filter((p) => p.id !== id)
-    if (patterns.length) out.massSource = { ...model.massSource, patterns }; else delete out.massSource
+    if (patterns.length || model.massSource.exclude?.length || model.massSource.lateralOnly) out.massSource = { ...model.massSource, patterns }; else delete out.massSource
   }
   return out
 }

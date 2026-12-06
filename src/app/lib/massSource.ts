@@ -1,4 +1,4 @@
-import type { MassSource, Model } from '@/app/types/model'
+import type { MassKind, MassSource, Model, ElementEntity } from '@/app/types/model'
 import type { MeshProblem } from '@/app/lib/autoMesh'
 import { eleLoadKind, shellNodalAreas } from '@/app/lib/shells'
 import { memberFrame } from '@/app/lib/memberFrame'
@@ -75,22 +75,81 @@ export function massFromLoads(model: Model, source: MassSource): MassFromLoads {
   return { byNode, byPattern, total: [...byNode.values()].reduce((a, b) => a + b, 0), problems }
 }
 
+const BEAMS = ['ElasticBeamColumn', 'DispBeamColumn']
+const massArg = (e: ElementEntity) => (e.args.mass === undefined || e.args.mass === '' ? 0 : Number(e.args.mass) || 0)
+
+/** The mass each element carries, as translational mass per node (lumped as Carapace and OpenSees lump it): a beam's `-mass` and a truss's
+ * `-rho` (both per length) half to each end, a shell's section `rho h` by tributary area. Keyed by kind, with each kind's total. */
+export function elementMasses(model: Model): Record<Exclude<MassKind, 'nodes'>, { byNode: Map<number, number>; total: number; elements: number[] }> {
+  const out = { beams: { byNode: new Map<number, number>(), total: 0, elements: [] as number[] }, trusses: { byNode: new Map<number, number>(), total: 0, elements: [] as number[] }, shells: { byNode: new Map<number, number>(), total: 0, elements: [] as number[] } }
+  const coords = (n: number): Vec3 | null => { const c = model.nodes.get(n)?.coords; return c ? [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0] : null }
+  for (const e of model.elements.values()) {
+    const kind = BEAMS.includes(e.eleType) ? 'beams' : e.eleType === 'Truss' ? 'trusses' : isShell(e.eleType) ? 'shells' : null
+    if (!kind) continue
+    const xyz = e.nodes.map(coords)
+    if (xyz.some((x) => !x)) continue
+    const k = out[kind], add = (n: number, m: number) => { k.byNode.set(n, (k.byNode.get(n) ?? 0) + m); k.total += m }
+    if (kind === 'shells') {
+      const a = model.sections.get(Number(e.args.secTag))?.args
+      const rhoH = (Number(a?.massRho ?? a?.rho) || 0) * (Number(a?.h) || 0), g = rhoH > 0 ? shellNodalAreas(xyz as Vec3[]) : null
+      if (!g) continue
+      e.nodes.forEach((n, i) => add(n, rhoH * g.areas[i]))
+    } else {
+      const perLength = kind === 'beams' ? massArg(e) : Number(e.args.rho) || 0
+      if (!(perLength > 0)) continue
+      const [a, b] = xyz as Vec3[], half = perLength * Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 2
+      add(e.nodes[0], half); add(e.nodes[1], half)
+    }
+    k.elements.push(e.id)
+  }
+  return out
+}
+
+/** Total translational mass of the authored nodal masses (the first DOF's). */
+export const nodalMassTotal = (model: Model) => [...model.masses.values()].reduce((a, m) => a + (m.values[0] ?? 0), 0)
+
 const cache = new WeakMap<Model, { model: Model; problems: MeshProblem[] }>()
 
-/** The model with its mass source's masses added to the nodes' (translational; vertical too unless `lateralOnly`). Cached per model. */
+/**
+ * The model with its mass source applied: kinds of mass in `exclude` left out (nodal masses zeroed, a beam's `-mass` and a truss's `-rho`
+ * dropped, a shell section's mass density `massRho` set to 0 so its `rho` still gives the self-weight), the mass from loads added to the
+ * nodes, and with `lateralOnly` no vertical translational mass at all: element mass is moved onto the nodes (lumped as the elements lump it)
+ * and every node's vertical mass zeroed. Cached per model.
+ */
 export function withMassSource(model: Model): { model: Model; problems: MeshProblem[] } {
   const source = model.massSource
-  if (!source || !source.patterns.length || !model.config) return { model, problems: [] }
+  if (!source || !model.config) return { model, problems: [] }
   const hit = cache.get(model)
   if (hit) return hit
   const { ndm, ndf } = model.config
-  const r = massFromLoads(model, source)
-  const masses = new Map(model.masses)
-  for (const [n, m] of r.byNode) {
+  const skip = new Set(source.exclude ?? []), lateral = source.lateralOnly
+  const r = source.patterns.length ? massFromLoads(model, source) : { byNode: new Map<number, number>(), problems: [] as MeshProblem[] }
+  const masses = new Map(skip.has('nodes') ? [...model.masses].map(([n, m]) => [n, { nodeId: n, values: m.values.map(() => 0) }]) : model.masses)
+  const addMass = (n: number, m: number) => {
     const cur = masses.get(n)?.values ?? []
-    masses.set(n, { nodeId: n, values: Array.from({ length: ndf }, (_, d) => (cur[d] ?? 0) + (d < ndm && !(source.lateralOnly && d === ndm - 1) ? m : 0)) })
+    masses.set(n, { nodeId: n, values: Array.from({ length: ndf }, (_, d) => (cur[d] ?? 0) + (d < ndm ? m : 0)) })
   }
-  const out = { model: r.byNode.size ? { ...model, masses } : model, problems: r.problems }
+  const elements = new Map(model.elements), sections = new Map(model.sections)
+  const own = elementMasses(model)
+  for (const kind of ['beams', 'trusses', 'shells'] as const) {
+    const off = skip.has(kind)
+    if (!off && !lateral) continue
+    if (!off) for (const [n, m] of own[kind].byNode) addMass(n, m)
+    for (const id of own[kind].elements) {
+      const e = model.elements.get(id)!
+      if (kind === 'shells') {
+        const sec = sections.get(Number(e.args.secTag))
+        if (sec && sec.args.massRho !== 0) sections.set(sec.id, { ...sec, args: { ...sec.args, massRho: 0 } })
+      } else {
+        const args = { ...e.args }
+        if (kind === 'beams') { delete args.mass; delete args['-mass'] } else delete args.rho
+        elements.set(id, { ...e, args })
+      }
+    }
+  }
+  for (const [n, m] of r.byNode) addMass(n, m)
+  if (lateral) for (const [n, m] of masses) if (m.values[ndm - 1]) masses.set(n, { nodeId: n, values: m.values.map((v, d) => (d === ndm - 1 ? 0 : v)) })
+  const out = { model: { ...model, masses, elements, sections }, problems: r.problems }
   cache.set(model, out)
   return out
 }

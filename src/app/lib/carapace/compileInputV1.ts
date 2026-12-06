@@ -149,14 +149,15 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     for (let d = 0; d < ndf; d++) mass.push(m.values[d] ?? 0)
   }
   const nodes: W.NodeTable = { coords, fixed, massNodeIndex, mass }
-  const hasElementMass = [...model.elements.values()].some((e) => e.eleType === 'Truss' ? Number(e.args.rho) > 0 : isShell(e.eleType) && Number(model.sections.get(Number(e.args.secTag))?.args.rho) > 0)
+  const shellMassRho = (e: ElementEntity) => { const a = model.sections.get(Number(e.args.secTag))?.args; return Number(a?.massRho ?? a?.rho) || 0 }
+  const hasElementMass = [...model.elements.values()].some((e) => e.eleType === 'Truss' ? Number(e.args.rho) > 0 : isShell(e.eleType) && shellMassRho(e) > 0)
   if (sequence.stages.some((s) => s.kind === 'transient') && !mass.some((v) => v > 0) && !hasElementMass) return fail('Transient analysis requires positive nodal or element mass. Add mass before running the earthquake.')
   // Eigen analysis needs mass on at least as many free DOFs as modes requested (massless DOFs are condensed).
   const massiveDofs = massNodeIndex.reduce((count, idx, k) => count + Array.from({ length: ndf }, (_, d) => d).filter((d) => mass[k * ndf + d] > 0 && !(fixed[idx] & (1 << d))).length, 0)
   // A shell with density carries lumped translational mass at each of its free nodes.
   const shellMassNodes = new Set<number>()
   for (const ele of model.elements.values()) {
-    if (!isShell(ele.eleType) || !(Number(model.sections.get(Number(ele.args.secTag))?.args.rho) > 0)) continue
+    if (!isShell(ele.eleType) || !(shellMassRho(ele) > 0)) continue
     for (const n of ele.nodes) shellMassNodes.add(n)
   }
   const shellMassDofs = [...shellMassNodes].reduce((count, n) => count + [0, 1, 2].filter((d) => !(model.fixes.get(n)?.dofs.includes(d + 1))).length, 0)
@@ -223,7 +224,8 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
       trusses.nodeJ.push(resolveNode(ele.nodes[1], `Truss ${ele.id}`))
       trusses.area.push(Number(ele.args.A) || 0)
       trusses.material.push(resolveMaterial(Number(ele.args.matTag), `Truss ${ele.id}`))
-      trusses.density.push(Number(ele.args.rho) || 0)
+      // OpenSees' -rho is mass per length; Carapace's density is per volume (× area).
+      trusses.density.push(Number(ele.args.A) > 0 ? (Number(ele.args.rho) || 0) / Number(ele.args.A) : 0)
       elementRefs.set(ele.id, { kind: 'truss', index: trusses.nodeI.length - 1 })
     } else if (ndm === 3 && ele.eleType === 'ElasticBeamColumn') {
       const ctx = `ElasticBeamColumn ${ele.id}`
@@ -898,7 +900,7 @@ function compileShellSections(model: Model, diagnostics: CompileDiagnostic[]): {
       modifiers = { m11: ep, m22: ep, m12: ep, v13: ep, v23: ep }
     }
     shellSectionIndex.set(tag, shellSections.length)
-    shellSections.push({ kind: 'elasticMembranePlate', e: Number(a.eMod), nu: Number(a.nu), h: Number(a.h), rho: Number(a.rho) || 0, ...(modifiers ? { modifiers } : {}) })
+    shellSections.push({ kind: 'elasticMembranePlate', e: Number(a.eMod), nu: Number(a.nu), h: Number(a.h), rho: Number(a.rho) || 0, ...(modifiers ? { modifiers } : {}), ...(a.massRho !== undefined ? { massRho: Number(a.massRho) || 0 } : {}) })
   }
   return { shellSections, shellSectionIndex }
 }

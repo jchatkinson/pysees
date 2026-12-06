@@ -115,6 +115,6 @@ export function assignmentsOf(model: Model, target: Target): AssignmentRow[] {
     rows.push({ kind: 'offsets', label: 'End offsets', parts: ['i', { value: Math.hypot(...ends.dI), cat: 'length' }, '· j', { value: Math.hypot(...ends.dJ), cat: 'length' }], remove: { id: 'assign.offsets', params: { elements: [id], mode: 'none' } }, edit: 'offsets' })
   }
   if (Number(e.args.mass) > 0) rows.push({ kind: 'mass', label: 'Mass', parts: ['per length', { value: Number(e.args.mass), cat: 'massPerLength' }] })
-  if (Number(e.args.rho) > 0) rows.push({ kind: 'mass', label: 'Mass', parts: ['rho', { value: Number(e.args.rho), cat: e.eleType === 'Truss' ? 'density' : 'massPerLength' }] })
+  if (Number(e.args.rho) > 0) rows.push({ kind: 'mass', label: 'Mass', parts: ['rho', { value: Number(e.args.rho), cat: 'massPerLength' }] })
   return rows
 }

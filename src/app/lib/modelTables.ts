@@ -114,7 +114,7 @@ export function tableView(model: Model, id: TableId): TableView {
       for (const x of list) {
         const defs = argDefs(model, id, x), own = new Set<string>()
         for (const d of defs) {
-          if (SKIP_ARGS.has(d.name) || !(d.kind === 'float' || d.kind === 'int')) continue
+          if (!(d.kind === 'float' || d.kind === 'int') || SKIP_ARGS.has(d.name)) continue
           own.add(d.name)
           const qty = resolveQty(d.qty, { ndm, usage: 'usage' in x ? x.usage : undefined })
           const prev = argCols.get(d.name)

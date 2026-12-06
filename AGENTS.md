@@ -74,8 +74,12 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   `massSource` (Model › Define › Mass source, `massSource.set`, `MassSourceDialog`; saved in the `project` directive) adds mass from load
   patterns: each listed Plain pattern's downward load components × factor / g (nodal loads; member uniform loads through the member's axes
   over its deformable length, half per end; shell pressure by tributary area; shell self-weight left out, the shell's `rho` already being its
-  mass; floor and wall loads warned), in X/Y only (`lateralOnly`) or every translation. Masses that differ from the authored ones are written
-  in `generated` blocks, so a saved project restores only the authored masses.
+  mass; floor and wall loads warned). It also picks the kinds of mass the model carries (`exclude`: `nodes`, `beams` `-mass`, `trusses` `-rho`,
+  both per length as in OpenSees, `shells` section density; `elementMasses` lumps each at the nodes as the elements do), and `lateralOnly`
+  keeps no vertical mass from any source: element mass moves onto the nodes and every vertical mass is zeroed. A shell whose mass is left out
+  or moved keeps its `rho` for the self-weight: its section gets `massRho: 0` (Carapace `ShellSectionSpec.massRho`; the export writes rho 0
+  and the self-weight as nodal loads, `selfWeightOnNodes`). Masses, elements and sections that differ from the authored ones are written in
+  `generated` blocks, so a saved project restores only what was authored.
 
 ---
 

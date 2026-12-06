@@ -324,6 +324,13 @@ describe('mass source', () => {
     expect(executeOp(c, 'massSource.set', { massSource: { patterns: [{ id: 5, factor: 1 }], g: 9.81, lateralOnly: true } }).diagnostics?.[0].message).toMatch(/Pattern 5/)
     c = run(c, 'massSource.set', { massSource: { patterns: [{ id: 1, factor: 0.5 }], g: 9.81, lateralOnly: false } })
     expect(c.project.model.massSource).toEqual({ patterns: [{ id: 1, factor: 0.5 }], g: 9.81, lateralOnly: false })
+    // Without patterns g is unused; kinds of mass left out or horizontal only still make a source, nothing at all clears it.
+    c = run(c, 'massSource.set', { massSource: { patterns: [], g: NaN, lateralOnly: false, exclude: ['shells', 'nodes'] } })
+    expect(c.project.model.massSource).toEqual({ patterns: [], g: 0, lateralOnly: false, exclude: ['nodes', 'shells'] })
+    expect(executeOp(c, 'massSource.set', { massSource: { patterns: [], g: 0, lateralOnly: false, exclude: ['walls' as never] } }).diagnostics?.[0].message).toMatch(/walls/)
+    c = run(c, 'massSource.set', { massSource: { patterns: [], g: 0, lateralOnly: false } })
+    expect(c.project.model.massSource).toBeUndefined()
+    c = run(c, 'massSource.set', { massSource: { patterns: [{ id: 1, factor: 1 }], g: 9.81, lateralOnly: true } })
     c = run(c, 'massSource.set', { massSource: null })
     expect(c.project.model.massSource).toBeUndefined()
   })

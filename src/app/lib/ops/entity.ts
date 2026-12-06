@@ -1,6 +1,6 @@
 import { applyModelWrites, deleteEntity, entityExists, removeModelChild, type ModelDeletableKind, type ModelWrite } from '@/app/lib/modelWrite'
 import type { BaseUnits } from '@/app/lib/units/units'
-import type { MassSource } from '@/app/types/model'
+import { MASS_KINDS, type MassSource } from '@/app/types/model'
 import { op } from './edit'
 import { error, type EntityRef } from './types'
 import { applyTableEdits, deleteTableRows, type TableEdit, type TableId } from '@/app/lib/modelTables'
@@ -64,20 +64,25 @@ export const tableEdit = op<{ table: TableId; edits?: TableEdit[]; deletes?: str
 
 /** Set or clear the mass source (Model › Mass source): which patterns' gravity loads become mass, with what factors and g. */
 export const massSourceSet = op<{ massSource: MassSource | null }>({
-  id: 'massSource.set', label: 'Mass source', tip: 'Define the mass the analysis takes from load patterns', history: 'snapshot', internal: true,
+  id: 'massSource.set', label: 'Mass source', tip: 'Define the analysis mass: from load patterns, which kinds count, horizontal only', history: 'snapshot', internal: true,
   validate: (c, p) => {
     if (!c.project.model.config) return [error('Create a model first.')]
     const s = p.massSource
     if (!s) return []
     return [
-      ...(!(s.g > 0) || !Number.isFinite(s.g) ? [error('g must be a positive number.', 'g')] : []),
+      ...(s.patterns.length && (!(s.g > 0) || !Number.isFinite(s.g)) ? [error('g must be a positive number.', 'g')] : []),
+      ...(s.exclude ?? []).filter((k) => !MASS_KINDS.includes(k)).map((k) => error(`Unknown kind of mass "${k}".`, 'exclude')),
       ...s.patterns.filter((x) => !c.project.model.patterns.has(x.id)).map((x) => error(`Pattern ${x.id} does not exist.`, 'patterns')),
       ...s.patterns.filter((x) => !Number.isFinite(x.factor)).map((x) => error(`Pattern ${x.id}: the factor must be a number.`, 'patterns')),
     ]
   },
   apply: ({ project: { model } }, p) => {
-    const next = { ...model }
-    if (p.massSource && p.massSource.patterns.length) next.massSource = p.massSource; else delete next.massSource
-    return { project: { model: next }, message: next.massSource ? `Mass source: ${next.massSource.patterns.map((x) => `${x.factor} × pattern ${x.id}`).join(' + ')}.` : 'Mass source cleared.' }
+    const next = { ...model }, s = p.massSource
+    // Without patterns, g is unused (kept as 0 when blank); a source that changes nothing is no source.
+    if (s && (s.patterns.length || s.exclude?.length || s.lateralOnly)) next.massSource = { patterns: s.patterns, g: Number.isFinite(s.g) ? s.g : 0, lateralOnly: s.lateralOnly, ...(s.exclude?.length ? { exclude: MASS_KINDS.filter((k) => s.exclude!.includes(k)) } : {}) }
+    else delete next.massSource
+    const ms = next.massSource
+    const parts = ms ? [...ms.patterns.map((x) => `${x.factor} × pattern ${x.id}`), ...(ms.exclude ?? []).map((k) => `no ${k === 'nodes' ? 'nodal' : k.slice(0, -1)} mass`), ...(ms.lateralOnly ? ['horizontal only'] : [])] : []
+    return { project: { model: next }, message: ms ? `Mass source: ${parts.join(', ')}.` : 'Mass source cleared.' }
   },
 })
