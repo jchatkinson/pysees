@@ -227,6 +227,8 @@ export interface AppStore {
   comboSet: ComboSet
   combosDialogOpen: boolean
   tablesOpen: boolean
+  massSourceOpen: boolean
+  setMassSourceOpen: (open: boolean) => void
   setTablesOpen: (open: boolean) => void
   /** The beam-column whose results along its length the member detail panel shows. */
   memberDetailId: number | null
@@ -615,6 +617,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   comboSet: EMPTY_COMBO_SET,
   combosDialogOpen: false,
   tablesOpen: false,
+  massSourceOpen: false,
+  setMassSourceOpen: (massSourceOpen) => set({ massSourceOpen }),
   setTablesOpen: (tablesOpen) => set({ tablesOpen }),
   memberDetailId: null,
   sectionCuts: [],

@@ -16,7 +16,7 @@ export const OPS = {
   'draw.member': draw.drawMember, 'draw.shell': draw.drawShell, 'draw.studWall': draw.drawWall, 'draw.floor': draw.drawFloor, 'draw.area': draw.drawArea,
   'area.update': draw.areaUpdate, 'area.opening': draw.areaOpening, 'area.clearOpenings': draw.areaClearOpenings,
   'wall.update': draw.wallUpdate, 'floor.update': draw.floorUpdate,
-  'entity.write': entity.entityWrite, 'entity.delete': entity.entityDelete, 'entity.removeChild': entity.entityRemoveChild, 'units.assign': entity.unitsAssign, 'table.edit': entity.tableEdit,
+  'entity.write': entity.entityWrite, 'entity.delete': entity.entityDelete, 'entity.removeChild': entity.entityRemoveChild, 'units.assign': entity.unitsAssign, 'table.edit': entity.tableEdit, 'massSource.set': entity.massSourceSet,
   'grid.set': layout.gridSet, 'grid.add': layout.gridAdd, 'grid.update': layout.gridUpdate, 'grid.remove': layout.gridRemove,
   'level.set': layout.levelSet, 'level.add': layout.levelAdd, 'level.update': layout.levelUpdate, 'level.remove': layout.levelRemove, 'level.move': layout.levelMove,
   'underlay.add': layout.underlayAdd, 'underlay.update': layout.underlayUpdate, 'underlay.remove': layout.underlayRemove,

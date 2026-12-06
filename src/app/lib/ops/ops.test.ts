@@ -316,3 +316,15 @@ describe('model tables', () => {
     expect(c.project.model.elements.has(2)).toBe(false)
   })
 })
+
+describe('mass source', () => {
+  it('sets and clears the mass source, rejecting a bad g or a missing pattern', () => {
+    let c = ctxOf(frame())
+    expect(executeOp(c, 'massSource.set', { massSource: { patterns: [{ id: 1, factor: 1 }], g: 0, lateralOnly: true } }).diagnostics?.[0].severity).toBe('error')
+    expect(executeOp(c, 'massSource.set', { massSource: { patterns: [{ id: 5, factor: 1 }], g: 9.81, lateralOnly: true } }).diagnostics?.[0].message).toMatch(/Pattern 5/)
+    c = run(c, 'massSource.set', { massSource: { patterns: [{ id: 1, factor: 0.5 }], g: 9.81, lateralOnly: false } })
+    expect(c.project.model.massSource).toEqual({ patterns: [{ id: 1, factor: 0.5 }], g: 9.81, lateralOnly: false })
+    c = run(c, 'massSource.set', { massSource: null })
+    expect(c.project.model.massSource).toBeUndefined()
+  })
+})

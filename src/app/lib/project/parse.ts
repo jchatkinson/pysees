@@ -173,6 +173,12 @@ export function parseProject(text: string): ImportResult {
     nextIds[k] = isInt(saved[k]) ? Math.max(saved[k] as number, mine) : mine
   }
   model = { ...model, nextIds }
+  if (h.massSource !== undefined) {
+    const s = h.massSource as Rec
+    const ok = isRec(s) && isNum(s.g) && typeof s.lateralOnly === 'boolean' && Array.isArray(s.patterns) && s.patterns.every((x) => isRec(x) && isInt(x.id) && isNum(x.factor) && model.patterns.has(x.id as number))
+    if (ok) model = { ...model, massSource: { g: s.g as number, lateralOnly: s.lateralOnly as boolean, patterns: (s.patterns as Rec[]).map((x) => ({ id: x.id as number, factor: x.factor as number })) } }
+    else error('Invalid mass source in the "project" annotation.', single.project?.line)
+  }
 
   const layout = single.layout?.data ?? {}
   const gridlines = (Array.isArray(layout.gridlines) ? layout.gridlines : []) as Rec[]

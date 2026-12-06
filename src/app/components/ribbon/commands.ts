@@ -3,7 +3,7 @@ import {
   Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
-  Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, SquareSplitHorizontal, Sheet } from 'lucide-react'
+  Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -133,6 +133,7 @@ const COMMAND_TABLE = {
   underlays: { id: 'underlays', label: 'Underlays', icon: FileImage, tip: 'PDF drawing sheets under a story plan', enabled: hasModel, run: (s) => s.setUnderlaysDialogOpen(true) },
   gridsLevels: { id: 'gridsLevels', label: 'Grids & levels', icon: Grid3x3, tip: 'Edit grid lines and story levels', run: (s) => s.setGridlinesDialogOpen(true) },
   tables: { id: 'tables', label: 'Tables', icon: Sheet, tip: 'Model tables: nodes, members, loads, materials and sections; edit cells, paste from Excel, export CSV', hotkey: ['alt+t'], enabled: hasModel, run: (s) => s.setTablesOpen(true) },
+  massSource: { id: 'massSource', label: 'Mass source', icon: Weight, tip: 'Mass from load patterns: which patterns\' gravity loads become mass for modal, response spectrum and earthquake analyses', enabled: hasModel, run: (s) => s.setMassSourceOpen(true) },
   units: { id: 'units', label: 'Units', icon: Ruler, tip: 'Model and display units', enabled: hasModel, run: (s) => s.setUnitsDialogOpen(true) },
 
   fileNew: { id: 'fileNew', label: 'New', icon: FilePlus, tip: 'New model', hotkey: ['mod+alt+n'], op: 'project.new', run: (s) => { if (s.model.config) s.setNewModelConfirmOpen(true); else s.runOp('project.new') } },
@@ -270,7 +271,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'History', commands: ['undo', 'redo'] },
     { label: 'Draw', commands: ['toolSelect', 'toolFrame', 'toolBeam', 'toolColumn', 'toolShell', 'toolArea', 'toolStudWall', 'toolFloor', 'toolSupport', 'drawAllStories'] },
     { label: 'Select', commands: ['selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection'], custom: 'selectBy' },
-    { label: 'Define', commands: ['gridsLevels', 'underlays', 'units', 'tables'] },
+    { label: 'Define', commands: ['gridsLevels', 'underlays', 'units', 'massSource', 'tables'] },
   ] },
   { id: 'edit', label: 'Edit', groups: [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },

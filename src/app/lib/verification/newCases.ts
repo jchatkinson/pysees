@@ -268,6 +268,18 @@ function massedFrame3d(): CaseModel {
   const t = frame3dTemplate({ stories: 2, storyH: 3, baysX: 2, bayX: 5, baysY: 1, bayY: 4 })
   return { model: modelFromWrites(t.ndm, t.ndf, t.writes), history: history([eigen(6)]), levels: t.levels }
 }
+/** The 2D frame template with no masses but a mass source: its dead load plus a quarter of its live load, in every direction. */
+function massSourceFrame2d(): CaseModel {
+  const t = frameTemplate({ stories: 3, storyH: 3.5, bays: 2, bayW: 6, eleType: 'elasticBeamColumn', base: 'fixed' })
+  const model = { ...modelFromWrites(t.ndm, t.ndf, t.writes), massSource: { patterns: [{ id: 1, factor: 1 }, { id: 2, factor: 0.25 }], g: 9.80665, lateralOnly: false } }
+  return { model, history: history([eigen(4)]), gridlines: t.gridlines, levels: t.levels }
+}
+/** The 3D frame template with its masses removed and a mass source in their place: the beams' dead load (local z), horizontal only. */
+function massSourceFrame3d(): CaseModel {
+  const t = frame3dTemplate({ stories: 2, storyH: 3, baysX: 2, bayX: 5, baysY: 1, bayY: 4 })
+  const model = { ...modelFromWrites(t.ndm, t.ndf, t.writes), masses: new Map(), massSource: { patterns: [{ id: 1, factor: 1 }], g: 9.80665, lateralOnly: true } }
+  return { model, history: history([eigen(6)]), levels: t.levels }
+}
 /** A 2D frame whose only mass is the beams' and columns' own (`-mass` per length); the export lumps it to the nodes, as Carapace does. */
 function elementMassFrame(): CaseModel {
   const t = frameTemplate({ stories: 2, storyH: 3.5, bays: 2, bayW: 6, eleType: 'elasticBeamColumn', base: 'fixed' })
@@ -524,6 +536,14 @@ export const NEW_CASES: VerificationCase[] = [
   },
   {
     id: 'modal-frame-3d', category: 'dynamics', build: massedFrame3d, modes: 6, plots: [],
+    shot: { view: '3d', result: 'mode' }, sources: [SRC.modal, SRC.elastic],
+  },
+  {
+    id: 'mass-source-frame-2d', category: 'dynamics', build: massSourceFrame2d, modes: 4, plots: [],
+    shot: { view: 'front', result: 'mode' }, sources: [SRC.modal, SRC.elastic],
+  },
+  {
+    id: 'mass-source-frame-3d', category: 'dynamics', build: massSourceFrame3d, modes: 6, plots: [],
     shot: { view: '3d', result: 'mode' }, sources: [SRC.modal, SRC.elastic],
   },
   {

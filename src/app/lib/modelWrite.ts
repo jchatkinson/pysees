@@ -210,7 +210,13 @@ export function deleteEntity(model: Model, kind: ModelDeletableKind, id: number)
   const map = mapFor(model, kind)
   const next = new Map(map as Map<number, unknown>)
   next.delete(id)
-  return { ...model, [mapKeyFor(kind)]: next }
+  const out: Model = { ...model, [mapKeyFor(kind)]: next }
+  // A deleted pattern leaves the mass source too.
+  if (kind === 'pattern' && model.massSource?.patterns.some((p) => p.id === id)) {
+    const patterns = model.massSource.patterns.filter((p) => p.id !== id)
+    if (patterns.length) out.massSource = { ...model.massSource, patterns }; else delete out.massSource
+  }
+  return out
 }
 
 /** Preview of what deleting an entity would also remove, for a confirmation dialog. */

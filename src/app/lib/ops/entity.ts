@@ -1,5 +1,6 @@
 import { applyModelWrites, deleteEntity, entityExists, removeModelChild, type ModelDeletableKind, type ModelWrite } from '@/app/lib/modelWrite'
 import type { BaseUnits } from '@/app/lib/units/units'
+import type { MassSource } from '@/app/types/model'
 import { op } from './edit'
 import { error, type EntityRef } from './types'
 import { applyTableEdits, deleteTableRows, type TableEdit, type TableId } from '@/app/lib/modelTables'
@@ -58,5 +59,25 @@ export const tableEdit = op<{ table: TableId; edits?: TableEdit[]; deletes?: str
     const parts = [r.changed && `updated ${r.changed}`, r.created && `added ${r.created}`, p.deletes?.length && `deleted ${p.deletes.length}`].filter(Boolean)
     const message = parts.length ? `${parts.join(', ').replace(/^./, (c) => c.toUpperCase())} row${(r.changed + r.created + (p.deletes?.length ?? 0)) === 1 ? '' : 's'}.` : undefined
     return { ...(m !== model ? { project: { model: m } } : {}), diagnostics: r.errors.map((message) => ({ severity: 'warning' as const, message })), message: r.errors.length ? `${message ?? 'Nothing changed.'} ${r.errors[0]}` : message }
+  },
+})
+
+/** Set or clear the mass source (Model › Mass source): which patterns' gravity loads become mass, with what factors and g. */
+export const massSourceSet = op<{ massSource: MassSource | null }>({
+  id: 'massSource.set', label: 'Mass source', tip: 'Define the mass the analysis takes from load patterns', history: 'snapshot', internal: true,
+  validate: (c, p) => {
+    if (!c.project.model.config) return [error('Create a model first.')]
+    const s = p.massSource
+    if (!s) return []
+    return [
+      ...(!(s.g > 0) || !Number.isFinite(s.g) ? [error('g must be a positive number.', 'g')] : []),
+      ...s.patterns.filter((x) => !c.project.model.patterns.has(x.id)).map((x) => error(`Pattern ${x.id} does not exist.`, 'patterns')),
+      ...s.patterns.filter((x) => !Number.isFinite(x.factor)).map((x) => error(`Pattern ${x.id}: the factor must be a number.`, 'patterns')),
+    ]
+  },
+  apply: ({ project: { model } }, p) => {
+    const next = { ...model }
+    if (p.massSource && p.massSource.patterns.length) next.massSource = p.massSource; else delete next.massSource
+    return { project: { model: next }, message: next.massSource ? `Mass source: ${next.massSource.patterns.map((x) => `${x.factor} × pattern ${x.id}`).join(' + ')}.` : 'Mass source cleared.' }
   },
 })

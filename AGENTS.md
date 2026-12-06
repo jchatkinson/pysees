@@ -70,7 +70,12 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   grid cells, opening), edited in `AreaCard` (pressure per pattern), shown by View › Analysis (`AnalysisMeshLayer`); Edit › Merge into
   area / Explode to shells convert between hand meshes and areas. Saved projects keep the objects; the derived nodes, elements,
   materials and ground fixes go in `generated` blocks (`autoMesh`), PySees-only member args (`autoMesh`, `soil`) in the element's
-  entity annotation. The member detail panel stitches a split member's pieces (`memberDetailOf`).
+  entity annotation. The member detail panel stitches a split member's pieces (`memberDetailOf`). (3) `lib/massSource.ts`: the model's
+  `massSource` (Model › Define › Mass source, `massSource.set`, `MassSourceDialog`; saved in the `project` directive) adds mass from load
+  patterns: each listed Plain pattern's downward load components × factor / g (nodal loads; member uniform loads through the member's axes
+  over its deformable length, half per end; shell pressure by tributary area; shell self-weight left out, the shell's `rho` already being its
+  mass; floor and wall loads warned), in X/Y only (`lateralOnly`) or every translation. Masses that differ from the authored ones are written
+  in `generated` blocks, so a saved project restores only the authored masses.
 
 ---
 

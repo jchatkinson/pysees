@@ -24,8 +24,13 @@ export interface PatternEntity { id: number; name?: string; patternType: string;
 /** Catch-all for model-domain OpenSeesPy functions without a dedicated typed map (frictionModel, block2D/3D, mesh, groundMotion, ...) */
 export interface MiscEntity { id: number; fn: string; args: Record<string, unknown> }
 
+/** Mass from loads (Define › Mass source): each listed Plain pattern's gravity loads × `factor`, over `g` (in model units), added at the
+ * nodes as translational mass, in every direction or (`lateralOnly`) the horizontal ones. Applied to the analysis model, never stored. */
+export interface MassSource { patterns: { id: number; factor: number }[]; g: number; lateralOnly: boolean }
+
 export interface Model {
   config: ModelConfig | null
+  massSource?: MassSource
   nodes: Map<number, NodeEntity>
   masses: Map<number, MassEntity>
   materials: Map<number, MaterialEntity>
