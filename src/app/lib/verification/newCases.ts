@@ -293,6 +293,46 @@ function massKindsFrame3d(): CaseModel {
     massSource: { patterns: [], g: 0, lateralOnly: true, exclude: ['beams'] } }
   return { model, history: history([eigen(4)]), levels: t.levels }
 }
+// Timoshenko beams (OpenSees ElasticTimoshenkoBeam2d / 3d): deep members, where shear deformation matters.
+const TIM = 'ElasticTimoshenkoBeamColumn'
+const timoshenko = (id: number, nodes: number[], args: Record<string, unknown>): ModelWrite => ({ kind: 'element', entity: { id, eleType: TIM, nodes, args } })
+const beamLoad = (patternId: number, eleTags: number[], w: { wx?: number; wy?: number; wz?: number }): ModelWrite => ({ kind: 'patternChild', patternId, child: { kind: 'eleLoad', args: { eleTags, wx: 0, wy: 0, ...w } } })
+
+/** A deep 2D cantilever (0.4 × 1.2 m, 3 m long) of four Timoshenko elements under a tip load and a uniform load: shear adds about a
+ * fifth to the tip deflection. */
+function timoshenkoCantilever2d(): CaseModel {
+  const p = { E: 30e9, G: 12.5e9, A: 0.48, Iz: 0.4 * 1.2 ** 3 / 12, Avy: 0.4, transfTag: 1 }
+  return { model: modelFromWrites(2, 3, [
+    transf(1, 'Linear'), ...line([0, 0], [3, 0], 4, 1, 1, (id, nodes) => timoshenko(id, nodes, p)), fix(1, [1, 2, 3]),
+    ...pattern(1, [[5, [0, -200e3, 0]]]), beamLoad(1, [1, 2, 3, 4], { wy: -50e3 }),
+  ]), history: history([recorder(), gravity([1], 5)]) }
+}
+
+/** A 3D portal of deep Timoshenko members (Iy ≠ Iz, Avy ≠ Avz): beams under a uniform load in local z, heavy column loads, held, then a
+ * lateral push in X and Y; the columns use -geomNonlinear, OpenSees' shear-flexible P-Delta stiffness. */
+function timoshenkoFrame3d(): CaseModel {
+  const col = { E: 30e9, G: 12.5e9, A: 0.24, J: 0.0075, Iy: 0.6 * 0.4 ** 3 / 12, Iz: 0.4 * 0.6 ** 3 / 12, Avy: 0.2, Avz: 0.16, transfTag: 1, geomNonlinear: true }
+  const beam = { E: 30e9, G: 12.5e9, A: 0.32, J: 0.012, Iy: 0.4 * 0.8 ** 3 / 12, Iz: 0.8 * 0.4 ** 3 / 12, Avy: 0.22, Avz: 0.267, transfTag: 2 }
+  const plan = [[0, 0], [6, 0], [6, 4], [0, 4]]
+  return { model: modelFromWrites(3, 6, [
+    transf(1, 'Linear', [1, 0, 0]), transf(2, 'Linear', [0, 0, 1]),
+    ...plan.map(([x, y], i) => node(i + 1, [x, y, 0])), ...plan.map(([x, y], i) => node(i + 5, [x, y, 3.5])),
+    ...[1, 2, 3, 4].map((n) => fix(n, [1, 2, 3, 4, 5, 6])),
+    ...[1, 2, 3, 4].map((n) => timoshenko(n, [n, n + 4], col)),
+    ...[[5, 6], [6, 7], [7, 8], [8, 5]].map((nodes, i) => timoshenko(5 + i, nodes, beam)),
+    ...pattern(1, [5, 6, 7, 8].map((n): [number, number[]] => [n, [0, 0, -1500e3, 0, 0, 0]])), beamLoad(1, [5, 6, 7, 8], { wz: -40e3 }),
+    ...pattern(2, [5, 6, 7, 8].map((n): [number, number[]] => [n, [50e3, 20e3, 0, 0, 0, 0]])),
+  ]), history: history([recorder(), gravity([1], 5), push([2], 7, 1, 0.002, 10)]) }
+}
+
+/** A 2-storey 2D frame of deep Timoshenko members with distributed mass (-mass, lumped): the first four modes. */
+function timoshenkoModal2d(): CaseModel {
+  const t = frameTemplate({ stories: 2, storyH: 3.5, bays: 2, bayW: 6, eleType: 'elasticBeamColumn', base: 'fixed' })
+  const model = modelFromWrites(t.ndm, t.ndf, t.writes)
+  const elements = new Map([...model.elements].map(([k, e]) => [k, { ...e, eleType: TIM, args: { E: e.args.E, G: Number(e.args.E) / 2.4, A: e.args.A, Iz: e.args.Iz, Avy: Number(e.args.A) * 5 / 6, transfTag: e.args.transfTag, mass: 600 } }]))
+  return { model: { ...model, masses: new Map(), elements }, history: history([eigen(4)]), gridlines: t.gridlines, levels: t.levels }
+}
+
 /** A 2D frame whose only mass is the beams' and columns' own (`-mass` per length); the export lumps it to the nodes, as Carapace does. */
 function elementMassFrame(): CaseModel {
   const t = frameTemplate({ stories: 2, storyH: 3.5, bays: 2, bayW: 6, eleType: 'elasticBeamColumn', base: 'fixed' })
@@ -495,6 +535,16 @@ export const NEW_CASES: VerificationCase[] = [
 
   // End releases and rigid joint offsets
   {
+    id: 'timoshenko-cantilever-2d', category: 'linear', build: timoshenkoCantilever2d,
+    plots: [{ title: 'Tip deflection', x: { q: 'step' }, y: disp(5, 2), xLabel: 'Load step', yLabel: 'Tip Y displacement (m)', origin: true }],
+    shot: { view: 'front', result: 'M' }, sources: [SRC.elastic],
+  },
+  {
+    id: 'timoshenko-frame-3d', category: 'linear', build: timoshenkoFrame3d,
+    plots: (m) => [pushoverCurve(m, 'Base shear X against roof X displacement', [1]), { title: 'Roof Y displacement from the push', x: disp(7, 1), y: disp(7, 2), xLabel: 'Roof X displacement (m)', yLabel: 'Roof Y displacement (m)', stages: [1] }],
+    shot: { view: '3d', result: 'M', extruded: true }, sources: [SRC.elastic],
+  },
+  {
     id: 'releases-offsets-frame-2d', category: 'linear', build: releasesOffsetsFrame2d,
     plots: (m) => [pushoverCurve(m, 'Base shear against roof sway', [1]), { title: 'Left roof beam (pinned at its outer end): moment at the inner column face', x: { q: 'step' }, y: { q: 'force', ele: 9, component: 5 }, xLabel: 'Load step', yLabel: 'End j moment (N·m)', origin: true }],
     shot: { view: 'front', result: 'M' }, sources: [SRC.elastic, SRC.disp, SRC.jointOffset],
@@ -562,6 +612,10 @@ export const NEW_CASES: VerificationCase[] = [
   {
     id: 'mass-source-kinds-3d', category: 'dynamics', build: massKindsFrame3d, modes: 4, plots: [],
     shot: { view: '3d', result: 'mode' }, sources: [SRC.modal, SRC.elastic, SRC.shell4, SRC.shellSection],
+  },
+  {
+    id: 'timoshenko-modal-2d', category: 'dynamics', build: timoshenkoModal2d, modes: 4, plots: [],
+    shot: { view: 'front', result: 'mode' }, sources: [SRC.modal, SRC.elastic],
   },
   {
     id: 'modal-element-mass', category: 'dynamics', build: elementMassFrame, modes: 4, plots: [],

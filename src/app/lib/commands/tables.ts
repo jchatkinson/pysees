@@ -12,13 +12,15 @@ export interface ElementSpec {
   args3d?: string[]
   /** Fewer or more numbers means a different form of the command (section-based, 3D…), which is not supported. */
   exact?: boolean
-  /** `-flag` → args key; `vec` flags take a run of numbers, others take one; `ndm` limits a flag to one model dimension. */
-  flags?: Record<string, { key: string; vec?: boolean; ndm?: 2 | 3 }>
+  /** `-flag` → args key; `vec` flags take a run of numbers, `bool` flags none (the key is `true`), others take one; `ndm` limits a flag to one model dimension. */
+  flags?: Record<string, { key: string; vec?: boolean; bool?: boolean; ndm?: 2 | 3 }>
 }
 
 export const ELEMENTS: ElementSpec[] = [
   { eleType: 'Truss', opsName: 'Truss', args: ['A', 'matTag'], flags: { '-rho': { key: 'rho' } } },
   { eleType: 'ElasticBeamColumn', opsName: 'elasticBeamColumn', args: ['A', 'E', 'Iz', 'transfTag'], args3d: ['A', 'E', 'G', 'J', 'Iy', 'Iz', 'transfTag'], exact: true, flags: { '-mass': { key: 'mass' }, '-release': { key: 'release', ndm: 2 }, '-releasez': { key: 'releasez', ndm: 3 }, '-releasey': { key: 'releasey', ndm: 3 } } },
+  // OpenSees' ElasticTimoshenkoBeam2d / 3d (shear-deformable elastic beam); PySees names it `…BeamColumn` so it is a member everywhere.
+  { eleType: 'ElasticTimoshenkoBeamColumn', opsName: 'ElasticTimoshenkoBeam', args: ['E', 'G', 'A', 'Iz', 'Avy', 'transfTag'], args3d: ['E', 'G', 'A', 'J', 'Iy', 'Iz', 'Avy', 'Avz', 'transfTag'], exact: true, flags: { '-mass': { key: 'mass' }, '-cMass': { key: 'cMass', bool: true }, '-geomNonlinear': { key: 'geomNonlinear', bool: true } } },
   { eleType: 'DispBeamColumn', opsName: 'dispBeamColumn', args: ['transfTag', 'integrationTag'], flags: { '-mass': { key: 'mass' } } },
   { eleType: 'ShellMITC4', opsName: 'ShellMITC4', nodeCount: 4, args: ['secTag'], exact: true },
   { eleType: 'ShellDKGT', opsName: 'ShellDKGT', nodeCount: 3, args: ['secTag'], exact: true },

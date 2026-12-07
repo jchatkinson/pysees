@@ -19,10 +19,12 @@ export type IntegrationSpec = { kind: 'legendre'; points: number } | { kind: 'lo
 export interface TrussTable { nodeI: number[]; nodeJ: number[]; area: number[]; material: number[]; density: number[] }
 /** An elastic beam-column's end moment releases as OpenSees codes (0 none, 1 end i, 2 end j, 3 both): `z` about local z (2D `-release`, 3D `-releasez`), `y` about local y (3D `-releasey`). Sparse, one per row. */
 export interface ReleaseRow { row: number; z?: number; y?: number }
+/** Timoshenko shear deformation on an elastic beam-column row (OpenSees `ElasticTimoshenkoBeam`): shear areas, G in 2D (3D uses the table's g), `-geomNonlinear`. */
+export interface ShearRow { row: number; avy: number; avz?: number; g?: number; geomNonlinear?: boolean }
 /** Rigid end offsets (`geomTransf -jntOffset dI dJ`): global vectors (`ndm` components) from node i / j to the ends of the deformable part. Sparse, one per row. */
 export interface JointOffsetRow { row: number; i: number[]; j: number[] }
-export interface ElasticBeamColumn2dTable { nodeI: number[]; nodeJ: number[]; e: number[]; a: number[]; iz: number[]; transform: TransformSpec[]; density: number[]; releases?: ReleaseRow[]; jointOffsets?: JointOffsetRow[] }
-export interface ElasticBeamColumn3dTable { nodeI: number[]; nodeJ: number[]; e: number[]; g: number[]; a: number[]; j: number[]; iy: number[]; iz: number[]; transform: TransformSpec3[]; density: number[]; releases?: ReleaseRow[]; jointOffsets?: JointOffsetRow[] }
+export interface ElasticBeamColumn2dTable { nodeI: number[]; nodeJ: number[]; e: number[]; a: number[]; iz: number[]; transform: TransformSpec[]; density: number[]; releases?: ReleaseRow[]; jointOffsets?: JointOffsetRow[]; shear?: ShearRow[] }
+export interface ElasticBeamColumn3dTable { nodeI: number[]; nodeJ: number[]; e: number[]; g: number[]; a: number[]; j: number[]; iy: number[]; iz: number[]; transform: TransformSpec3[]; density: number[]; releases?: ReleaseRow[]; jointOffsets?: JointOffsetRow[]; shear?: ShearRow[] }
 /** 3D `DispBeamColumn`: `g`/`j` supply the decoupled elastic torsion (a fiber section carries none); no `corotational` flag. */
 export interface FiberBeamColumn3dTable { nodeI: number[]; nodeJ: number[]; g: number[]; j: number[]; vecXz: [number, number, number][]; fiberSection: number[]; integration: IntegrationSpec[]; density: number[]; jointOffsets?: JointOffsetRow[] }
 export interface FiberBeamColumn2dTable { nodeI: number[]; nodeJ: number[]; fiberSection: number[]; integration: IntegrationSpec[]; corotational: boolean[]; density: number[]; jointOffsets?: JointOffsetRow[] }

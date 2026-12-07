@@ -1,4 +1,5 @@
 import type { Model, MaterialEntity, BeamIntegrationEntity, ElementEntity } from '@/app/types/model'
+import { hasOffsets } from '@/app/lib/editor/draw'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
 import type { AlgorithmKind, AnalysisStage } from '@/app/types/analysisSequence'
 import type * as W from '@/app/types/carapaceInputV1'
@@ -197,9 +198,9 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
 
   // --- elements ---
   const trusses: W.TrussTable = { nodeI: [], nodeJ: [], area: [], material: [], density: [] }
-  const elasticBeamColumns: W.ElasticBeamColumn2dTable = { nodeI: [], nodeJ: [], e: [], a: [], iz: [], transform: [], density: [], releases: [], jointOffsets: [] }
+  const elasticBeamColumns: W.ElasticBeamColumn2dTable = { nodeI: [], nodeJ: [], e: [], a: [], iz: [], transform: [], density: [], releases: [], jointOffsets: [], shear: [] }
   const dispBeamColumns: W.FiberBeamColumn2dTable = { nodeI: [], nodeJ: [], fiberSection: [], integration: [], corotational: [], density: [], jointOffsets: [] }
-  const elasticBeamColumns3d: W.ElasticBeamColumn3dTable = { nodeI: [], nodeJ: [], e: [], g: [], a: [], j: [], iy: [], iz: [], transform: [], density: [], releases: [], jointOffsets: [] }
+  const elasticBeamColumns3d: W.ElasticBeamColumn3dTable = { nodeI: [], nodeJ: [], e: [], g: [], a: [], j: [], iy: [], iz: [], transform: [], density: [], releases: [], jointOffsets: [], shear: [] }
   const dispBeamColumns3d: W.FiberBeamColumn3dTable = { nodeI: [], nodeJ: [], g: [], j: [], vecXz: [], fiberSection: [], integration: [], density: [], jointOffsets: [] }
   const zeroLengths: W.ZeroLengthTable = { nodeI: [], nodeJ: [], materials: [], friction: [], orient: [] }
   const zeroLengthSections: W.ZeroLengthSectionTable = { nodeI: [], nodeJ: [], fiberSection: [], materials: [], orient: [] }
@@ -227,10 +228,13 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
       // OpenSees' -rho is mass per length; Carapace's density is per volume (× area).
       trusses.density.push(Number(ele.args.A) > 0 ? (Number(ele.args.rho) || 0) / Number(ele.args.A) : 0)
       elementRefs.set(ele.id, { kind: 'truss', index: trusses.nodeI.length - 1 })
-    } else if (ndm === 3 && ele.eleType === 'ElasticBeamColumn') {
-      const ctx = `ElasticBeamColumn ${ele.id}`
-      const transform = compileTransform3(model, Number(ele.args.transfTag), ctx, diagnostics)
-      { const row = elasticBeamColumns3d.nodeI.length; const off = jointOffsetRow(model, Number(ele.args.transfTag), row, ndm, ctx, diagnostics); if (off) elasticBeamColumns3d.jointOffsets!.push(off); const rel = releaseRow(ele, row, ndm, ctx, diagnostics); if (rel) elasticBeamColumns3d.releases!.push(rel) }
+    } else if (ndm === 3 && (ele.eleType === 'ElasticBeamColumn' || ele.eleType === TIMOSHENKO)) {
+      const ctx = `${ele.eleType} ${ele.id}`
+      const tim = ele.eleType === TIMOSHENKO
+      let transform = compileTransform3(model, Number(ele.args.transfTag), ctx, tim ? [] : diagnostics)
+      { const row = elasticBeamColumns3d.nodeI.length
+        if (tim) { const sh = timoshenkoShear(model, ele, row, ndm, ctx, diagnostics); if (sh) elasticBeamColumns3d.shear!.push(sh); transform = { kind: 'linear3', vecXz: transform.vecXz } } else {
+        const off = jointOffsetRow(model, Number(ele.args.transfTag), row, ndm, ctx, diagnostics); if (off) elasticBeamColumns3d.jointOffsets!.push(off); const rel = releaseRow(ele, row, ndm, ctx, diagnostics); if (rel) elasticBeamColumns3d.releases!.push(rel) } }
       elasticBeamColumns3d.nodeI.push(resolveNode(ele.nodes[0], ctx))
       elasticBeamColumns3d.nodeJ.push(resolveNode(ele.nodes[1], ctx))
       elasticBeamColumns3d.e.push(Number(ele.args.E) || 0)
@@ -281,17 +285,20 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
       }
     } else if (ndm === 3 && ele.eleType === 'zeroLengthSection') {
       diagnostics.push({ severity: 'warning', message: `Element ${ele.id} (zeroLengthSection) is not yet supported in 3D models by the Carapace compiler and was skipped`, commandIndex: -1 })
-    } else if (ele.eleType === 'ElasticBeamColumn') {
-      const ctx = `ElasticBeamColumn ${ele.id}`
+    } else if (ele.eleType === 'ElasticBeamColumn' || ele.eleType === TIMOSHENKO) {
+      const ctx = `${ele.eleType} ${ele.id}`
       const transfTag = Number(ele.args.transfTag)
-      const transfType = model.geomTransfs.get(transfTag)?.transfType
-      { const row = elasticBeamColumns.nodeI.length; const off = jointOffsetRow(model, Number(ele.args.transfTag), row, ndm, ctx, diagnostics); if (off) elasticBeamColumns.jointOffsets!.push(off); const rel = releaseRow(ele, row, ndm, ctx, diagnostics); if (rel) elasticBeamColumns.releases!.push(rel) }
-      elasticBeamColumns.nodeI.push(resolveNode(ele.nodes[0], `ElasticBeamColumn ${ele.id}`))
-      elasticBeamColumns.nodeJ.push(resolveNode(ele.nodes[1], `ElasticBeamColumn ${ele.id}`))
+      const tim = ele.eleType === TIMOSHENKO
+      const transfType = tim ? 'Linear' : model.geomTransfs.get(transfTag)?.transfType
+      { const row = elasticBeamColumns.nodeI.length
+        if (tim) { const sh = timoshenkoShear(model, ele, row, ndm, ctx, diagnostics); if (sh) elasticBeamColumns.shear!.push(sh) } else {
+        const off = jointOffsetRow(model, Number(ele.args.transfTag), row, ndm, ctx, diagnostics); if (off) elasticBeamColumns.jointOffsets!.push(off); const rel = releaseRow(ele, row, ndm, ctx, diagnostics); if (rel) elasticBeamColumns.releases!.push(rel) } }
+      elasticBeamColumns.nodeI.push(resolveNode(ele.nodes[0], ctx))
+      elasticBeamColumns.nodeJ.push(resolveNode(ele.nodes[1], ctx))
       elasticBeamColumns.e.push(Number(ele.args.E) || 0)
       elasticBeamColumns.a.push(Number(ele.args.A) || 0)
       elasticBeamColumns.iz.push(Number(ele.args.Iz) || 0)
-      elasticBeamColumns.transform.push(compileTransform(transfType, `ElasticBeamColumn ${ele.id}`, diagnostics))
+      elasticBeamColumns.transform.push(compileTransform(transfType, ctx, diagnostics))
       elasticBeamColumns.density.push(0)
       elementRefs.set(ele.id, { kind: 'elasticBeamColumn2d', index: elasticBeamColumns.nodeI.length - 1 })
     } else if (ele.eleType === 'DispBeamColumn') {
@@ -1110,6 +1117,24 @@ export function compileMaterialWithDependencies(root: MaterialEntity, lookup: Re
 
 /** The 3D transformation a beam-column references. `vecxz` is required (the model's own validation enforces it); a missing or
  * malformed one falls back to global X with an error so the run never starts on a guessed orientation. */
+/** PySees' name for OpenSees' `ElasticTimoshenkoBeam` (a `…BeamColumn` name, so it is a member everywhere). */
+const TIMOSHENKO = 'ElasticTimoshenkoBeamColumn'
+
+/**
+ * A Timoshenko beam's shear row (OpenSees `ElasticTimoshenkoBeam2d` / `3d`). OpenSees' element takes only its length and local axes from
+ * the transformation: joint offsets are refused, `PDelta` / `Corotational` geometry is ignored (a warning: its `-geomNonlinear` adds
+ * the P-Delta stiffness instead), and a consistent mass (`-cMass`) is an error, Carapace lumping element mass.
+ */
+function timoshenkoShear(model: Model, ele: ElementEntity, row: number, ndm: number, ctx: string, diagnostics: CompileDiagnostic[]): W.ShearRow | null {
+  const transf = model.geomTransfs.get(Number(ele.args.transfTag))
+  if (transf && hasOffsets(transf)) diagnostics.push({ severity: 'error', message: `${ctx}: OpenSees' ElasticTimoshenkoBeam ignores joint offsets (-jntOffset); use a transformation without them`, commandIndex: -1 })
+  if (transf && transf.transfType !== 'Linear') diagnostics.push({ severity: 'warning', message: `${ctx}: ElasticTimoshenkoBeam ignores ${transf.transfType} geometry, as OpenSees does (it uses linear geometry); use -geomNonlinear for its P-Delta stiffness`, commandIndex: -1 })
+  if (ele.args.cMass === true) diagnostics.push({ severity: 'error', message: `${ctx}: a consistent mass matrix (-cMass) is not supported by Carapace; leave it out to lump the mass`, commandIndex: -1 })
+  const avy = Number(ele.args.Avy), avz = Number(ele.args.Avz), g = Number(ele.args.G)
+  if (!(avy > 0) || !(g > 0) || (ndm === 3 && !(avz > 0))) { diagnostics.push({ severity: 'error', message: `${ctx}: G and the shear area${ndm === 3 ? 's Avy and Avz' : ' Avy'} must be positive`, commandIndex: -1 }); return null }
+  return { row, avy, ...(ndm === 3 ? { avz } : { g }), ...(ele.args.geomNonlinear === true ? { geomNonlinear: true } : {}) }
+}
+
 function compileTransform3(model: Model, transfTag: number, context: string, diagnostics: CompileDiagnostic[]): W.TransformSpec3 {
   const transf = model.geomTransfs.get(transfTag)
   const raw = transf?.args.vecxz

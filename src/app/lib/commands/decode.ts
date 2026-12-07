@@ -75,10 +75,11 @@ function element(t: Tok[], s: DecodeSink) {
     return skip(`expected ${keys.join(' ')}${spec.exact ? ' (the section-based form is not supported)' : ''}`)
   }
   const args: Record<string, unknown> = Object.fromEntries(keys.map((k, i) => [k, nums[i]]))
-  for (const [flag, { key, vec }] of elementFlags(spec, s.ndm)) {
+  for (const [flag, { key, vec, bool }] of elementFlags(spec, s.ndm)) {
     const at = tail.indexOf(flag)
     if (at < 0) continue
-    if (vec) args[key] = numsFrom(tail, at + 1)
+    if (bool) args[key] = true
+    else if (vec) args[key] = numsFrom(tail, at + 1)
     else if (isNum(tail[at + 1])) args[key] = tail[at + 1]
   }
   put(args)

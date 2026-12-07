@@ -75,7 +75,7 @@ export function massFromLoads(model: Model, source: MassSource): MassFromLoads {
   return { byNode, byPattern, total: [...byNode.values()].reduce((a, b) => a + b, 0), problems }
 }
 
-const BEAMS = ['ElasticBeamColumn', 'DispBeamColumn']
+const BEAMS = ['ElasticBeamColumn', 'ElasticTimoshenkoBeamColumn', 'DispBeamColumn']
 const massArg = (e: ElementEntity) => (e.args.mass === undefined || e.args.mass === '' ? 0 : Number(e.args.mass) || 0)
 
 /** The mass each element carries, as translational mass per node (lumped as Carapace and OpenSees lump it): a beam's `-mass` and a truss's

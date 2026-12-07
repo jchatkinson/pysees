@@ -44,6 +44,7 @@ export const QTY_RULES: Record<string, Rules> = {
     x: 'length', fx: 'force', fy: 'force', x0: 'length', x1: 'length', wx0: 'forcePerLength', wx1: 'forcePerLength', wy0: 'forcePerLength', wy1: 'forcePerLength' },
   'element/Truss': { A: 'area' },
   'element/ElasticBeamColumn': { A: 'area', E: 'stress', G: 'stress', J: 'inertia', Iy: 'inertia', Iz: 'inertia', mass: 'massPerLength' },
+  'element/ElasticTimoshenkoBeamColumn': { A: 'area', E: 'stress', G: 'stress', J: 'inertia', Iy: 'inertia', Iz: 'inertia', Avy: 'area', Avz: 'area', mass: 'massPerLength' },
   'element/DispBeamColumn': { mass: 'massPerLength' },
   'section/Elastic': { eMod: 'stress', a: 'area', iz: 'inertia', iy: 'inertia', gMod: 'stress', jxx: 'inertia' },
   'section/ElasticMembranePlateSection': { eMod: 'stress', h: 'length', rho: 'density' },

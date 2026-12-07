@@ -273,8 +273,9 @@ function elementCalls(e: ElementEntity, ctx: SchemaContext): { calls: Call[]; ca
     const spec = elementByType(e.eleType)
     if (!spec) return { calls: [{ fn: 'element', args: [e.eleType, e.id, ...e.nodes] }] }
     const args: Tok[] = [spec.opsName, e.id, ...e.nodes, ...elementArgs(spec, ctx.ndm).map((k) => (e.args[k] as Tok | undefined) ?? 0)]
-    for (const [flag, { key, vec }] of elementFlags(spec, ctx.ndm)) {
+    for (const [flag, { key, vec, bool }] of elementFlags(spec, ctx.ndm)) {
       const v = e.args[key]
+      if (bool) { if (v === true) args.push(flag); continue }
       if (vec ? Array.isArray(v) && v.length : typeof v === 'number') args.push(flag, ...(vec ? (v as number[]) : [v as number]))
     }
     const call: Call = { fn: 'element', args }

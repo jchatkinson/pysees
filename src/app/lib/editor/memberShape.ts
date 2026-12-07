@@ -61,7 +61,7 @@ export function memberSection(model: Model, e: ElementEntity): SectionEntity | u
 /** The shape to sweep along a two-node member, or null when it has none to draw (springs, shells, unknown sections). */
 export function memberShape(model: Model, e: ElementEntity): MemberShape | null {
   if (e.nodes.length !== 2 || isShell(e.eleType) || /^zeroLength/.test(e.eleType)) return null
-  if (e.eleType === 'ElasticBeamColumn') { const o = elasticOutline(e.args); return o ? shape(linkLimit(model, e, o), true) : null }
+  if (e.eleType === 'ElasticBeamColumn' || e.eleType === 'ElasticTimoshenkoBeamColumn') { const o = elasticOutline(e.args); return o ? shape(linkLimit(model, e, o), true) : null }
   if (e.eleType === 'Truss') { const a = positive(e.args.A); return a ? shape(square(a), true) : null }
   const sec = memberSection(model, e)
   if (!sec) return null

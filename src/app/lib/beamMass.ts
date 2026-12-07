@@ -8,7 +8,7 @@ export function withLumpedBeamMass(model: Model): Model {
   const elements = new Map(model.elements), masses = new Map(model.masses)
   const ndm = model.config?.ndm ?? 2, ndf = model.config?.ndf ?? 3
   for (const e of model.elements.values()) {
-    if (!['ElasticBeamColumn', 'DispBeamColumn'].includes(e.eleType) || e.args.mass === undefined || e.args.mass === '') continue
+    if (!['ElasticBeamColumn', 'ElasticTimoshenkoBeamColumn', 'DispBeamColumn'].includes(e.eleType) || e.args.mass === undefined || e.args.mass === '') continue
     const mass = Number(e.args.mass)
     if (!Number.isFinite(mass) || mass < 0) throw new Error(`Element ${e.id}: mass per unit length must be finite and nonnegative.`)
     const a = model.nodes.get(e.nodes[0]), b = model.nodes.get(e.nodes[1])

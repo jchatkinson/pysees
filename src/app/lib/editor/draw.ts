@@ -108,7 +108,7 @@ export class DrawBatch {
 
 /** A transformation with rigid end offsets belongs to the members it was made for, so drawing never reuses one. */
 export const hasOffsets = (t: GeomTransfEntity) => [t.args.dI, t.args.dJ].some((d) => Array.isArray(d) && d.some((v) => Number(v) !== 0))
-export const needsTransform = (eleType: string) => eleType === 'ElasticBeamColumn' || eleType === 'DispBeamColumn' || eleType === 'ForceBeamColumn'
+export const needsTransform = (eleType: string) => /BeamColumn$/.test(eleType)
 export const isFrameTemplate = (t: DrawTemplate) => !isShell(t.eleType) && !/^zeroLength/.test(t.eleType)
 
 /** The transform type most used by a property's elements, so new members match (Linear when none). */

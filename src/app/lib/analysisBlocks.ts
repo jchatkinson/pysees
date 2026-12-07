@@ -81,7 +81,7 @@ export function blockPatternTags(params: Record<string, unknown>): number[] {
  * element, but beams are reported in local axes (N, V, M at each end), which is `localForce`. Trusses and zero-length elements
  * are reported in global axes, so they use `force`. Verified against OpenSees in carapaceVsOpenSees.test.ts.
  */
-const LOCAL_FORCE_ELEMENTS = new Set(['ElasticBeamColumn', 'DispBeamColumn'])
+const LOCAL_FORCE_ELEMENTS = new Set(['ElasticBeamColumn', 'ElasticTimoshenkoBeamColumn', 'DispBeamColumn'])
 
 /** The element-force recorders a model needs: one OpenSees response per file, since a recorder takes a single response type. Global
  * forces and shell resultants differ in width between shell types (a 4-node shell reports 24 forces, a triangle 18), so a group that mixes

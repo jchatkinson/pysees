@@ -28,10 +28,14 @@ const HINTS: Record<Exclude<ToolId, 'select'>, string> = {
 }
 const TITLES: Record<Exclude<ToolId, 'select'>, string> = { frame: 'Draw frame', quickBeam: 'Quick beams', quickColumn: 'Quick columns', shell: 'Shells', area: 'Areas', studWall: 'Stud walls', floor: 'Joist floors', support: 'Supports', underlay: 'Underlay', sectionCut: 'Section cut' }
 
-type NewKind = 'ElasticBeamColumn' | 'DispBeamColumn' | 'Truss'
+type NewKind = 'ElasticBeamColumn' | 'ElasticTimoshenkoBeamColumn' | 'DispBeamColumn' | 'Truss'
 const ELASTIC_FIELDS: { key: string; cat: Category; only3d?: boolean }[] = [
   { key: 'A', cat: 'area' }, { key: 'E', cat: 'stress' }, { key: 'G', cat: 'stress', only3d: true }, { key: 'J', cat: 'inertia', only3d: true },
   { key: 'Iy', cat: 'inertia', only3d: true }, { key: 'Iz', cat: 'inertia' },
+]
+/** A Timoshenko member also takes G in 2D and its shear areas. */
+const TIMOSHENKO_FIELDS: { key: string; cat: Category; only3d?: boolean }[] = [
+  ...ELASTIC_FIELDS.map((f) => (f.key === 'G' ? { ...f, only3d: false } : f)), { key: 'Avy', cat: 'area' }, { key: 'Avz', cat: 'area', only3d: true },
 ]
 
 /** A new frame property to draw with: an elastic member, a fiber member through an existing integration, or a truss. */
@@ -53,8 +57,9 @@ function NewProperty({ onDone }: { onDone: (t: DrawTemplate) => void }) {
     for (const f of fields) { const v = units.parse(f.cat, text[f.key] ?? ''); if (v === null || !(v > 0)) return null; out[f.key] = v }
     return out
   }
-  const elastic = ELASTIC_FIELDS.filter((f) => !f.only3d || ndm === 3)
-  const template: DrawTemplate | null = kind === 'ElasticBeamColumn' ? (() => { const a = parsed(elastic); return a && { eleType: kind, args: a } })()
+  const elastic = (kind === 'ElasticTimoshenkoBeamColumn' ? TIMOSHENKO_FIELDS : ELASTIC_FIELDS).filter((f) => !f.only3d || ndm === 3)
+  const isElastic = kind === 'ElasticBeamColumn' || kind === 'ElasticTimoshenkoBeamColumn'
+  const template: DrawTemplate | null = isElastic ? (() => { const a = parsed(elastic); return a && { eleType: kind, args: a } })()
     : kind === 'Truss' ? (() => { const a = parsed([{ key: 'A', cat: 'area' }]); return a && ref ? { eleType: kind, args: { A: a.A, matTag: Number(ref) } } : null })()
     : ref ? { eleType: kind, args: { integrationTag: Number(ref) } } : null
   const refs = kind === 'DispBeamColumn'
@@ -62,17 +67,18 @@ function NewProperty({ onDone }: { onDone: (t: DrawTemplate) => void }) {
     : kind === 'Truss' ? [...model.materials.values()].filter((m) => m.kind === 'uniaxial').map((m) => ({ value: String(m.id), label: `${m.matType} M${m.id}` })) : []
   return (
     <div className="grid gap-1.5 border-t pt-1.5">
-      <Select items={[{ value: 'ElasticBeamColumn', label: 'Elastic beam-column' }, { value: 'DispBeamColumn', label: 'Fiber beam-column (disp)' }, { value: 'Truss', label: 'Truss' }]} value={kind} onValueChange={(v) => { if (v) { setKind(v as NewKind); setRef('') } }}>
+      <Select items={[{ value: 'ElasticBeamColumn', label: 'Elastic beam-column' }, { value: 'ElasticTimoshenkoBeamColumn', label: 'Elastic Timoshenko beam' }, { value: 'DispBeamColumn', label: 'Fiber beam-column (disp)' }, { value: 'Truss', label: 'Truss' }]} value={kind} onValueChange={(v) => { if (v) { setKind(v as NewKind); setRef('') } }}>
         <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem value="ElasticBeamColumn">Elastic beam-column</SelectItem>
+          <SelectItem value="ElasticTimoshenkoBeamColumn">Elastic Timoshenko beam (shear deformation)</SelectItem>
           <SelectItem value="DispBeamColumn">Fiber beam-column (disp)</SelectItem>
           <SelectItem value="Truss">Truss</SelectItem>
         </SelectContent>
       </Select>
-      {kind === 'ElasticBeamColumn' && elastic.map((f) => field(f.key, f.cat))}
+      {isElastic && elastic.map((f) => field(f.key, f.cat))}
       {kind === 'Truss' && field('A', 'area')}
-      {kind !== 'ElasticBeamColumn' && (
+      {!isElastic && (
         <Select items={refs} value={ref} onValueChange={(v) => setRef(v ?? '')}>
           <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue placeholder={refs.length ? (kind === 'Truss' ? 'Material' : 'Beam integration') : kind === 'Truss' ? 'No uniaxial materials yet' : 'No beam integrations yet'} /></SelectTrigger>
           <SelectContent>{refs.map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>

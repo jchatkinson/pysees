@@ -857,6 +857,20 @@ export interface WallBearingSpec {
 }
 
 /**
+ * Timoshenko shear deformation on an elastic beam-column row, as OpenSees' `ElasticTimoshenkoBeam2d` / `3d`: the
+ * shear areas `avy` (along local y) and, in 3D, `avz` (along local z); the shear modulus `g` in 2D (the 3D table has
+ * its own `g` column); `geomNonlinear` adds OpenSees' shear-flexible geometric stiffness (its `-geomNonlinear`). The
+ * element then ignores whether its transformation is `PDelta` or `Corotational`, as OpenSees' does.
+ */
+export interface ShearRow {
+    row: number;
+    avy: number;
+    avz?: number;
+    g?: number;
+    geomNonlinear?: boolean;
+}
+
+/**
  * What a [`RecorderSpec::Bulk`] reads. `strain`/`stress`/`principalStrain`/`principalStress`/`kc2`
  * mean the same as [`GaussQuantity`] (on `triangles`/`quads`; `strain` and `stress` also on
  * `embeddedBars`, one value per segment); `axialForce` and `ruptured` are
@@ -1229,6 +1243,10 @@ export interface ElasticBeamColumn2dTable {
     density: number[];
     releases?: ReleaseRow[];
     jointOffsets?: JointOffsetRow[];
+    /**
+     * Timoshenko shear deformation per row (OpenSees `ElasticTimoshenkoBeam`). Sparse: rows without one are Euler-Bernoulli.
+     */
+    shear?: ShearRow[];
 }
 
 export interface ElasticBeamColumn3dTable {
@@ -1247,6 +1265,10 @@ export interface ElasticBeamColumn3dTable {
     density: number[];
     releases?: ReleaseRow[];
     jointOffsets?: JointOffsetRow[];
+    /**
+     * Timoshenko shear deformation per row (OpenSees `ElasticTimoshenkoBeam`). Sparse: rows without one are Euler-Bernoulli.
+     */
+    shear?: ShearRow[];
 }
 
 export interface ElementLoadTable {

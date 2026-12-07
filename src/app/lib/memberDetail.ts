@@ -116,22 +116,33 @@ export function memberDetail(index: SceneIndex, layout: RunLayout, row: Float64A
   // The deformable part's ends move with the rigid arms.
   if (ends && ![...A.r, ...B.r].some(Number.isNaN)) { A.u = armDisplacement(A.u, A.r, ends.dI); B.u = armDisplacement(B.u, B.r, ends.dJ) }
   const rotOk = ![A.r[2], B.r[2], ...(ndm3 ? [A.r[1], B.r[1]] : [])].some(Number.isNaN)
-  const elastic = element.eleType === 'ElasticBeamColumn'
+  const timoshenko = element.eleType === 'ElasticTimoshenkoBeamColumn'
+  const elastic = element.eleType === 'ElasticBeamColumn' || timoshenko
   const E = Number(element.args.E), Iz = Number(element.args.Iz), Iy = Number(element.args.Iy)
-  const bulge = (w: number, EI: number) => (s: number) => (elastic && EI > 0 && w ? (w * s * s * (L - s) ** 2) / (24 * EI) : 0)
-  const shape = (a: number, b: number, ta: number, tb: number, extra: (s: number) => number) => (s: number) => {
-    const t = s / L
-    if (!rotOk) return a + t * (b - a)
-    return a * (1 - 3 * t * t + 2 * t ** 3) + ta * L * (t - 2 * t * t + t ** 3) + b * (3 * t * t - 2 * t ** 3) + tb * L * (-t * t + t ** 3) + extra(s)
-  }
-  // A released end turns freely of its node: its rotation is the one that leaves its moment zero (Carapace's condensation, load included).
-  const plane = (v1: number, v2: number, t1: number, t2: number, code: number, w: number, EI: number) => {
+  // A Timoshenko member's shear stiffness G·Av per plane (Avy with Iz, Avz with Iy); none for the others.
+  const gav = (av: unknown) => (timoshenko ? Number(element.args.G) * Number(av) : Infinity)
+  const plane = (v1: number, v2: number, t1: number, t2: number, code: number, w: number, EI: number, GAv: number) => {
+    // A released end turns freely of its node: its rotation is the one that leaves its moment zero (Carapace's condensation, load included).
     const [a1, a2] = code && rotOk ? releasedRotations(code, L, EI, w, v1, t1, v2, t2) : [t1, t2]
-    return shape(v1, v2, a1, a2, bulge(w, EI))
+    return (s: number) => (rotOk ? beamDeflection(L, v1, a1, v2, a2, elastic ? w : 0, EI, GAv, s) : v1 + (s / L) * (v2 - v1))
   }
-  add('dy', ndm3 ? 'δy' : 'δ', 'length', plane(loc(A.u, 1), loc(B.u, 1), loc(A.r, 2), loc(B.r, 2), ends?.releaseZ ?? 0, wy, E * Iz))
-  if (ndm3) add('dz', 'δz', 'length', plane(loc(A.u, 2), loc(B.u, 2), -loc(A.r, 1), -loc(B.r, 1), ends?.releaseY ?? 0, wz, E * Iy))
+  add('dy', ndm3 ? 'δy' : 'δ', 'length', plane(loc(A.u, 1), loc(B.u, 1), loc(A.r, 2), loc(B.r, 2), ends?.releaseZ ?? 0, wy, E * Iz, gav(element.args.Avy)))
+  if (ndm3) add('dz', 'δz', 'length', plane(loc(A.u, 2), loc(B.u, 2), -loc(A.r, 1), -loc(B.r, 1), ends?.releaseY ?? 0, wz, E * Iy, gav(element.args.Avz)))
   const loaded = wy !== 0 || (ndm3 && wz !== 0)
   const note = !rotOk ? 'Deflection interpolated linearly (end rotations not recorded).' : loaded && !elastic ? 'Deflection from end displacements and rotations only (member-load bulge needs an elastic section).' : undefined
   return { length: total, x, series, ...(note ? { note } : {}) }
+}
+
+/**
+ * A prismatic elastic member's deflection at `s` from its end displacements `v1`, `v2` and end rotations `t1`, `t2` (the slope for an
+ * Euler-Bernoulli member, the section rotation for a Timoshenko one) under a uniform load `w`: the shear-flexible (interdependent)
+ * cubic interpolation, exact for an unloaded Timoshenko beam, with `phi = 12 EI / (L² G Av)` (zero for `GAv` infinite: the Hermite
+ * cubic), plus the fixed-end bulge `w s²(L−s)² / 24EI + w s(L−s) / 2GAv`.
+ */
+export function beamDeflection(L: number, v1: number, t1: number, v2: number, t2: number, w: number, EI: number, GAv: number, s: number): number {
+  const phi = Number.isFinite(GAv) && GAv > 0 && EI > 0 ? (12 * EI) / (L * L * GAv) : 0, x = s / L, k = 1 / (1 + phi)
+  const n1 = k * (2 * x ** 3 - 3 * x * x - phi * x + 1 + phi), n2 = k * L * (x ** 3 - (2 + phi / 2) * x * x + (1 + phi / 2) * x)
+  const n3 = k * (-2 * x ** 3 + 3 * x * x + phi * x), n4 = k * L * (x ** 3 - (1 - phi / 2) * x * x - (phi / 2) * x)
+  const bulge = w && EI > 0 ? (w * s * s * (L - s) ** 2) / (24 * EI) + (phi ? (w * s * (L - s)) / (2 * GAv) : 0) : 0
+  return n1 * v1 + n2 * t1 + n3 * v2 + n4 * t2 + bulge
 }

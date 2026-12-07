@@ -100,7 +100,7 @@ function massArgs(): ArgDef[] {
 
 function elementArgsFromGenerated(): ArgDef[] {
   return [
-    { kind: 'choice', name: 'eleType', label: 'Element Type', options: ['Truss', 'ElasticBeamColumn', 'DispBeamColumn', 'ShellMITC4', 'ShellDKGT', 'zeroLength', 'zeroLengthSection'], defaultValue: 'Truss', yields: {
+    { kind: 'choice', name: 'eleType', label: 'Element Type', options: ['Truss', 'ElasticBeamColumn', 'ElasticTimoshenkoBeamColumn', 'DispBeamColumn', 'ShellMITC4', 'ShellDKGT', 'zeroLength', 'zeroLengthSection'], defaultValue: 'Truss', yields: {
       Truss: [
         { kind: 'vec', name: 'nodes', label: 'Node IDs', length: 2, defaultValue: [1, 2], nodeSync: true },
         { kind: 'float', name: 'A', label: 'Area (A)', defaultValue: 1, required: true },
@@ -119,6 +119,20 @@ function elementArgsFromGenerated(): ArgDef[] {
         { kind: 'flag', flag: '-release', ndm: 2, args: [{ kind: 'int', name: 'release', label: 'Moment release', description: '0 none, 1 end i, 2 end j, 3 both ends (pinned).' }] },
         { kind: 'flag', flag: '-releasez', ndm: 3, args: [{ kind: 'int', name: 'releasez', label: 'Moment release about local z', description: '0 none, 1 end i, 2 end j, 3 both ends.' }] },
         { kind: 'flag', flag: '-releasey', ndm: 3, args: [{ kind: 'int', name: 'releasey', label: 'Moment release about local y', description: '0 none, 1 end i, 2 end j, 3 both ends.' }] },
+      ],
+      ElasticTimoshenkoBeamColumn: [
+        { kind: 'vec', name: 'nodes', label: 'Node IDs', length: 2, defaultValue: [1, 2], nodeSync: true },
+        { kind: 'float', name: 'E', label: "Young's Modulus (E)", defaultValue: 1, required: true },
+        { kind: 'float', name: 'G', label: 'Shear Modulus (G)', defaultValue: 1, required: true },
+        { kind: 'float', name: 'A', label: 'Area (A)', defaultValue: 1, required: true },
+        { kind: 'float', name: 'J', label: 'Torsional Constant (J)', defaultValue: 1, required: true, ndm: 3 },
+        { kind: 'float', name: 'Iy', label: 'Moment of Inertia (Iy)', defaultValue: 1, required: true, ndm: 3 },
+        { kind: 'float', name: 'Iz', label: 'Moment of Inertia (Iz)', defaultValue: 1, required: true },
+        { kind: 'float', name: 'Avy', label: 'Shear Area along local y (Avy)', defaultValue: 1, required: true },
+        { kind: 'float', name: 'Avz', label: 'Shear Area along local z (Avz)', defaultValue: 1, required: true, ndm: 3 },
+        { kind: 'int', name: 'transfTag', label: 'Transformation Tag', required: true, description: 'Only its local axes are used: OpenSees\' Timoshenko beam ignores PDelta/Corotational geometry and joint offsets.' },
+        { kind: 'flag', flag: '-mass', args: [{ kind: 'float', name: 'mass', label: 'Mass per unit length' }] },
+        { kind: 'flag', flag: '-geomNonlinear', label: 'P-Delta stiffness (-geomNonlinear)', defaultValue: false, args: [] },
       ],
       DispBeamColumn: [
         { kind: 'vec', name: 'nodes', label: 'Node IDs', length: 2, defaultValue: [1, 2], nodeSync: true },
@@ -208,6 +222,10 @@ const V1_MODEL_SCHEMAS: CommandSchema[] = [
       // The arg layout (which args, in which order, per ndm) is the one script import / export uses.
       const args: Record<string, unknown> = Object.fromEntries((spec ? elementArgs(spec, model.config?.ndm ?? 2) : []).map((k) => [k, INT_ARGS.has(k) ? Math.trunc(num(values[k])) : num(values[k], k === 'A' ? 1 : 0)]))
       if (values['-orient']) args.orient = nums(values.orient)
+      if (eleType === 'ElasticTimoshenkoBeamColumn') {
+        if (values['-mass'] && Number.isFinite(Number(values.mass)) && values.mass !== '') args.mass = Number(values.mass)
+        if (values['-geomNonlinear'] === true) args.geomNonlinear = true
+      }
       if (eleType === 'zeroLength') {
         args.mat = ints(values.mat)
         args.dir = ints(values.dir)
