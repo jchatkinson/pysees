@@ -1,11 +1,11 @@
 {
  "generated": "2026-12-07",
  "pysees": {
-  "commit": "b4bb42d3e1deecea50763d221f0aac6cfc7a3701"
+  "commit": "2628265d047fceaf3d4e9ae686f4601da2825e9d"
  },
  "carapace": {
-  "commit": "18bb0704029e00a1042abfcde2cff9d7e1f19155",
-  "wasmSha256": "e47c90f52f0e404153ae3dba3f035212aee6f90156cf50b97ff650cd7bd73d45"
+  "commit": "298ce6e726efb212732bc15c092ced45789fad76",
+  "wasmSha256": "482224acba371780536c7860d926feca9fc5746f19784d5d7b2ce033057735bb"
  },
  "opensees": {
   "package": "openseespy",
