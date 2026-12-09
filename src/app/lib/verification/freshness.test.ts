@@ -19,6 +19,7 @@ describe('verification page data is current', () => {
   it('was generated from the bundled wasm and the pinned OpenSeesPy', () => {
     expect(index.carapace.wasmSha256, `the bundled wasm changed since the page was generated; ${REGENERATE}`).toBe(wasmSha256())
     expect(index.opensees.version, `requirements-verify.txt pins a different OpenSeesPy; ${REGENERATE}`).toBe(pinnedOpenSees())
+    expect(index.carapace.release, `the page names no Carapace release; install one with scripts/fetch-carapace.sh <tag>, then ${REGENERATE}`).toBeTruthy()
   })
 
   it.each(CASES.map((c) => c.id))('%s: agrees within its tolerance, with its files and screenshots', (id) => {

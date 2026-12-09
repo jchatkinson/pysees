@@ -57,9 +57,11 @@ OpenSees is optional. Users who want to run their model in OpenSees can export i
    `npm run lint`
    Run tests: `npm test`. The OpenSees comparisons need the pinned OpenSeesPy in `.venv` (they skip without it):
    `uv venv && uv pip install -r requirements-verify.txt`
-4. Rebuild the bundled Carapace wasm after engine changes (needs the sibling `../carapace` checkout and `wasm-bindgen`):
-   `scripts/build-carapace.sh`
-   The build script records the Carapace commit in `src/app/carapace/wasm/build-info.json`; regenerate the verification page afterwards (next step).
+4. Update the bundled Carapace wasm to a release (tagged in Carapace, built and published by its release workflow):
+   `scripts/fetch-carapace.sh v0.2.0`
+   It checks the archive's checksum and installs the wasm with its `build-info.json` (release, commit, checksum); regenerate the verification
+   page afterwards (next step). While changing both repos, `scripts/build-carapace.sh` builds the sibling `../carapace` checkout with its own
+   `scripts/build-wasm.sh` (needs `wasm-bindgen`); that build has no release, so the verification page refuses it until a release replaces it.
 5. Regenerate the verification page (`/verification`) after engine or case changes: run every case in Carapace and OpenSees, write the
    results to `src/marketing/verification/data` and the scripts to `public/verification`, then capture the screenshots from a running dev server:
    `VERIFY=1 npx vitest run src/app/lib/verification/generate.test.ts`

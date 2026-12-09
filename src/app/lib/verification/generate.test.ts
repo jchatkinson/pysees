@@ -22,7 +22,8 @@ describe.runIf(process.env.VERIFY)('verification page data', () => {
     const pinned = pinnedOpenSees(), installed = installedOpenSees()
     expect(installed, `OpenSeesPy ${installed} is installed; the page is generated with the pinned ${pinned} (requirements-verify.txt)`).toBe(pinned)
     const build = wasmBuild()
-    expect(build.matches, 'the bundled wasm differs from build-info.json; rebuild it with scripts/build-carapace.sh').toBe(true)
+    expect(build.matches, 'the bundled wasm differs from build-info.json; install a release with scripts/fetch-carapace.sh').toBe(true)
+    expect(build.info.release, 'the bundled wasm is a local build; the page is generated from a Carapace release (scripts/fetch-carapace.sh <tag>)').toBeTruthy()
     const git = (args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim()
     const dirty = git(['status', '--porcelain', '--', ...CASE_FILES]) !== ''
     if (dirty) console.warn('Case files have uncommitted changes: the page will link a commit that does not contain them.')
@@ -32,7 +33,7 @@ describe.runIf(process.env.VERIFY)('verification page data', () => {
     const index: VerificationIndex = {
       generated: new Date().toISOString().slice(0, 10),
       pysees: { commit: git(['rev-parse', 'HEAD']) },
-      carapace: { commit: build.info.commit, wasmSha256: build.info.wasmSha256 },
+      carapace: { release: build.info.release!, commit: build.info.commit, wasmSha256: build.info.wasmSha256 },
       opensees: { package: 'openseespy', version: installed ?? 'none' },
       cases: [],
     }

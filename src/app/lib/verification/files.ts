@@ -16,7 +16,8 @@ export type IndexRow = Omit<CaseResult, 'plots' | 'metrics' | 'modal' | 'problem
 export interface VerificationIndex {
   generated: string
   pysees: { commit: string }
-  carapace: { commit: string; wasmSha256: string }
+  /** `release`: the Carapace release tag the wasm came from (`scripts/fetch-carapace.sh`). */
+  carapace: { release?: string; commit: string; wasmSha256: string }
   opensees: { package: string; version: string }
   cases: IndexRow[]
 }
@@ -27,10 +28,11 @@ export function installedOpenSees(): string | null {
 }
 
 export const wasmSha256 = () => createHash('sha256').update(readFileSync(join(WASM, 'carapace_wasm_bg.wasm'))).digest('hex')
-/** The Carapace commit the bundled wasm was built from (`scripts/build-carapace.sh`), and whether the wasm is still that build. */
+/** The Carapace release and commit the bundled wasm came from (`scripts/fetch-carapace.sh`; a local `scripts/build-carapace.sh` build has
+ * no release), and whether the wasm is still that build. */
 export function wasmBuild() {
   const path = join(WASM, 'build-info.json')
-  const info = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as { commit: string; dirty: boolean; wasmSha256: string } : { commit: 'unknown', dirty: true, wasmSha256: '' }
+  const info = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as { release?: string | null; commit: string; dirty: boolean; wasmSha256: string } : { release: null, commit: 'unknown', dirty: true, wasmSha256: '' }
   return { info, matches: info.wasmSha256 === wasmSha256() }
 }
 

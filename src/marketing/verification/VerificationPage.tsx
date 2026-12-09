@@ -25,7 +25,7 @@ function Badge({ c }: { c: VerificationCasePage }) {
 function Engines() {
   return (
     <dl className="mt-6 grid gap-x-8 gap-y-2 text-sm text-slate-600 sm:grid-cols-3">
-      <div><dt className="font-medium text-slate-900">Carapace</dt><dd><a className="font-mono underline" href={`${CARAPACE_REPO}/commit/${INDEX.carapace.commit}`} target="_blank" rel="noreferrer">{INDEX.carapace.commit.slice(0, 7)}</a> (WebAssembly build in PySees)</dd></div>
+      <div><dt className="font-medium text-slate-900">Carapace</dt><dd>{INDEX.carapace.release && <><a className="font-mono underline" href={`${CARAPACE_REPO}/releases/tag/${INDEX.carapace.release}`} target="_blank" rel="noreferrer">{INDEX.carapace.release}</a>, </>}<a className="font-mono underline" href={`${CARAPACE_REPO}/commit/${INDEX.carapace.commit}`} target="_blank" rel="noreferrer">{INDEX.carapace.commit.slice(0, 7)}</a> (WebAssembly build in PySees)</dd></div>
       <div><dt className="font-medium text-slate-900">OpenSees</dt><dd>{INDEX.opensees.package} {INDEX.opensees.version}</dd></div>
       <div><dt className="font-medium text-slate-900">Generated</dt><dd>{INDEX.generated} from <a className="font-mono underline" href={`${PYSEES_REPO}/commit/${INDEX.pysees.commit}`} target="_blank" rel="noreferrer">{INDEX.pysees.commit.slice(0, 7)}</a></dd></div>
     </dl>

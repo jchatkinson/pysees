@@ -8,7 +8,7 @@ export interface IndexRow {
   rtol: { value: number; why?: string; quantities?: string[] }; skip: { quantity: string; why: string }[]
   shot: { result?: string }; sources: string[]; ndm: number; elements: number; nodes: number; source: { file: string; line: number }
 }
-export interface Index { generated: string; pysees: { commit: string }; carapace: { commit: string; wasmSha256: string }; opensees: { package: string; version: string }; cases: IndexRow[] }
+export interface Index { generated: string; pysees: { commit: string }; carapace: { release?: string; commit: string; wasmSha256: string }; opensees: { package: string; version: string }; cases: IndexRow[] }
 export const INDEX = indexJson as unknown as Index
 
 export interface VerificationCasePage extends IndexRow { title: string; description: string; features: string[]; body: string; path: string; knownDifference: boolean }
