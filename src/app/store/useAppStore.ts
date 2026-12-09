@@ -110,6 +110,9 @@ export interface AppStore {
   sectionDialog: { open: boolean; editingId: number | null }
   openSectionDialog: (editingId: number | null) => void
   closeSectionDialog: () => void
+  /** The fiber section whose moment–curvature / axial response the viewport's Section Preview panel shows (null: closed). */
+  sectionPreviewId: number | null
+  setSectionPreviewId: (id: number | null) => void
   /** PDF drawing sheets drawn under a level's plan (layout, like grids: not in the model or its undo history). */
   underlays: UnderlayEntity[]
   nextUnderlayId: number
@@ -424,6 +427,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   sectionDialog: { open: false, editingId: null },
   openSectionDialog: (editingId) => set({ sectionDialog: { open: true, editingId } }),
   closeSectionDialog: () => set({ sectionDialog: { open: false, editingId: null } }),
+  sectionPreviewId: null,
+  setSectionPreviewId: (id) => set({ sectionPreviewId: id }),
   levels: [],
   nextLevelId: 1,
   underlays: [],

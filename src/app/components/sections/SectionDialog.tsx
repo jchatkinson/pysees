@@ -10,6 +10,7 @@ import { useSectionDraft } from '@/app/components/sections/useSectionDraft'
 import { TemplatePicker } from '@/app/components/sections/TemplatePicker'
 import { ChildRowList } from '@/app/components/sections/ChildRowList'
 import { SectionPreview } from '@/app/components/sections/SectionPreview'
+import { SectionResponsePanel } from '@/app/components/sections/SectionResponsePanel'
 import { sectionGeometryError } from '@/app/lib/sections/validate'
 import { defaultMaterialId } from '@/app/lib/sections/templates'
 import { circPatch, rectPatch, singleFiber } from '@/app/lib/sections/discretize'
@@ -21,7 +22,7 @@ function SectionDialogBody({ editingId, onClose }: { editingId: number | null; o
   const deleteModelEntity = (kind: ModelDeletableKind, id: number) => { runOp('entity.delete', { kind, id }) }
   const existing = editingId !== null ? (model.sections.get(editingId) ?? null) : null
   const { draft, applyTemplate, setTemplateParams, updateChild, removeChild, addChild } = useSectionDraft(existing, model.materials, model.config?.ndm ?? 2)
-  const [tab, setTab] = useState<'template' | 'children'>(draft.templateKind ? 'template' : 'children')
+  const [tab, setTab] = useState<'template' | 'children' | 'response'>(draft.templateKind ? 'template' : 'children')
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
   const [gj, setGj] = useState(String(existing?.args.gJ ?? ''))
   const needsTorsion = model.config?.ndm === 3 && !existing?.args.torsionMatTag
@@ -55,10 +56,11 @@ function SectionDialogBody({ editingId, onClose }: { editingId: number | null; o
       </DialogHeader>
       <div className="flex h-[min(640px,calc(100dvh-12rem))] min-h-[260px] gap-4 items-stretch">
         <div className="flex-1 min-w-80 min-h-0 overflow-y-auto pr-1">
-          <Tabs value={tab} onValueChange={(v) => setTab(v as 'template' | 'children')}>
+          <Tabs value={tab} onValueChange={(v) => setTab(v as 'template' | 'children' | 'response')}>
             <TabsList>
               <TabsTrigger value="template">Template</TabsTrigger>
               <TabsTrigger value="children">Fibers & Patches ({draft.children.length})</TabsTrigger>
+              <TabsTrigger value="response" disabled={!draft.children.length}>Response</TabsTrigger>
             </TabsList>
             <TabsContent value="template">
               <TemplatePicker
@@ -77,6 +79,9 @@ function SectionDialogBody({ editingId, onClose }: { editingId: number | null; o
                 onRemoveChild={removeChild}
                 onAdd={(k) => addChild(k === 'fiber' ? singleFiber(defaultMaterialId(model.materials, 'steel'), 0, 0, 0.0001) : k === 'rect' ? rectPatch(defaultMaterialId(model.materials, 'concrete'), -0.1, -0.1, 0.1, 0.1, 4, 4) : circPatch(defaultMaterialId(model.materials, 'concrete'), 0, 0, 0, 0.1, 8, 4))}
               />
+            </TabsContent>
+            <TabsContent value="response">
+              {tab === 'response' && <SectionResponsePanel children={draft.children} chartClassName="h-56" />}
             </TabsContent>
           </Tabs>
         </div>

@@ -107,6 +107,10 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   `createMaterialProbe` (unit zero-length spring, prescribed strain) through a load protocol
   (`lib/materialPreviewProtocol.ts`) and charts strain vs stress. Points are committed in one store update.
   See `docs/carapace-material-preview-handoff.md`.
+- Section Preview (`sections/SectionResponsePanel`, `lib/carapace/sectionPreview.ts`; the section editor's Response tab, or `SectionPreviewOverlay` from a
+  selected section / member card) runs a fiber section through a curvature (held axial load, about z or, in 3D, y) or axial-strain protocol in a
+  real Carapace session: two coincident 2D nodes joined by a `zeroLengthSection`, one displacement-control stage per protocol leg, so material
+  history carries through cyclic loading. Patches and layers become fibers in `lib/sections/fibers.ts` (circ/quad patches and layers included).
 
 ---
 

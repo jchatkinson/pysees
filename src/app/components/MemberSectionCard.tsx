@@ -9,13 +9,17 @@ import { sectionName } from '@/app/lib/editor/properties'
 export function MemberSectionCard({ element }: { element: ElementEntity }) {
   const model = useAppStore((s) => s.model)
   const openSectionDialog = useAppStore((s) => s.openSectionDialog)
+  const setSectionPreviewId = useAppStore((s) => s.setSectionPreviewId)
   const sec = memberSection(model, element)
   if (!sec || sec.children.length === 0) return null
   return (
     <div className="grid gap-1.5 border-b px-3 py-2 shrink-0">
       <div className="flex items-center justify-between text-xs">
         <span className="font-medium">{sectionName(model, sec.id)}</span>
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => openSectionDialog(sec.id)}>Edit section…</Button>
+        <div className="flex gap-1">
+          {sec.secType === 'Fiber' && <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setSectionPreviewId(sec.id)}>Response…</Button>}
+          <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => openSectionDialog(sec.id)}>Edit section…</Button>
+        </div>
       </div>
       <div className="h-40"><SectionPreview children={sec.children} /></div>
     </div>

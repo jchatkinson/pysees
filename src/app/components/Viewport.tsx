@@ -6,6 +6,7 @@ import { Canvas } from '@react-three/fiber'
 import { useAppStore } from '@/app/store/useAppStore'
 import { ViewportScene, type ViewportSceneRef } from './r3f/ViewportScene'
 import { MaterialPreviewOverlay } from './MaterialPreviewOverlay'
+import { SectionPreviewOverlay } from './SectionPreviewOverlay'
 import { ResultExtremaOverlay } from './ResultExtremaOverlay'
 import { MemberDetailPanel } from './MemberDetailPanel'
 import { SceneContextMenu } from './SceneContextMenu'
@@ -181,6 +182,7 @@ export function Viewport() {
       <SceneContextMenu />
       <PlotOverlay />
       <MaterialPreviewOverlay />
+      <SectionPreviewOverlay />
     </div>
   )
 }

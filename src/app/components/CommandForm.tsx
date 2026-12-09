@@ -294,6 +294,7 @@ export function CommandForm() {
   const setMaterialPreviewInputMaterial = useAppStore((s) => s.setMaterialPreviewInputMaterial)
   const setMaterialPreviewPanelOpen = useAppStore((s) => s.setMaterialPreviewPanelOpen)
   const openSectionDialog = useAppStore((s) => s.openSectionDialog)
+  const setSectionPreviewId = useAppStore((s) => s.setSectionPreviewId)
 
   const ctx = useMemo<SchemaContext>(() => ({ ndm: model.config?.ndm ?? 3, ndf: model.config?.ndf ?? 6 }), [model.config?.ndm, model.config?.ndf])
   const [query, setQuery] = useState('')
@@ -399,6 +400,7 @@ export function CommandForm() {
           <div className="p-3 grid gap-2">
             <p className="text-[11px] text-muted-foreground">{sec.children.length} fiber/patch item{sec.children.length === 1 ? '' : 's'}.</p>
             <Button size="sm" onClick={() => openSectionDialog(sec.id)}>Open Section Editor…</Button>
+            {(entity as { secType: string }).secType === 'Fiber' && sec.children.length > 0 && <Button size="sm" variant="outline" onClick={() => setSectionPreviewId(sec.id)}>Preview Response…</Button>}
             <Button variant="destructive" size="sm" onClick={() => { setPendingModelDelete(selectedModelEntity); setDeleteDialogOpen(true) }}>Delete</Button>
           </div>
           <DeleteDialogs
