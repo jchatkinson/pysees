@@ -53,7 +53,8 @@ async function capture(c) {
   await settle(page, 2500)
   if (await page.getByRole('button', { name: 'Create Model' }).isVisible().catch(() => false)) { await ctx.close(); throw new Error('the project did not open') }
   const shot = c.shot ?? {}
-  if (shot.extruded) { await ribbon(page, 'Extrude').click(); await settle(page, 600) }
+  // Extrude has its label only in the View tab's Show group (the other tabs' View group is condensed to icons).
+  if (shot.extruded) { await tab(page, 'View'); await ribbon(page, 'Extrude').click(); await settle(page, 600) }
   await page.evaluate(() => document.activeElement?.blur?.())
   await page.mouse.move(5, 895)
   await page.keyboard.press('f'); await settle(page)
