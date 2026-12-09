@@ -1,5 +1,5 @@
 ---
-title: Mass source kinds in a 3D frame with a shell slab
+title: Mass source kinds: 3D frame with a shell roof
 description: A 3D frame with a shell roof; the mass source drops the members' mass and keeps no vertical mass.
 features: Mass source (PySees, kinds of mass, horizontal only), ShellMITC4 mass lumped at the nodes, elasticBeamColumn, eigen
 ---
