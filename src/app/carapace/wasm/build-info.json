@@ -1,1 +1,1 @@
-{ "release": "v0.1.1", "commit": "aa62248d07419501e58f4acd89473df676e995e1", "dirty": false, "wasmSha256": "818955bcd1bddc95f4de3e61917f41c9643962a70fe2e8c81a8b7365824fbf36", "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)", "wasmBindgen": "wasm-bindgen 0.2.128" }
+{ "release": "v0.1.2", "commit": "d62d74104e68278f31c9940a59e77dc0043cf4f1", "dirty": false, "wasmSha256": "d06ca86e9f8eca80efee00b3a8b845ae2d3b009e9f4c60a4bc6e1ebd9a0761d1", "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)", "wasmBindgen": "wasm-bindgen 0.2.128" }

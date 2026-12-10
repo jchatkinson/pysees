@@ -1,12 +1,12 @@
 {
- "generated": "2026-12-09",
+ "generated": "2026-12-10",
  "pysees": {
-  "commit": "136c4a1d74874d153aa43e62348c7b4223931419"
+  "commit": "0cd33965da68291a9030e236db3bb230c293a091"
  },
  "carapace": {
-  "release": "v0.1.1",
-  "commit": "aa62248d07419501e58f4acd89473df676e995e1",
-  "wasmSha256": "818955bcd1bddc95f4de3e61917f41c9643962a70fe2e8c81a8b7365824fbf36"
+  "release": "v0.1.2",
+  "commit": "d62d74104e68278f31c9940a59e77dc0043cf4f1",
+  "wasmSha256": "d06ca86e9f8eca80efee00b3a8b845ae2d3b009e9f4c60a4bc6e1ebd9a0761d1"
  },
  "opensees": {
   "package": "openseespy",
@@ -218,6 +218,41 @@
    }
   },
   {
+   "id": "shell-patch-with-asd-triangles",
+   "category": "shells",
+   "skip": [
+    {
+     "quantity": "shell",
+     "why": "OpenSeesPy 3.7.1.2 (the version pinned here) reports ASDShellT3 resultants in local axes turned 90° from 3.8.0.0's; Carapace matches 3.8.0.0 (checked in shells.test.ts)"
+    }
+   ],
+   "rtol": {
+    "value": 0.00001
+   },
+   "sources": [
+    "core/src/model/elements/shell4.rs",
+    "core/src/model/elements/shell_t3.rs",
+    "core/src/model/materials/shell_section.rs"
+   ],
+   "shot": {
+    "view": "3d",
+    "result": "contour"
+   },
+   "ndm": 3,
+   "elements": 4,
+   "nodes": 9,
+   "steps": {
+    "carapace": 2,
+    "opensees": 2
+   },
+   "worst": 0.0000016666694476426372,
+   "pass": true,
+   "source": {
+    "file": "src/app/lib/verification/cases.ts",
+    "line": 51
+   }
+  },
+  {
    "id": "shell-patch-self-weight-pressure",
    "category": "shells",
    "skip": [],
@@ -243,7 +278,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 51
+    "line": 57
    }
   },
   {
@@ -272,7 +307,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 56
+    "line": 62
    }
   },
   {
@@ -303,7 +338,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 61
+    "line": 67
    }
   },
   {
@@ -333,7 +368,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 67
+    "line": 73
    }
   },
   {
@@ -363,7 +398,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 72
+    "line": 78
    }
   },
   {
@@ -393,7 +428,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 77
+    "line": 83
    }
   },
   {
@@ -426,7 +461,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 82
+    "line": 88
    }
   },
   {
@@ -458,7 +493,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 87
+    "line": 93
    }
   },
   {
@@ -487,7 +522,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 92
+    "line": 98
    }
   },
   {
@@ -516,7 +551,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 92
+    "line": 98
    }
   },
   {
@@ -545,7 +580,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 92
+    "line": 98
    }
   },
   {
@@ -574,7 +609,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 92
+    "line": 98
    }
   },
   {
@@ -604,7 +639,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 92
+    "line": 98
    }
   },
   {
@@ -634,7 +669,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 92
+    "line": 98
    }
   },
   {
@@ -664,7 +699,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 92
+    "line": 98
    }
   },
   {
@@ -696,7 +731,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 99
+    "line": 105
    }
   },
   {
@@ -729,7 +764,7 @@
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
-    "line": 104
+    "line": 110
    }
   },
   {

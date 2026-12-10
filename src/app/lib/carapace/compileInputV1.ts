@@ -54,10 +54,12 @@ const ELEMENT_FORCE_LABELS_3D = ['Ni', 'Vyi', 'Vzi', 'Ti', 'Myi', 'Mzi', 'Nj', '
 const SHELL_FORCE_LABELS = [1, 2, 3, 4].flatMap((n) => ['Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz'].map((l) => `${l}${n}`))
 /** A triangle reports its 18. */
 const SHELL3_FORCE_LABELS = SHELL_FORCE_LABELS.slice(0, 18)
-/** Shell stress resultants at each of a shell's 4 Gauss points, point-major: `Nx#1`..`Qy#1`, `Nx#2`.. (OpenSees' `stresses` order and sign). */
+/** Shell stress resultants at each of a shell's Gauss points, point-major: `Nx#1`..`Qy#1`, `Nx#2`.. (OpenSees' `stresses` order and sign). */
 export const SHELL_RESULTANTS = ['Nx', 'Ny', 'Nxy', 'Mx', 'My', 'Mxy', 'Qx', 'Qy'] as const
-export const SHELL_GAUSS_POINTS = 4
-const SHELL_RESULTANT_LABELS = Array.from({ length: SHELL_GAUSS_POINTS }, (_, g) => SHELL_RESULTANTS.map((r) => `${r}#${g + 1}`)).flat()
+/** Gauss points per shell table: 4 for `ShellMITC4` and `ShellDKGT`, 3 (the side midpoints) for `ASDShellT3`. A recorder's own count is
+ * its `componentLayout.length / SHELL_RESULTANTS.length`. */
+const shellGaussPoints = (kind: W.ElementKind) => (kind === 'shellT3' ? 3 : 4)
+const shellResultantLabels = (kind: W.ElementKind) => Array.from({ length: shellGaussPoints(kind) }, (_, g) => SHELL_RESULTANTS.map((r) => `${r}#${g + 1}`)).flat()
 /** 3D trusses report global nodal forces (and moments, always zero) rather than local ones. */
 const TRUSS_FORCE_LABELS_3D = ['Fxi', 'Fyi', 'Fzi', 'Mxi', 'Myi', 'Mzi', 'Fxj', 'Fyj', 'Fzj', 'Mxj', 'Myj', 'Mzj']
 /** Appended to a loaded element's force columns: the uniform load it carries at each sample (local axes), so a
@@ -109,7 +111,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   if (!((ndm === 2 && ndf === 3) || (ndm === 3 && ndf === 6))) {
     return fail(`Only 2D (ndm=2, ndf=3) and 3D (ndm=3, ndf=6) models are supported by Carapace — this model is ndm=${ndm}, ndf=${ndf}.`)
   }
-  const forceLabels = (kind: W.ElementKind): string[] => (kind === 'shell4' ? SHELL_FORCE_LABELS : kind === 'shell3' ? SHELL3_FORCE_LABELS : ndm === 2 ? ELEMENT_FORCE_LABELS : kind === 'truss' ? TRUSS_FORCE_LABELS_3D : ELEMENT_FORCE_LABELS_3D)
+  const forceLabels = (kind: W.ElementKind): string[] => (kind === 'shell4' ? SHELL_FORCE_LABELS : kind === 'shell3' || kind === 'shellT3' ? SHELL3_FORCE_LABELS : ndm === 2 ? ELEMENT_FORCE_LABELS : kind === 'truss' ? TRUSS_FORCE_LABELS_3D : ELEMENT_FORCE_LABELS_3D)
   const loadLabels = elementLoadLabels(ndm)
 
   const { sequence, diagnostics: seqDiagnostics } = compileAnalysisSequence(analysisHistory, model)
@@ -205,6 +207,8 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   const zeroLengths: W.ZeroLengthTable = { nodeI: [], nodeJ: [], materials: [], friction: [], orient: [] }
   const zeroLengthSections: W.ZeroLengthSectionTable = { nodeI: [], nodeJ: [], fiberSection: [], materials: [], orient: [] }
   const shell3s: W.Shell3Table = { nodeIds: [], section: [] }
+  const shellT3s: Required<W.ShellT3Table> = { nodeIds: [], section: [], integration: [], localX: [] }
+  let shellT3sLocal = false // (the table is left out when empty, so a model without ASDShellT3 also runs on a Carapace that predates it)
   const shell4s: W.Shell4Table = { nodeIds: [], section: [] }
   const studWalls: W.StudWallTable = []
   // A bearing wall's out-of-plane ties (each bottom node and the base nodes it interpolates), for `unheldWallNodes`.
@@ -278,10 +282,19 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
         const secTag = Number(ele.args.secTag)
         const secIdx = shellSectionIndex.get(secTag)
         if (secIdx === undefined) diagnostics.push({ severity: 'error', message: `${ctx} references section ${secTag}, which is not a supported ElasticMembranePlateSection`, commandIndex: -1 })
-        const table = ele.eleType === 'ShellDKGT' ? shell3s : shell4s
+        const kind = ele.eleType === 'ShellDKGT' ? 'shell3' : ele.eleType === 'ASDShellT3' ? 'shellT3' : 'shell4'
+        const table = kind === 'shell3' ? shell3s : kind === 'shellT3' ? shellT3s : shell4s
         for (const node of ele.nodes) table.nodeIds.push(resolveNode(node, ctx))
         table.section.push(secIdx ?? NO_INDEX)
-        elementRefs.set(ele.id, { kind: ele.eleType === 'ShellDKGT' ? 'shell3' : 'shell4', index: table.section.length - 1 })
+        if (kind === 'shellT3') {
+          shellT3s.integration.push(ele.args.reducedIntegration === true ? 'reduced' : 'full')
+          // `localX` is on every row or none: a row without `-local` takes its first edge, which is the default axis.
+          const local = ele.args.local
+          const [a, b] = ele.nodes.slice(0, 2).map((n) => model.nodes.get(n)?.coords ?? [0, 0, 0])
+          if (Array.isArray(local)) shellT3sLocal = true
+          shellT3s.localX.push([0, 1, 2].map((k) => (Array.isArray(local) ? Number(local[k]) : (b[k] ?? 0) - (a[k] ?? 0))) as [number, number, number])
+        }
+        elementRefs.set(ele.id, { kind, index: table.section.length - 1 })
       }
     } else if (ndm === 3 && ele.eleType === 'zeroLengthSection') {
       diagnostics.push({ severity: 'warning', message: `Element ${ele.id} (zeroLengthSection) is not yet supported in 3D models by the Carapace compiler and was skipped`, commandIndex: -1 })
@@ -501,7 +514,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
         const spec: W.ElementLoadSpec = loadKind === 'pressure' ? { kind: 'shellPressure', pressure: Number(a.pressure) || 0 } : { kind: 'shellBody', bx: Number(a.bx) || 0, by: Number(a.by) || 0, bz: Number(a.bz) || 0 }
         for (const tag of a.eleTags ?? []) {
           const ref = elementRefs.get(tag)
-          if (ref?.kind !== 'shell3' && ref?.kind !== 'shell4') {
+          if (ref?.kind !== 'shell3' && ref?.kind !== 'shellT3' && ref?.kind !== 'shell4') {
             const ele = model.elements.get(tag)
             diagnostics.push(!ele
               ? { severity: 'error', message: `Element load in pattern ${id} references unknown element ${tag}`, commandIndex: -1 }
@@ -652,7 +665,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   // (walls record their own resultants below).
   const recordedRefs = recordedElementTags.flatMap((tag) => { const ref = elementRefs.get(tag); return ref && ref.kind !== 'studWall' && ref.kind !== 'diaphragm' ? [{ tag, ...ref }] : [] })
   for (const { tag, kind, index } of recordedRefs) {
-    const loaded = loadedElementTags.has(tag) && kind !== 'shell3' && kind !== 'shell4'
+    const loaded = loadedElementTags.has(tag) && kind !== 'shell3' && kind !== 'shellT3' && kind !== 'shell4'
     const labels = forceLabels(kind)
     const at = plan('force', tag, loaded ? [...labels, ...loadLabels] : labels)
     const g = group(kind)
@@ -663,16 +676,16 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     const labels = dofLabels(ndm, dofsPerNode, kind === 'vel' ? ['vx', 'vy', 'vz', 'vrx', 'vry', 'vrz'] : ['ax', 'ay', 'az', 'arx', 'ary', 'arz'])
     nodeBulk(kind === 'vel' ? 'velocity' : 'acceleration', kind, [...dynamicTags[kind]], labels)
   }
-  // Shells also record their stress resultants at the 4 Gauss points (32 columns each), which the contour view reads.
+  // Shells also record their stress resultants at their Gauss points (8 columns each), which the contour view reads.
   for (const { tag, kind, index } of recordedRefs) {
-    if (kind !== 'shell3' && kind !== 'shell4') continue
+    if (kind !== 'shell3' && kind !== 'shellT3' && kind !== 'shell4') continue
     const g = group(kind)
-    g.shell.rows.push(index); g.shell.at.push(plan('shell', tag, SHELL_RESULTANT_LABELS))
+    g.shell.rows.push(index); g.shell.at.push(plan('shell', tag, shellResultantLabels(kind)))
   }
   for (const [elementKind, g] of groups) {
     bulk({ table: 'elements', elementKind, quantity: 'endForce', rows: g.force.rows }, g.force.at, forceLabels(elementKind).length)
     bulk({ table: 'elements', elementKind, quantity: 'load', rows: g.load.rows }, g.load.at, loadLabels.length)
-    bulk({ table: 'elements', elementKind, quantity: 'stress', rows: g.shell.rows }, g.shell.at, SHELL_RESULTANT_LABELS.length)
+    bulk({ table: 'elements', elementKind, quantity: 'stress', rows: g.shell.rows }, g.shell.at, shellResultantLabels(elementKind).length)
   }
 
   // Every stud wall records its base reaction and pier results (`studWallRecorders`), which the results table reads: scalar recorders, one column each.
@@ -697,7 +710,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     trusses,
     elasticBeamColumns2d: dropEmptyRows(elasticBeamColumns),
     dispBeamColumns2d: dropEmptyRows(dispBeamColumns),
-    ...(ndm === 3 ? { elasticBeamColumns3d: dropEmptyRows(elasticBeamColumns3d), dispBeamColumns3d: dropEmptyRows(dispBeamColumns3d), shellSections, shell3s, shell4s } : {}),
+    ...(ndm === 3 ? { elasticBeamColumns3d: dropEmptyRows(elasticBeamColumns3d), dispBeamColumns3d: dropEmptyRows(dispBeamColumns3d), shellSections, shell3s, ...(shellT3s.section.length ? { shellT3s: { nodeIds: shellT3s.nodeIds, section: shellT3s.section, ...(shellT3s.integration.includes('reduced') ? { integration: shellT3s.integration } : {}), ...(shellT3sLocal ? { localX: shellT3s.localX } : {}) } } : {}), shell4s } : {}),
     ...(zeroLengths.nodeI.length ? { zeroLengths } : {}),
     zeroLengthSections,
     ...constraintTables,

@@ -1,5 +1,60 @@
 /* tslint:disable */
 /* eslint-disable */
+
+export interface TriangulateInput {
+    /** Flat x, y pairs. */
+    pointlist: Float64Array | number[];
+    /** Flat point index pairs. */
+    segmentlist?: Uint32Array | number[];
+    pointmarkerlist?: Int32Array | number[];
+    segmentmarkerlist?: Int32Array | number[];
+    /** Flat x, y seed pairs. */
+    holelist?: Float64Array | number[];
+    /** Flat [x, y, attribute, maxArea] per region (maxArea <= 0: none), as in Triangle. */
+    regionlist?: Float64Array | number[];
+    /** Optional target size per region (<= 0: none). */
+    regionsizelist?: Float64Array | number[];
+}
+export interface TriangulateOptions {
+    minAngle?: number;
+    maxArea?: number;
+    size?: number;
+    sources?: { at: [number, number]; to?: [number, number]; size: number }[];
+    gradation?: number;
+    /** false (default): split any segment; 'boundary': Triangle's Y; 'all' (or true): Triangle's YY. */
+    fixSegments?: boolean | 'boundary' | 'all';
+    /** A point inside the diametral circle of a segment fixSegments keeps whole: 'near' (default) rejects it only
+     *  within a quarter of the segment's length of it; 'reject' always does (Triangle's rule; with fixSegments 'all'
+     *  the exact equivalent of Triangle's YY). */
+    fixedEncroachment?: 'near' | 'reject';
+    placement?: 'frontal' | 'offCentre';
+    smoothing?: number;
+    order?: 1 | 2;
+    convexHull?: boolean;
+    maxAddedPoints?: number;
+    mergeTolerance?: number;
+}
+export interface TriangulateOutput {
+    pointlist: Float64Array;
+    pointmarkerlist: Int32Array;
+    /** 3 or 6 nodes per triangle (corners, then midsides of edges 0-1, 1-2, 2-0). */
+    trianglelist: Uint32Array;
+    numberofcorners: 3 | 6;
+    triangleattributelist: Int32Array;
+    /** Neighbour across the edge opposite each corner, -1 on the boundary. */
+    neighborlist: Int32Array;
+    segmentlist: Uint32Array;
+    segmentmarkerlist: Int32Array;
+    /** Node of each input point. */
+    pointNodes: Uint32Array;
+    /** Nodes along input segment s: nodes[offsets[s]] .. nodes[offsets[s+1]], in order from its first point. */
+    segmentNodes: { offsets: Uint32Array; nodes: Uint32Array };
+    quality: Record<string, number | null>;
+    preprocessing: { mergedPoints: [number, number][]; zeroLengthSegments: number[]; crossings: number };
+}
+export function triangulate(input: TriangulateInput, options?: TriangulateOptions): TriangulateOutput;
+
+
 /**
  * 3-node DKT/Allman shells (3D models only). `nodeIds` has stride 3 (the node order sets the local normal by the
  * right-hand rule); `section` indexes `shellSections`.
@@ -18,6 +73,22 @@ export interface TriangleTable {
     thickness: number[];
     material: number[];
     density: number[];
+}
+
+/**
+ * 3-node shear-deformable shells (OpenSees `ASDShellT3`: ANDeS membrane, MITC3 bending and transverse shear; 3D
+ * models only). `nodeIds` has stride 3 (the node order sets the local normal by the right-hand rule); `section`
+ * indexes `shellSections`. `integration` (optional; empty, or one entry per row) picks the rule: `full` (the
+ * default, and the one to use) or `reduced` (OpenSees `-reducedIntegration`, for compatibility only). `localX`
+ * (optional; empty, or one entry per row) is a user local x axis per row
+ * (OpenSees `-local`), projected onto the element's plane: it sets the axes of the recorded strains and resultants
+ * and of the section's stiffness modifiers.
+ */
+export interface ShellT3Table {
+    nodeIds: number[];
+    section: number[];
+    integration?: ShellT3IntegrationSpec[];
+    localX?: [number, number, number][];
 }
 
 /**
@@ -115,7 +186,7 @@ export type PlaneMaterialSpec = { kind: "isotropic"; e: number; nu: number; stat
 export type ProbeMaterialSpec = { kind: "core"; index: number } | { kind: "combine"; terms: [number, number][] } | ({ kind: "concrete" } & ConcreteSpec) | ({ kind: "steel" } & SteelSpec) | ({ kind: "general" } & GeneralSpec);
 
 /**
- * A shell section, referenced by `shell3s` and `shell4s` rows through the `shellSections` arena. Generalized
+ * A shell section, referenced by `shell3s`, `shellT3s` and `shell4s` rows through the `shellSections` arena. Generalized
  * strain and resultants follow OpenSees' `ElasticMembranePlateSection` ordering.
  */
 export type ShellSectionSpec = { kind: "elasticMembranePlate"; e: number; nu: number; h: number; rho: number; modifiers?: ShellModifiersSpec; massRho?: number };
@@ -189,7 +260,7 @@ export type CsfmConcreteLawSpec = "parabolaRectangle" | "elasticIdeallyPlastic";
 
 /**
  * ETABS-style stiffness modifiers on a shell section; each omitted factor is `1`. `f11 f22 f12` scale the
- * membrane terms, `m11 m22 m12` the bending terms and `v13 v23` the transverse shear (no effect on `shell3s`).
+ * membrane terms, `m11 m22 m12` the bending terms and `v13 v23` the transverse shear (no effect on `shell3s`, which has none).
  * Every factor must be finite and positive.
  */
 export interface ShellModifiersSpec {
@@ -207,7 +278,7 @@ export interface ShellModifiersSpec {
  * Every element formulation, 2D and 3D. A kind that does not belong to the
  * model's `ndm` is `DecodeError::ElementKindNotInProfile`.
  */
-export type ElementKind = "truss" | "elasticBeamColumn2d" | "elasticBeamColumn3d" | "dispBeamColumn2d" | "dispBeamColumn3d" | "forceBeamColumn2d" | "forceBeamColumn3d" | "zeroLength" | "zeroLengthSection" | "tri3" | "quad4" | "shell3" | "shell4" | "embeddedBar" | "studWall" | "diaphragm";
+export type ElementKind = "truss" | "elasticBeamColumn2d" | "elasticBeamColumn3d" | "dispBeamColumn2d" | "dispBeamColumn3d" | "forceBeamColumn2d" | "forceBeamColumn3d" | "zeroLength" | "zeroLengthSection" | "tri3" | "quad4" | "shell3" | "shellT3" | "shell4" | "embeddedBar" | "studWall" | "diaphragm";
 
 /**
  * Everything a finished `Modal` stage computed.
@@ -308,6 +379,11 @@ export interface EqualDofTable {
     constrained: number[];
     dofs: [number, number][];
 }
+
+/**
+ * Integration rule of a `shellT3s` row.
+ */
+export type ShellT3IntegrationSpec = "full" | "reduced";
 
 /**
  * Maximum compressive and tensile axial force over uniform strain (zero curvature), and the strain where each
@@ -792,10 +868,11 @@ export interface CarapaceInputV1 {
      */
     embeddedBars?: EmbeddedBarSpec[];
     /**
-     * Arena of shell sections for `shell4s` (3D models only).
+     * Arena of shell sections for `shell3s`, `shellT3s` and `shell4s` (3D models only).
      */
     shellSections?: ShellSectionSpec[];
     shell3s?: Shell3Table;
+    shellT3s?: ShellT3Table;
     shell4s?: Shell4Table;
     studWalls?: StudWallSpec[];
     diaphragms?: DiaphragmSpec[];
@@ -1935,6 +2012,7 @@ export interface InitOutput {
     readonly createSectionProbe: (a: any) => [number, number, number];
     readonly decodeInput: (a: any) => [number, number, number];
     readonly expandBuilding: (a: any, b: any) => [number, number, number];
+    readonly triangulate: (a: any, b: any) => [number, number, number];
     readonly wasmmaterialprobe_applyStrain: (a: number, b: number) => [number, number, number];
     readonly wasmmaterialprobe_reset: (a: number) => [number, number];
     readonly wasmsectionprobe_axialExtremes: (a: number, b: number) => [number, number, number];

@@ -14,10 +14,10 @@ export const ELE_LOAD_TYPES = ['Beam uniform', 'Shell pressure', 'Shell self-wei
 export type EleLoadKind = 'beam' | 'pressure' | 'selfWeight' | 'wall'
 export const eleLoadKind = (args: Record<string, unknown>): EleLoadKind => (args.loadType === ELE_LOAD_TYPES[3] || args.loadType === ELE_LOAD_TYPES[4] ? 'wall' : typeof args.pressure === 'number' ? 'pressure' : typeof args.bx === 'number' ? 'selfWeight' : 'beam')
 /** Whether a shell's self-weight is written as nodal loads in OpenSees rather than `-selfWeight`: a `ShellDKGT` (OpenSees doubles its
- * self-weight), and any shell whose section has a mass density of its own (`massRho`, set by a mass source that leaves shell mass out or
+ * self-weight), an `ASDShellT3` (which takes no element loads), and any shell whose section has a mass density of its own (`massRho`, set by a mass source that leaves shell mass out or
  * moves it onto the nodes): OpenSees' section `rho` sets both, so the section is written with the mass density and the weight goes on the nodes. */
 export const selfWeightOnNodes = (ele: { eleType: string; args: Record<string, unknown> } | undefined, sections?: Map<number, { args: Record<string, unknown> }>): boolean =>
-  !!ele && (ele.eleType === 'ShellDKGT' || sections?.get(Number(ele.args.secTag))?.args.massRho !== undefined)
+  !!ele && (ele.eleType === 'ShellDKGT' || ele.eleType === 'ASDShellT3' || sections?.get(Number(ele.args.secTag))?.args.massRho !== undefined)
 
 /** A stud-wall element load as Carapace's `WallLoadSpec` (`topPoint` / `topLine`). */
 export type WallLoad = { kind: 'topPoint'; x: number; fx: number; fy: number } | { kind: 'topLine'; x0: number; x1: number; wx0: number; wx1: number; wy0: number; wy1: number }

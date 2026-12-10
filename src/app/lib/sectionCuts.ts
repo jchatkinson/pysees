@@ -2,8 +2,8 @@ import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 import { memberSpan, type SceneIndex } from '@/app/components/r3f/sceneIndex'
 import { isShell } from '@/app/lib/commands/tables'
 import type { Model } from '@/app/types/model'
-import { extrapolateToCorners } from '@/app/lib/shellContour'
-import { SHELL_GAUSS_POINTS, SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
+import { extrapolateToCorners, shellGaussValues } from '@/app/lib/shellContour'
+import { SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
 import { wallPierForces } from '@/app/lib/studWallPierForces'
 import { gridSlab, type ViewMode } from '@/app/lib/editor/viewSlice'
 import type { GridlineEntity } from '@/app/types/gridlines'
@@ -228,7 +228,7 @@ export function planCut(model: Pick<Model, 'elements'>, index: SceneIndex, layou
           const corners = rows.length as 3 | 4
           parts.push({ at: mid, part: (row) => {
             // Each resultant at the corners, then at the cut's two ends (along their edges), then at the clipped ends.
-            const at = SHELL_RESULTANTS.map((_, k) => extrapolateToCorners(Array.from({ length: SHELL_GAUSS_POINTS }, (__, q) => row[entry.offset + q * SHELL_RESULTANTS.length + k]), corners))
+            const at = SHELL_RESULTANTS.map((_, k) => extrapolateToCorners(shellGaussValues(row, entry, k), corners))
             const ends = [0, 1].map((j) => { const { k, t } = segment.edge[j]; return at.map((v) => v[k] + (v[(k + 1) % corners] - v[k]) * t) })
             const lerp = (u: number) => ends[0].map((v, k) => v + (ends[1][k] - v) * u)
             const traction = ([Nx, Ny, Nxy, Mx, My, Mxy, Qx, Qy]: number[]) => {

@@ -12,7 +12,7 @@ Analysis runs in your browser on **Carapace**, a Rust finite-element engine comp
 | Area | Supported |
 |---|---|
 | Models | 2D (3 DOF/node) and 3D (6 DOF/node) |
-| Elements | Truss, ElasticBeamColumn, DispBeamColumn (fiber), zeroLength and zeroLengthSection (2D), ShellMITC4 and ShellDKGT (3D) |
+| Elements | Truss, ElasticBeamColumn, DispBeamColumn (fiber), zeroLength and zeroLengthSection (2D), ShellMITC4, ShellDKGT and ASDShellT3 (3D) |
 | Light-frame wood (3D, Carapace only) | [Stud walls](/docs/model/stud-walls) with `Anchorage` hold-downs and wall loads, flexible diaphragms, [joist floors](/docs/model/joist-floors) bearing on walls and beams |
 | Constraints | `fix`; `equalDOF`, `equalDOF_Mixed`, `rigidLink` (`beam`, `bar`) and, in 3D, `rigidDiaphragm` |
 | Uniaxial materials | Elastic, ElasticPP, ENT, Steel01, Steel02, Concrete01, Concrete02, Hysteretic, Pinching4, Parallel, Series, MinMax, Anchorage (hold-downs). See [Materials](/docs/model/materials) |

@@ -31,7 +31,7 @@ export type ShellModifiersExport =
  * Whether stiffness modifiers can be written as OpenSees' `E` and `Ep_modifier`. OpenSees takes the shear from the
  * membrane modulus and multiplies it by `Ep_modifier`, so `E' = E f` and `Ep_modifier = m / f` give membrane `f`, bending `m`
  * and shear `f (m / f) = m`. That is exact only when all membrane factors are equal (`f`), all bending factors are equal (`m`)
- * and, for any `ShellMITC4` element on the section, `v13 = v23 = m`. A `ShellDKGT` triangle has no shear, so its sections need not satisfy the last.
+ * and, for any `ShellMITC4` or `ASDShellT3` element on the section, `v13 = v23 = m`. A `ShellDKGT` triangle has no shear, so its sections need not satisfy the last.
  */
 export function shellModifiersExport(modifiers: ShellModifiers, needsShear: boolean): ShellModifiersExport {
   const get = (k: ShellModifierKey) => modifiers[k] ?? 1
