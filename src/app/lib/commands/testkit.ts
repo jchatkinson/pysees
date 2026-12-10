@@ -184,8 +184,8 @@ export function trussFixtures(): Fixture[] {
 }
 
 /** Two distorted ShellMITC4 quads on the tilted plane z = 0.3x + 0.1y, clamped at nodes 1 and 4, loaded at nodes 5 and 6; `selfWeight` and `pressure` add shell loads on top.
- * With `triangle`, a ShellDKGT hangs off node 6; with `asd`, two ASDShellT3s (element 4 with `-local`, element 5 with `-reducedIntegration`). */
-function shellWrites({ selfWeight = false, pressure = false, triangle = false, asd = false } = {}): ModelWrite[] {
+ * With `triangle`, a ShellDKGT hangs off node 6; with `asd`, two ASDShellT3s (with `asdOptions`, element 4 has `-local` and element 5 `-reducedIntegration`). */
+function shellWrites({ selfWeight = false, pressure = false, triangle = false, asd = false, asdOptions = true } = {}): ModelWrite[] {
   const xy = [[0, 0], [2, 0.2], [2.3, 1.7], [-0.1, 1.4], [4.2, 0.1], [4.5, 1.6], [6, 0.9], [5.6, 2.5], [3.4, 2.9]]
   // The triangles take the loads only with a pressure (their self-weight is exported as nodal loads, so it cannot be read back).
   const loaded = [1, 2, ...(pressure && triangle ? [3] : []), ...(pressure && asd ? [4, 5] : [])]
@@ -198,8 +198,8 @@ function shellWrites({ selfWeight = false, pressure = false, triangle = false, a
     { kind: 'element', entity: { id: 2, eleType: 'ShellMITC4', nodes: [2, 5, 6, 3], args: { secTag: 1 } } },
     ...(triangle ? [{ kind: 'element', entity: { id: 3, eleType: 'ShellDKGT', nodes: [5, 7, 6], args: { secTag: 1 } } } as ModelWrite] : []),
     ...(asd ? [
-      { kind: 'element', entity: { id: 4, eleType: 'ASDShellT3', nodes: [6, 7, 8], args: { secTag: 1, local: [1, 0.5, 0.2] } } },
-      { kind: 'element', entity: { id: 5, eleType: 'ASDShellT3', nodes: [3, 6, 9], args: { secTag: 1, reducedIntegration: true } } },
+      { kind: 'element', entity: { id: 4, eleType: 'ASDShellT3', nodes: [6, 7, 8], args: { secTag: 1, ...(asdOptions ? { local: [1, 0.5, 0.2] } : {}) } } },
+      { kind: 'element', entity: { id: 5, eleType: 'ASDShellT3', nodes: [3, 6, 9], args: { secTag: 1, ...(asdOptions ? { reducedIntegration: true } : {}) } } },
     ] as ModelWrite[] : []),
     { kind: 'timeSeries', entity: { id: 1, tsType: 'Linear', args: { type: 'Linear', tag: 1, factor: 1 } } },
     { kind: 'pattern', entity: { id: 1, patternType: 'Plain', args: { type: 'Plain', patternTag: 1, tsTag: 1, fact: 1 }, children: [] } },
@@ -225,8 +225,9 @@ export function shellFixtures(): Fixture[] {
   const commands = [{ type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: { directory: 'out' } }, { type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: [1], steps: 2 } }] as const
   return [
     { name: 'shell-patch-with-triangle', model: modelFromWrites(3, 6, shellWrites({ triangle: true, selfWeight: true, pressure: true })), history: { commands: [...commands], cursor: 1 }, skip: ['force'] },
-    // ASDShellT3 (with -local and -reducedIntegration). Not yet on the verification page, which needs a Carapace release that has it.
-    { name: 'shell-patch-with-asd-triangles', model: modelFromWrites(3, 6, shellWrites({ triangle: true, asd: true, selfWeight: true, pressure: true })), history: { commands: [...commands], cursor: 1 }, skip: ['force'] },
+    // ASDShellT3 without options (on the verification page), and with -local and -reducedIntegration (compared with OpenSees 3.8 in shells.test.ts).
+    { name: 'shell-patch-with-asd-triangles', model: modelFromWrites(3, 6, shellWrites({ asd: true, asdOptions: false, selfWeight: true, pressure: true })), history: { commands: [...commands], cursor: 1 } },
+    { name: 'shell-patch-with-asd-options', model: modelFromWrites(3, 6, shellWrites({ triangle: true, asd: true, selfWeight: true, pressure: true })), history: { commands: [...commands], cursor: 1 }, skip: ['force'] },
     { name: 'shell-patch', model: modelFromWrites(3, 6, shellWrites()), history: { commands: [...commands], cursor: 1 } },
     // Carapace reports a loaded element's force net of its element load (like a beam's end forces with the fixed-end effect); OpenSees has no shell
     // pressure (the export expands it to nodal loads, which are not part of any element), so the element forces differ by exactly the pressure load.

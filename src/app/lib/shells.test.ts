@@ -90,15 +90,15 @@ describe('shell form validation', () => {
   })
 })
 
-/** OpenSeesPy 3.7.1.2 (the pinned one) reports an ASDShellT3's resultants in another frame (the shear with `-local`, everything with `-reducedIntegration`);
- * its displacements are the same. Carapace matches 3.8.0.0. */
+/** OpenSeesPy 3.7.1.2 (the pinned one) reports ASDShellT3 resultants in local axes turned 90° from 3.8.0.0's (and, with `-local`, the shear
+ * in yet another frame); the displacements are the same. Carapace matches 3.8.0.0. */
 const openSees38 = opensesAvailable && (() => {
   const v = execFileSync(join(process.cwd(), '.venv/bin/python'), ['-c', "import importlib.metadata as m; print(m.version('openseespy'))"], { encoding: 'utf8' }).trim().split('.').map(Number)
   return v[0] > 3 || (v[0] === 3 && v[1] >= 8)
 })()
 
 describe('ASDShellT3 in Carapace', () => {
-  const asdFixture = () => shellFixtures().find((x) => x.name === 'shell-patch-with-asd-triangles')!
+  const asdFixture = () => shellFixtures().find((x) => x.name === 'shell-patch-with-asd-options')!
   it('compiles to shellT3s, with localX on every row once one row has it (the first edge elsewhere)', () => {
     const { model, history } = asdFixture()
     const { input, diagnostics } = compileInputV1(model, history)
@@ -118,7 +118,7 @@ describe('ASDShellT3 in Carapace', () => {
 
   it.skipIf(!openSees38)('agrees with OpenSees 3.8, with -local, -reducedIntegration, pressure and self-weight', () => {
     const build = () => { const f = asdFixture(); return { model: f.model, history: f.history } }
-    const { result, opensees } = verifyCase({ id: 'shell-patch-with-asd-triangles', category: 'shells', build, skip: [{ quantity: 'force', why: 'pressured shells' }], plots: [], shot: { view: '3d', result: 'contour' }, sources: [SRC.shellT3, SRC.shellSection] })
+    const { result, opensees } = verifyCase({ id: 'shell-patch-with-asd-options', category: 'shells', build, skip: [{ quantity: 'force', why: 'pressured shells' }], plots: [], shot: { view: '3d', result: 'contour' }, sources: [SRC.shellT3, SRC.shellSection] })
     expect(result.problems, opensees.stderr).toEqual([])
     expect(result.pass).toBe(true)
   }, 60_000)

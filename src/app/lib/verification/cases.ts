@@ -48,6 +48,12 @@ const EXISTING: VerificationCase[] = [
     shot: { view: '3d', result: 'contour' }, sources: [SRC.shell4, SRC.shell3, SRC.shellSection],
   },
   {
+    id: 'shell-patch-with-asd-triangles', category: 'shells', build: named(shellFixtures, 'shell-patch-with-asd-triangles'),
+    skip: [{ quantity: 'shell', why: "OpenSeesPy 3.7.1.2 (the version pinned here) reports ASDShellT3 resultants in local axes turned 90° from 3.8.0.0's; Carapace matches 3.8.0.0 (checked in shells.test.ts)" }],
+    plots: [{ title: 'Triangle corner', x: { q: 'step' }, y: disp(8, 3), xLabel: 'Load step', yLabel: 'Node 8 Z displacement', origin: true }, { title: 'Support reaction', x: { q: 'step' }, y: { q: 'reaction', node: 1, dof: 3 }, xLabel: 'Load step', yLabel: 'Node 1 vertical reaction', origin: true }],
+    shot: { view: '3d', result: 'contour' }, sources: [SRC.shell4, SRC.shellT3, SRC.shellSection],
+  },
+  {
     id: 'shell-patch-self-weight-pressure', category: 'shells', build: named(shellFixtures, 'shell-patch-self-weight-pressure'),
     plots: [{ title: 'Loaded corner', x: { q: 'step' }, y: disp(6, 3), xLabel: 'Load step', yLabel: 'Node 6 Z displacement', origin: true }],
     shot: { view: '3d', result: 'contour' }, sources: [SRC.shell4, SRC.shellSection],
