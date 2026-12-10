@@ -14,6 +14,8 @@ export interface ElementSpec {
   exact?: boolean
   /** `-flag` → args key; `vec` flags take a run of numbers, `bool` flags none (the key is `true`), others take one; `ndm` limits a flag to one model dimension. */
   flags?: Record<string, { key: string; vec?: boolean; bool?: boolean; ndm?: 2 | 3 }>
+  /** OpenSees options PySees cannot model: an imported command that uses one is skipped rather than read without it. */
+  unsupportedFlags?: string[]
 }
 
 export const ELEMENTS: ElementSpec[] = [
@@ -24,6 +26,8 @@ export const ELEMENTS: ElementSpec[] = [
   { eleType: 'DispBeamColumn', opsName: 'dispBeamColumn', args: ['transfTag', 'integrationTag'], flags: { '-mass': { key: 'mass' } } },
   { eleType: 'ShellMITC4', opsName: 'ShellMITC4', nodeCount: 4, args: ['secTag'], exact: true },
   { eleType: 'ShellDKGT', opsName: 'ShellDKGT', nodeCount: 3, args: ['secTag'], exact: true },
+  // Shear-deformable triangle (ANDeS membrane, MITC3 bending and shear). Carapace's `shellT3s`; its default full integration is OpenSees'.
+  { eleType: 'ASDShellT3', opsName: 'ASDShellT3', nodeCount: 3, args: ['secTag'], exact: true, flags: { '-reducedIntegration': { key: 'reducedIntegration', bool: true }, '-local': { key: 'local', vec: true } }, unsupportedFlags: ['-corotational', '-Corotational', '-drillingNL', '-damp'] },
   // Per-direction materials: `-mat` tags pair with `-dir` DOFs (1-based). Friction is PySees-only (`args.friction`) and is not written to the script.
   { eleType: 'zeroLength', opsName: 'zeroLength', args: [], flags: { '-mat': { key: 'mat', vec: true }, '-dir': { key: 'dir', vec: true }, '-orient': { key: 'orient', vec: true } } },
   { eleType: 'zeroLengthSection', opsName: 'zeroLengthSection', args: ['secTag'], flags: { '-orient': { key: 'orient', vec: true } } },
@@ -31,7 +35,7 @@ export const ELEMENTS: ElementSpec[] = [
 /** Number of nodes an element type connects. */
 export const elementNodeCount = (spec: ElementSpec | undefined) => spec?.nodeCount ?? 2
 /** Shell elements (3D only), which carry a section and take pressure and self-weight. */
-export const isShell = (eleType: string) => eleType === 'ShellMITC4' || eleType === 'ShellDKGT'
+export const isShell = (eleType: string) => eleType === 'ShellMITC4' || eleType === 'ShellDKGT' || eleType === 'ASDShellT3'
 /** An element's positional args for a model dimension. */
 export const elementArgs = (spec: ElementSpec, ndm: number) => (ndm === 3 && spec.args3d ? spec.args3d : spec.args)
 export const elementByOpsName = (name: string) => ELEMENTS.find((e) => e.opsName.toLowerCase() === name.toLowerCase())

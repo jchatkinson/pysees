@@ -7,10 +7,14 @@ node 4 -0.1 1.4 0.10999999999999999
 node 5 4.2 0.1 1.27
 node 6 4.5 1.6 1.5099999999999998
 node 7 6 0.9 1.89
+node 8 5.6 2.5 1.93
+node 9 3.4 2.9 1.31
 section ElasticMembranePlateSection 1 30000 0.25 0.4 0.002
 element ShellMITC4 1 1 2 3 4 1
 element ShellMITC4 2 2 5 6 3 1
 element ShellDKGT 3 5 7 6 1
+element ASDShellT3 4 6 7 8 1 -local 1 0.5 0.2
+element ASDShellT3 5 3 6 9 1 -reducedIntegration
 fix 1 1 1 1 1 1 1
 fix 4 1 1 1 1 1 1
 timeSeries Linear 1 -factor 1

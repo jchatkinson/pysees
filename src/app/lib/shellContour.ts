@@ -1,6 +1,6 @@
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 import type { SceneIndex } from '@/app/components/r3f/sceneIndex'
-import { SHELL_GAUSS_POINTS, SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
+import { SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
 
 export type ShellResultant = (typeof SHELL_RESULTANTS)[number]
 export { SHELL_RESULTANTS }
@@ -30,10 +30,17 @@ const QUAD_EXTRAPOLATION: number[][] = SIGNS.map(([sc, tc]) => SIGNS.map(([sg, t
  * `M = 0.4 I + 0.2 J`, i.e. `2.5 f_k - 0.5 (f_0 + f_1 + f_2)`.
  */
 const TRI_EXTRAPOLATION: number[][] = [2, 1, 3].map((own) => [0, 1, 2, 3].map((g) => (g === 0 ? 0 : (g === own ? 2.5 : 0) - 0.5)))
+/** An `ASDShellT3`'s three points are the side midpoints, of sides 1-2, 0-1 and 2-0 in order; the linear field through them has at each
+ * corner the sum of its two sides' values less the opposite side's. */
+const T3_EXTRAPOLATION: number[][] = [[-1, 1, 1], [1, 1, -1], [1, -1, 1]]
 
-/** Corner values of a shell from its four Gauss-point values (recorder order). */
+/** One resultant (`k` in `SHELL_RESULTANTS`) at each of a shell's Gauss points, from its recorder columns (8 per point). */
+export const shellGaussValues = (row: ArrayLike<number>, entry: { offset: number; labels: readonly string[] }, k: number): number[] =>
+  Array.from({ length: entry.labels.length / SHELL_RESULTANTS.length }, (_, g) => row[entry.offset + g * SHELL_RESULTANTS.length + k])
+
+/** Corner values of a shell from its Gauss-point values (recorder order): four for a quad or a `ShellDKGT`, three for an `ASDShellT3`. */
 export function extrapolateToCorners(gauss: ArrayLike<number>, corners: 3 | 4): number[] {
-  const table = corners === 4 ? QUAD_EXTRAPOLATION : TRI_EXTRAPOLATION
+  const table = corners === 4 ? QUAD_EXTRAPOLATION : gauss.length === 3 ? T3_EXTRAPOLATION : TRI_EXTRAPOLATION
   return table.map((weights) => weights.reduce((sum, w, g) => sum + w * gauss[g], 0))
 }
 
@@ -77,8 +84,7 @@ export function shellNodalValues(index: SceneIndex, layout: RunLayout, row: Floa
     const entry = layout.columns.shell.get(id)
     if (!entry) return
     const rows = index.elementNodes[e]
-    const gauss = Array.from({ length: SHELL_GAUSS_POINTS }, (_, g) => row[entry.offset + g * SHELL_RESULTANTS.length + c])
-    extrapolateToCorners(gauss, rows.length as 3 | 4).forEach((v, k) => { out[rows[k]] += v; counts[rows[k]]++ })
+    extrapolateToCorners(shellGaussValues(row, entry, c), rows.length as 3 | 4).forEach((v, k) => { out[rows[k]] += v; counts[rows[k]]++ })
   })
   let min = Infinity, max = -Infinity
   for (let i = 0; i < out.length; i++) {

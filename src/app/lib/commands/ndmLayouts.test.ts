@@ -34,7 +34,7 @@ describe('ndm-aware layouts', () => {
       const form = names(choice.yields[spec.eleType]).filter((n) => n !== 'nodes' && !Object.entries(spec.flags ?? {}).some(([flag, f]) => n === flag || n === f.key))
       for (const arg of choice.yields[spec.eleType]) if (arg.kind === 'flag') {
         expect(spec.flags?.[arg.flag], `Missing codec flag ${arg.flag}`).toBeDefined()
-        expect(names(arg.args)).toContain(spec.flags![arg.flag].key)
+        if (!spec.flags![arg.flag].bool) expect(names(arg.args)).toContain(spec.flags![arg.flag].key) // a bool flag takes no value
       }
       expect(form).toEqual(elementArgs(spec, ndm).filter((k) => !spec.flags || !Object.values(spec.flags).some((f) => f.key === k)))
     })

@@ -38,13 +38,15 @@ export interface ZeroLengthTable { nodeI: number[]; nodeJ: number[]; materials: 
 export interface ZeroLengthSectionTable { nodeI: number[]; nodeJ: number[]; fiberSection: number[]; materials: [number, number, number][]; orient?: OrientRow[] }
 /** `z` is empty in 2D and parallel to `y` in 3D. */
 /** ETABS-style stiffness modifiers on a shell section; each omitted factor is 1 and each must be finite and positive.
- * `f11 f22 f12` scale the membrane terms, `m11 m22 m12` the bending terms and `v13 v23` the transverse shear (no effect on `shell3s`).
+ * `f11 f22 f12` scale the membrane terms, `m11 m22 m12` the bending terms and `v13 v23` the transverse shear (no effect on `shell3s`, which has none).
  * OpenSees has no equivalent: results match only when all `f` equal `f`, all `m` equal `m` and `v13 = v23 = m` (export `E*f`, `Ep_modifier = m/f`). */
 export interface ShellModifiersSpec { f11?: number; f22?: number; f12?: number; m11?: number; m22?: number; m12?: number; v13?: number; v23?: number }
 /** Shell section arena entry (3D). Strain and resultants follow OpenSees' ElasticMembranePlateSection. */
 export type ShellSectionSpec = { kind: 'elasticMembranePlate'; e: number; nu: number; h: number; rho: number; modifiers?: ShellModifiersSpec; /** Mass density for the mass matrix when it differs from `rho` (which then sets only the self-weight). */ massRho?: number }
 /** 3-node DKT/Allman shells (ShellDKGT): `nodeIds` has stride 3, `section` indexes `shellSections`. */
 export interface Shell3Table { nodeIds: number[]; section: number[] }
+/** 3-node shear-deformable shells (ASDShellT3: ANDeS membrane, MITC3 bending and transverse shear): `nodeIds` has stride 3, `section` indexes `shellSections`. */
+export interface ShellT3Table { nodeIds: number[]; section: number[]; /** Per-row integration rule: `full` (default) or `reduced` (OpenSees `-reducedIntegration`, for compatibility). */ integration?: ('full' | 'reduced')[]; /** Per-row user local x axis (OpenSees `-local`), projected onto the plane; empty or one per row. */ localX?: [number, number, number][] }
 /** 4-node MITC4 shells: `nodeIds` has stride 4 (the node order fixes the normal), `section` indexes `shellSections`. */
 export interface Shell4Table { nodeIds: number[]; section: number[] }
 export interface FiberTable { sectionOffsets: number[]; y: number[]; z?: number[]; area: number[]; material: number[] }
@@ -67,7 +69,7 @@ export type TimeSeriesSpec = { kind: 'constant' } | { kind: 'linear'; slope: num
 export interface LoadPatternTable { series: TimeSeriesSpec[]; scaleFactor: number[] }
 export interface NodalLoadTable { pattern: number[]; node: number[]; dof: number[]; value: number[]; stage: number[] }
 
-export type ElementKind = 'truss' | 'elasticBeamColumn2d' | 'elasticBeamColumn3d' | 'dispBeamColumn2d' | 'dispBeamColumn3d' | 'forceBeamColumn2d' | 'forceBeamColumn3d' | 'zeroLength' | 'zeroLengthSection' | 'tri3' | 'quad4' | 'shell3' | 'shell4' | 'studWall' | 'diaphragm'
+export type ElementKind = 'truss' | 'elasticBeamColumn2d' | 'elasticBeamColumn3d' | 'dispBeamColumn2d' | 'dispBeamColumn3d' | 'forceBeamColumn2d' | 'forceBeamColumn3d' | 'zeroLength' | 'zeroLengthSection' | 'tri3' | 'quad4' | 'shell3' | 'shellT3' | 'shell4' | 'studWall' | 'diaphragm'
 /** Uniform load per length in the element's local axes: `wx` along the member, `wy` (and, in 3D, `wz`) transverse.
  * Shells take a pressure per area along the local normal, or a body acceleration in global axes (force per area `rho h b`). */
 export type ElementLoadSpec = { kind: 'uniform'; wx: number; wy: number; wz?: number } | { kind: 'shellPressure'; pressure: number } | { kind: 'shellBody'; bx: number; by: number; bz: number } | { kind: 'wallLoad'; load: WallLoadSpec }
@@ -191,6 +193,7 @@ export interface CarapaceInputV1 {
   linearConstraints?: LinearConstraintTable
   shellSections?: ShellSectionSpec[]
   shell3s?: Shell3Table
+  shellT3s?: ShellT3Table
   shell4s?: Shell4Table
   loadPatterns?: LoadPatternTable
   nodalLoads?: NodalLoadTable

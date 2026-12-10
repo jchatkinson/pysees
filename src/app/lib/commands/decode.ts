@@ -74,6 +74,8 @@ function element(t: Tok[], s: DecodeSink) {
   if (spec.exact ? nums.length !== keys.length : nums.length < keys.length) {
     return skip(`expected ${keys.join(' ')}${spec.exact ? ' (the section-based form is not supported)' : ''}`)
   }
+  const unsupported = spec.unsupportedFlags?.find((f) => tail.includes(f))
+  if (unsupported) return skip(`${unsupported} is not supported`)
   const args: Record<string, unknown> = Object.fromEntries(keys.map((k, i) => [k, nums[i]]))
   for (const [flag, { key, vec, bool }] of elementFlags(spec, s.ndm)) {
     const at = tail.indexOf(flag)

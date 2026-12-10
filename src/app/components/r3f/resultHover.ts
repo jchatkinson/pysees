@@ -8,7 +8,8 @@ import { readWallMembers } from '@/app/lib/studBuilding'
 import { wallPierForces } from '@/app/lib/studWallPierForces'
 import { memberName } from '@/app/lib/studWallTakedown'
 import { isShell } from '@/app/lib/commands/tables'
-import { SHELL_GAUSS_POINTS, SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
+import { SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
+import { shellGaussValues } from '@/app/lib/shellContour'
 import type { ElementEntity } from '@/app/types/model'
 
 export type Point = [number, number, number]
@@ -107,7 +108,7 @@ function shellHover(model: Pick<Model, 'nodes' | 'elements'>, layout: RunLayout,
   if (rows.length) out.sections.push({ head: [`Node ${near.n}`, '', ''], rows })
   const shell = layout.columns.shell.get(el.id)
   if (shell) {
-    const mean = (r: number) => Array.from({ length: SHELL_GAUSS_POINTS }, (_, g) => row[shell.offset + g * SHELL_RESULTANTS.length + r]).reduce((a, v) => a + v, 0) / SHELL_GAUSS_POINTS
+    const mean = (r: number) => { const g = shellGaussValues(row, shell, r); return g.reduce((a, v) => a + v, 0) / g.length }
     // A moment per length reads as a force in any length unit (kN·m/m = kN), so it formats as a force under a moment-per-length label.
     const moment = `${unit('moment')}/${unit('length')}`.replace(/^\/$/, '')
     out.sections.push({ head: ['Centre', '', ''], rows: SHELL_RESULTANTS.map((q, r) => (q.startsWith('M') ? [q, fmt('force', mean(r)), moment] : [q, fmt('forcePerLength', mean(r)), unit('forcePerLength')])), note: 'local axes, per unit length' })

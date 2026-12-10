@@ -100,7 +100,7 @@ function massArgs(): ArgDef[] {
 
 function elementArgsFromGenerated(): ArgDef[] {
   return [
-    { kind: 'choice', name: 'eleType', label: 'Element Type', options: ['Truss', 'ElasticBeamColumn', 'ElasticTimoshenkoBeamColumn', 'DispBeamColumn', 'ShellMITC4', 'ShellDKGT', 'zeroLength', 'zeroLengthSection'], defaultValue: 'Truss', yields: {
+    { kind: 'choice', name: 'eleType', label: 'Element Type', options: ['Truss', 'ElasticBeamColumn', 'ElasticTimoshenkoBeamColumn', 'DispBeamColumn', 'ShellMITC4', 'ShellDKGT', 'ASDShellT3', 'zeroLength', 'zeroLengthSection'], defaultValue: 'Truss', yields: {
       Truss: [
         { kind: 'vec', name: 'nodes', label: 'Node IDs', length: 2, defaultValue: [1, 2], nodeSync: true },
         { kind: 'float', name: 'A', label: 'Area (A)', defaultValue: 1, required: true },
@@ -147,6 +147,14 @@ function elementArgsFromGenerated(): ArgDef[] {
       ShellDKGT: [
         { kind: 'vec', name: 'nodes', label: 'Node IDs (counter-clockwise, normal by the right-hand rule)', length: 3, defaultValue: [1, 2, 3], nodeSync: true },
         { kind: 'int', name: 'secTag', label: 'Section Tag', required: true, description: 'An ElasticMembranePlateSection. Shells need a 3D model.' },
+      ],
+      ASDShellT3: [
+        { kind: 'vec', name: 'nodes', label: 'Node IDs (counter-clockwise, normal by the right-hand rule)', length: 3, defaultValue: [1, 2, 3], nodeSync: true },
+        { kind: 'int', name: 'secTag', label: 'Section Tag', required: true, description: 'An ElasticMembranePlateSection. Shells need a 3D model. Unlike ShellDKGT, this triangle has transverse shear (MITC3).' },
+        { kind: 'flag', flag: '-reducedIntegration', label: 'Reduced integration (-reducedIntegration)', defaultValue: false, description: 'One point with a drilling stabilization, as OpenSees. The default full integration is more accurate; use this only to match an existing model.', args: [] },
+        { kind: 'flag', flag: '-local', label: 'Local x axis (-local)', defaultValue: false, description: 'A vector projected onto the shell plane as local x (the axes of the recorded resultants). Without it, local x is the edge from node 1 to node 2.', args: [
+          { kind: 'vec', name: 'local', label: 'x1 x2 x3', length: 3, defaultValue: [1, 0, 0] },
+        ] },
       ],
       zeroLength: [
         { kind: 'vec', name: 'nodes', label: 'Node IDs', length: 2, defaultValue: [1, 2], nodeSync: true },
@@ -225,6 +233,10 @@ const V1_MODEL_SCHEMAS: CommandSchema[] = [
       if (eleType === 'ElasticTimoshenkoBeamColumn') {
         if (values['-mass'] && Number.isFinite(Number(values.mass)) && values.mass !== '') args.mass = Number(values.mass)
         if (values['-geomNonlinear'] === true) args.geomNonlinear = true
+      }
+      if (eleType === 'ASDShellT3') {
+        if (values['-reducedIntegration'] === true) args.reducedIntegration = true
+        if (values['-local']) args.local = nums(values.local)
       }
       if (eleType === 'zeroLength') {
         args.mat = ints(values.mat)
@@ -765,7 +777,7 @@ export function modelEntityToValues(kind: ModelWrite['kind'], entity: unknown, c
   }
   if (kind === 'element') {
     const e = entity as { eleType: string; nodes: number[]; args: Record<string, unknown> }
-    return { eleType: e.eleType, nodes: [...e.nodes], ...e.args, ...(e.args.orient !== undefined ? { '-orient': true } : {}) }
+    return { eleType: e.eleType, nodes: [...e.nodes], ...e.args, ...(e.args.orient !== undefined ? { '-orient': true } : {}), ...(e.args.local !== undefined ? { '-local': true } : {}), ...(e.args.reducedIntegration === true ? { '-reducedIntegration': true } : {}) }
   }
   // Older/template-built entities may lack the schema's `type` discriminator in args; restore it so the form doesn't fall back to the schema default.
   if (kind === 'material') { const e = entity as { args: Record<string, unknown>; usage?: MaterialUsage }; return { ...e.args, ...(e.usage ? { [USAGE_KEY]: e.usage } : {}) } }
