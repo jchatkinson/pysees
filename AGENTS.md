@@ -58,7 +58,8 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
 - Editing the model or analysis history invalidates stored results (store subscription clears them).
 - **Analysis model** (`lib/analysisModel.ts`, `withAnalysisModel`; plans `docs/auto-mesh-plan.md`, `docs/soil-springs-plan.md`): what
   the compiler, the exporter and the results view (`useResultsModel`) work on, derived from the model each time and never stored (cached
-  per model). (1) `lib/autoMesh.ts`: members with `args.autoMesh` (Edit › Auto mesh) split at nodes on them, where other auto-meshed
+  per model). (1) `lib/autoMesh.ts` (geometry in Carapace's `meshAreas`, called synchronously: the studio opens once the wasm is loaded, and
+  `src/test/setupCarapace.ts` loads it for every test file; `autoMesh.ts` builds the input and applies the output): members with `args.autoMesh` (Edit › Auto mesh) split at nodes on them, where other auto-meshed
   members cross them, and under a max length; then **area objects** (`area` elements, `lib/areas.ts`: a planar polygon, its nodes the
   outline then each opening, `args.openings` the openings' node counts; section, `meshSize`, `meshAngle`, `shellType`) meshed into
   ShellMITC4 / ShellDKGT: coplanar areas share u/v mesh lines through every corner, node, member and crossing in their plane (gaps
