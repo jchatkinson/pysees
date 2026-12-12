@@ -5,8 +5,9 @@ import { Seo } from '@/marketing/Seo'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { lazy, Suspense, useEffect } from 'react'
 
-// The studio (three.js, charts, workers) is its own chunk so marketing pages stay light.
-const AppShell = lazy(() => import('@/app/components/AppShell').then(m => ({ default: m.AppShell })))
+// The studio (three.js, charts, workers) is its own chunk so marketing pages stay light. It opens once the Carapace wasm is loaded:
+// area meshing (`withAutoMesh`) calls it synchronously.
+const AppShell = lazy(() => Promise.all([import('@/app/components/AppShell'), import('@/app/lib/carapace/wasm').then(m => m.loadCarapaceWasm())]).then(([m]) => ({ default: m.AppShell })))
 
 function HashScrollHandler() {
   const { hash } = useLocation()

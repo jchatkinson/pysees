@@ -174,11 +174,37 @@ export interface HostElementSpec {
 }
 
 /**
+ * A member divided where nodes lie on it and where other such members cross it (`atIntersections`, a node made
+ * at each crossing), then into equal parts no longer than `maxLength` (0: no limit).
+ */
+export interface MemberSplit {
+    atIntersections?: boolean;
+    maxLength?: number;
+}
+
+/**
  * A plane (2D continuum) material, referenced by `triangles`/`quads` rows
  * through the `planeMaterials` arena. Strain is `[eps_x, eps_y, gamma_xy]`
  * with engineering shear.
  */
 export type PlaneMaterialSpec = { kind: "isotropic"; e: number; nu: number; state: PlaneStateSpec } | { kind: "orthotropic"; ex: number; ey: number; nuXy: number; gXy: number; angle: number } | { kind: "elasticMatrix"; d: [number, number, number, number, number, number] } | { kind: "csfmConcrete"; fck: number; ecm?: number; law: CsfmConcreteLawSpec; softening: boolean; tensileRegularization?: number };
+
+/**
+ * A plane of coplanar areas: unit `normal` (largest component positive), `offset` = normal · x on it, and the
+ * mesh frame (`origin`, `u`, `v`, u × v = normal).
+ */
+export interface Plane {
+    normal: [number, number, number];
+    offset: number;
+    origin: [number, number, number];
+    u: [number, number, number];
+    v: [number, number, number];
+    areas: number[];
+    /**
+     * The method the plane was meshed by (`grid` or `free`; `auto` resolved).
+     */
+    method: Method;
+}
 
 /**
  * A probe material, referenced by fibers by its position in `SectionProbeConfig::materials`.
@@ -378,6 +404,59 @@ export interface EqualDofTable {
     retained: number[];
     constrained: number[];
     dofs: [number, number][];
+}
+
+/**
+ * Input of [`subdivide_shells`]. Indices refer to `points`; new nodes are appended after them in the output.
+ */
+export interface ShellMeshInput {
+    /**
+     * Every node of the model (x, y, z), in the client's order: new points merge with the first one in this order
+     * within `mergeTolerance`.
+     */
+    points: [number, number, number][];
+    /**
+     * The shells to mesh, 3 or 4 corners each.
+     */
+    shells: number[][];
+    /**
+     * The model's other 2-node elements, in the client's order. With `connect` they add mesh lines where they meet
+     * a shell and are split at the mesh nodes on them.
+     */
+    members?: [number, number][];
+    /**
+     * The model's other shells, only to count the mesh nodes left hanging on their edges.
+     */
+    others?: number[][];
+    mode: ShellMeshMode;
+    /**
+     * `divide`: each shell into `n` x `n` (a triangle into three quads of `n / 2` x `n / 2` when `n` is even).
+     */
+    n?: number;
+    /**
+     * `size`: edges divided so no element side exceeds it.
+     */
+    size?: number;
+    /**
+     * `quad`, or `tri`: each quad split along its shorter diagonal.
+     */
+    shape?: Shape;
+    /**
+     * Put a node wherever another element meets a shell (a node on it, a member crossing or lying in it).
+     */
+    connect?: boolean;
+    /**
+     * 2 or 3: how many coordinates node merging compares (PySees' model dimension).
+     */
+    ndm?: number;
+    /**
+     * Distance for geometric tests (PySees passes 10 x its merge tolerance).
+     */
+    tolerance: number;
+    /**
+     * Distance, on each coordinate, within which a new point is an existing node.
+     */
+    mergeTolerance: number;
 }
 
 /**
@@ -639,6 +718,11 @@ export interface ArcStopSpec {
 }
 
 /**
+ * Quads where they can be made (triangles where a piece has three corners), or only triangles.
+ */
+export type Shape = "quad" | "tri";
+
+/**
  * Rayleigh damping, OpenSees' `rayleigh alphaM betaK betaKinit betaKcomm`:
  * `C = alpha_m*M + beta_k*K_t + beta_k_comm*K_c` (`K_t` the current tangent, `K_c` the tangent at the last
  * committed state) — see `core::RayleighDamping`'s doc comment. Use `alpha_m: 0.0, beta_k: 0.0` for
@@ -802,6 +886,12 @@ export interface Header {
 }
 
 /**
+ * Something the mesher could not do, or the client should know, tagged by `kind`. An area with an error makes
+ * no shells. Severities are fixed per kind; `severity` is included so clients need not know them.
+ */
+export type Problem = { kind: "tooFewCorners"; severity: Severity; area: number } | { kind: "noSize"; severity: Severity; area: number } | { kind: "noArea"; severity: Severity; area: number } | { kind: "notPlanar"; severity: Severity; area: number; offset: number } | { kind: "angleOverridden"; severity: Severity; area: number; plane: number; angle: number } | { kind: "methodOverridden"; severity: Severity; area: number; plane: number; method: Method } | { kind: "meshFailed"; severity: Severity; area: number; reason: string } | { kind: "selfIntersecting"; severity: Severity; area: number; u: number } | { kind: "noShells"; severity: Severity; area: number } | { kind: "hangingNodes"; severity: Severity; shell: number; count: number };
+
+/**
  * The bond-slip discretization of one bar: one entry per bar point, in polyline order (segment `s` joins
  * points `s` and `s + 1`).
  */
@@ -893,6 +983,33 @@ export interface CarapaceInputV1 {
 export interface Expansion {
     input: CarapaceInputV1;
     map: ExpansionMap;
+}
+
+/**
+ * The input. Indices refer to `points`; new nodes are appended after them in the output.
+ */
+export interface AreaMeshInput {
+    /**
+     * Existing nodes (x, y, z). They are reused, never moved.
+     */
+    points: [number, number, number][];
+    /**
+     * Every 2-node member of the model, in the client's creation order (PySees: by element id). Area meshes
+     * split the members lying in their plane or crossing it; members with `split` are also divided themselves.
+     */
+    members?: Member[];
+    /**
+     * Area objects, in creation order. Areas in one plane are meshed together.
+     */
+    areas?: Area[];
+    /**
+     * Hand-made shells (corner indices), only to warn where an area mesh leaves nodes hanging on their edges.
+     */
+    shells?: number[][];
+    /**
+     * Distance within which two points are one node (PySees passes 10 × its merge tolerance).
+     */
+    tolerance: number;
 }
 
 /**
@@ -1218,6 +1335,14 @@ export interface BondSpecWire {
 }
 
 /**
+ * `grid`: aligned quads and triangles on lines along the plane's u and v (the port of PySees' `autoMesh.ts`).
+ * `free`: triangles by `carapace-mesh2d` at the area's size, following any edge direction (`shape` is ignored).
+ * `auto`: `grid` when every outline and opening edge, member in the plane and line where another plane meets it
+ * runs along u or v, else `free`; decided per plane.
+ */
+export type Method = "grid" | "free" | "auto";
+
+/**
  * `loadControlCutbacks` substepping of one step: it asked for `nominalIncrement` and halved
  * `retries` times to land on `acceptedIncrement`; the uncovered remainder is requested again by
  * the next step.
@@ -1237,6 +1362,55 @@ export interface AnchorageSpec {
 export interface ArcSeedSpec {
     components: ArcSeedComponentSpec[];
     load?: number;
+}
+
+export interface Area {
+    /**
+     * Outline corners. The winding gives the shells' local z by the right-hand rule.
+     */
+    outline: number[];
+    /**
+     * Opening loops, each of at least 3 corners.
+     */
+    openings?: number[][];
+    /**
+     * Largest side of a mesh cell.
+     */
+    size: number;
+    shape?: Shape;
+    /**
+     * Degrees the mesh lines turn about the plane's normal (`grid`).
+     */
+    angle?: number;
+    /**
+     * How the area's plane is meshed. Coplanar areas are meshed together, by the first one's method.
+     */
+    method?: Method;
+}
+
+export interface AreaMeshOutput {
+    /**
+     * New nodes, numbered after the input points.
+     */
+    nodes: [number, number, number][];
+    /**
+     * Divided members (`split` set), in input order: the node chain from i to j. Only members that were divided.
+     */
+    frames: FramePieces[];
+    /**
+     * Shells in the order they were made: each area's first, then the rest.
+     */
+    shells: Shell[];
+    /**
+     * Members (or pieces of divided members) split by an area mesh at its nodes on them: whole members and first
+     * pieces in member order, then later pieces in (member, piece) order. That is the order of PySees' element ids.
+     */
+    splits: MemberSplitChain[];
+    /**
+     * The planes the areas were grouped into.
+     */
+    planes: Plane[];
+    problems: Problem[];
 }
 
 export interface AxialExtreme {
@@ -1405,6 +1579,11 @@ export interface FloorZoneSpec {
     rimEa: number;
 }
 
+export interface FramePieces {
+    member: number;
+    chain: number[];
+}
+
 export interface GeneralSpec {
     model: GeneralModel;
     e: number;
@@ -1526,6 +1705,29 @@ export interface MaterialProbeResponse {
     stress: number;
 }
 
+export interface Member {
+    i: number;
+    j: number;
+    /**
+     * How the member itself is divided (PySees' `autoMesh` on a member), or null.
+     */
+    split?: MemberSplit | undefined;
+}
+
+export interface MemberChain {
+    member: number;
+    chain: number[];
+}
+
+export interface MemberSplitChain {
+    member: number;
+    /**
+     * Which piece of a divided member (its index in `frames`' chain), 0 for an undivided member.
+     */
+    piece: number;
+    chain: number[];
+}
+
 export interface ModalDampingAnchors {
     mode1: number;
     mode2: number;
@@ -1632,6 +1834,44 @@ export interface SectionProbeConfig {
 export interface SequenceSpec {
     stages: StageSpec[];
     recorders: RecorderSpec[];
+}
+
+export interface Shell {
+    area: number;
+    /**
+     * 3 or 4 corners, wound by the area's normal.
+     */
+    corners: number[];
+}
+
+export interface ShellMeshOutput {
+    /**
+     * New nodes, numbered after the input points, in the order they were made.
+     */
+    nodes: [number, number, number][];
+    /**
+     * The new shells in the order they were made, grouped by the shell they came from (whose id the first keeps).
+     */
+    elements: ShellPart[];
+    /**
+     * With `connect`, members split at mesh nodes on them, in member order: the node chain from i to j.
+     */
+    splits: MemberChain[];
+    /**
+     * Mesh nodes lying inside an edge of a shell that does not use them (`others`, or a shell that made nothing).
+     */
+    hanging: number;
+}
+
+export interface ShellPart {
+    /**
+     * Index into the input shells.
+     */
+    shell: number;
+    /**
+     * 3 or 4 corners, wound as the source shell.
+     */
+    corners: number[];
 }
 
 export interface SlotWallLoad {
@@ -1834,6 +2074,10 @@ export type RecorderSpec = { response: "studWallPier"; elementKind: ElementKind;
 
 export type SectionProbeError = { kind: "invalidFibers"; reason: string } | { kind: "invalidMaterial"; reason: string } | { kind: "degenerateSection" } | { kind: "invalidRequest"; reason: string } | { kind: "noGrid" };
 
+export type Severity = "error" | "warning";
+
+export type ShellMeshMode = "divide" | "size";
+
 export type SpanAxis = "x" | "z";
 
 export type StageSpec = { kind: "static"; id: string; steps: number; integrator: IntegratorSpec; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; holdPatternsAfter: number[] } | { kind: "modal"; id: string; modes: number } | { kind: "responseSpectrum"; id: string; modes: number; direction: number; series: TimeSeriesSpec; scaleFactor: number } | { kind: "reset"; id: string } | { kind: "installSheathing"; id: string } | { kind: "transient"; id: string; steps: number; dt: number; damping: DampingSpec; groundMotions: GroundMotionSpec[]; algorithm?: AlgorithmSpec; convergence?: ConvergenceSpec };
@@ -2001,6 +2245,19 @@ export function decodeInput(value: CarapaceInputV1): WasmSession;
  */
 export function expandBuilding(spec: BuildingSpec, up: UpAxis): Expansion;
 
+/**
+ * Meshes area objects into shells and divides members (see `carapace_areamesh::mesh_areas`). Problems with single
+ * areas come back in `problems`; input that cannot be read (a bad index or number) throws
+ * `{ kind: "invalidAreaMesh", reason }`.
+ */
+export function meshAreas(input: AreaMeshInput): AreaMeshOutput;
+
+/**
+ * Re-meshes shells (see `carapace_areamesh::subdivide_shells`); input that cannot be read throws
+ * `{ kind: "invalidShellMesh", reason }`.
+ */
+export function subdivideShells(input: ShellMeshInput): ShellMeshOutput;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -2012,6 +2269,8 @@ export interface InitOutput {
     readonly createSectionProbe: (a: any) => [number, number, number];
     readonly decodeInput: (a: any) => [number, number, number];
     readonly expandBuilding: (a: any, b: any) => [number, number, number];
+    readonly meshAreas: (a: any) => [number, number, number];
+    readonly subdivideShells: (a: any) => [number, number, number];
     readonly triangulate: (a: any, b: any) => [number, number, number];
     readonly wasmmaterialprobe_applyStrain: (a: number, b: number) => [number, number, number];
     readonly wasmmaterialprobe_reset: (a: number) => [number, number];
