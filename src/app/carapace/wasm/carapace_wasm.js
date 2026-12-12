@@ -422,6 +422,35 @@ export function expandBuilding(spec, up) {
 }
 
 /**
+ * Meshes area objects into shells and divides members (see `carapace_areamesh::mesh_areas`). Problems with single
+ * areas come back in `problems`; input that cannot be read (a bad index or number) throws
+ * `{ kind: "invalidAreaMesh", reason }`.
+ * @param {AreaMeshInput} input
+ * @returns {AreaMeshOutput}
+ */
+export function meshAreas(input) {
+    const ret = wasm.meshAreas(input);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Re-meshes shells (see `carapace_areamesh::subdivide_shells`); input that cannot be read throws
+ * `{ kind: "invalidShellMesh", reason }`.
+ * @param {ShellMeshInput} input
+ * @returns {ShellMeshOutput}
+ */
+export function subdivideShells(input) {
+    const ret = wasm.subdivideShells(input);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Triangulate a planar straight-line graph. See the `TriangulateInput`/`TriangulateOptions`/`TriangulateOutput`
  * TypeScript definitions. Throws an `Error` whose `detail` is the tagged `MeshError` (`{ kind, ... }`) when the
  * input is invalid or meshing fails.
