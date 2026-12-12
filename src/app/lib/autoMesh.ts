@@ -1,7 +1,7 @@
 import type { ElementEntity, LoadAssignment, Model, NodeEntity, PatternEntity } from '@/app/types/model'
 import { mergeTolerance } from '@/app/lib/editor/draw'
 import { isShell } from '@/app/lib/commands/tables'
-import { AREA_ONLY_KEYS, areaArgs, areaLoops, areaPolygon, isArea, v3 } from '@/app/lib/areas'
+import { AREA_ONLY_KEYS, areaArgs, areaLoops, areaPolygon, isArea, triElementOf, v3 } from '@/app/lib/areas'
 import { pieceArgs } from '@/app/lib/memberEnds'
 import { carapaceWasmSync } from '@/app/lib/carapace/wasm'
 import type { AreaMeshInput, Problem } from '@/app/carapace/wasm/carapace_wasm.js'
@@ -19,7 +19,7 @@ import type { AreaMeshInput, Problem } from '@/app/carapace/wasm/carapace_wasm.j
  * 2. Clip: in each strip between two u lines no outline corner lies inside the strip, so the outline's edges cross it as straight
  *    pieces, ordered in v; even-odd pairs of them bound the inside bands (openings fall out), skew members in the plane split the bands
  *    further, and each band is cut by the v lines into convex pieces of three to six corners.
- * 3. Pieces: a quad (ShellMITC4) or triangle (ShellDKGT), or for five or more corners the split into quads and triangles with the best
+ * 3. Pieces: a quad (ShellMITC4) or triangle (the area's `triElement`, ASDShellT3 unless ShellDKGT), or for five or more corners the split into quads and triangles with the best
  *    corner angles. Points merge with existing nodes; the area's winding gives the shells' winding (local z).
  * 4. Members lying in the plane or crossing it are split at the mesh nodes on them; element loads on an area or a split member move to
  *    the pieces. The first piece keeps the object's id, every piece carries `args.meshOf` = the object's id.
@@ -120,7 +120,7 @@ function autoMesh(model: Model): AutoMesh {
     const e = passed[s.area], ids = areaPieces.get(e.id) ?? []
     const args = Object.fromEntries(Object.entries(e.args).filter(([k]) => k !== 'secTag' && !(AREA_ONLY_KEYS as readonly string[]).includes(k)))
     const id = ids.length ? nextIds.element++ : e.id
-    elements.set(id, { id, eleType: s.corners.length === 4 ? 'ShellMITC4' : 'ShellDKGT', nodes: s.corners.map(nodeId), args: { secTag: areaArgs(e.args).secTag, ...args, meshOf: e.id } })
+    elements.set(id, { id, eleType: s.corners.length === 4 ? 'ShellMITC4' : triElementOf(areaArgs(e.args)), nodes: s.corners.map(nodeId), args: { secTag: areaArgs(e.args).secTag, ...args, meshOf: e.id } })
     areaPieces.set(e.id, [...ids, id])
   }
   for (const s of res.splits) {

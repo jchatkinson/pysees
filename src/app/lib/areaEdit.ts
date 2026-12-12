@@ -61,8 +61,10 @@ export function mergeIntoArea(model: Model, ids: number[]): { model: Model; id: 
     if (partial) return { error: `A load in pattern ${p.name ?? p.id} covers only some of the shells.` }
     if (changed) { patterns = new Map(patterns); patterns.set(p.id, { ...p, children }) }
   }
+  // Hand-drawn DKGT triangles stay DKGT; otherwise (ASDShellT3, or quads only) the default.
+  const tris = shells.filter((e) => e!.nodes.length === 3)
   const size = Math.max(...shells.flatMap((e) => e!.nodes.map((a, k) => len(sub(at(e!.nodes[(k + 1) % e!.nodes.length]), at(a))))))
-  const args: AreaArgs = { secTag: Number(sec), meshSize: Number(size.toPrecision(6)), shellType: shells.every((e) => e!.eleType === 'ShellDKGT') ? 'tri' : 'quad', ...(openings.length ? { openings: openings.map((o) => o.length) } : {}) }
+  const args: AreaArgs = { secTag: Number(sec), meshSize: Number(size.toPrecision(6)), shellType: shells.every((e) => e!.nodes.length === 3) ? 'tri' : 'quad', ...(tris.length && tris.every((e) => e!.eleType === 'ShellDKGT') ? { triElement: 'ShellDKGT' as const } : {}), ...(openings.length ? { openings: openings.map((o) => o.length) } : {}) }
   const { secTag: _s, ...extra } = shells[0]!.args
   void _s
   const elements = new Map([...model.elements].filter(([eid]) => !merged.has(eid)))

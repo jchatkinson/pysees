@@ -1,5 +1,6 @@
 import type { ElementEntity, Model } from '@/app/types/model'
 import { isShell } from '@/app/lib/commands/tables'
+import type { TriElement } from '@/app/lib/areas'
 import { carapaceWasmSync } from '@/app/lib/carapace/wasm'
 import { DrawBatch, coordsOf, mergeTolerance } from './draw'
 import { remapEleLoads } from './edit'
@@ -9,8 +10,10 @@ export interface MeshOptions {
   mode: 'divide' | 'size'
   n: number
   size: number
-  /** `quad`: ShellMITC4; `tri`: ShellDKGT, each quad split along its shorter diagonal. */
+  /** `quad`: ShellMITC4; `tri`: triangles, each quad split along its shorter diagonal. A triangle source is split into quads first. */
   shape: 'quad' | 'tri'
+  /** The triangles' element: ASDShellT3 (default) or ShellDKGT. */
+  triElement?: TriElement
   /** Put a node wherever another element meets the shell (nodes on it, members crossing or lying in it) and split those members there. */
   connect: boolean
 }
@@ -50,7 +53,7 @@ export function meshShells(model: Model, elementIds: number[], opt: MeshOptions)
   for (const part of out.elements) {
     const src = sources[part.shell], ids = parts.get(src.id)
     const id = ids ? b.model.nextIds.element : src.id
-    b.writeRaw({ kind: 'element', entity: { id, eleType: part.corners.length === 4 ? 'ShellMITC4' : 'ShellDKGT', nodes: part.corners.map(nodeId), args: { ...src.args } } })
+    b.writeRaw({ kind: 'element', entity: { id, eleType: part.corners.length === 4 ? 'ShellMITC4' : opt.triElement ?? 'ASDShellT3', nodes: part.corners.map(nodeId), args: { ...src.args } } })
     parts.set(src.id, [...(ids ?? []), id])
   }
   let m = b.model

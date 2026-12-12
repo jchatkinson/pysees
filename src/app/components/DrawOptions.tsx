@@ -205,9 +205,9 @@ function AreaOptions() {
           <Input className="h-6 text-xs" value={sizeText} placeholder={units.active ? units.symbol('length') : ''} onChange={(e) => setSize(e.target.value)}
             onBlur={() => { const v = size === null ? null : units.parse('length', size); if (v && v > 0) set({ meshSize: v }); setSize(null) }} />
         </label>
-        <Select items={[{ value: 'quad', label: 'Quads (MITC4)' }, { value: 'tri', label: 'Triangles (DKGT)' }]} value={template?.shellType ?? 'quad'} onValueChange={(v) => v && set({ shellType: v as 'quad' | 'tri' })}>
+        <Select items={[{ value: 'quad', label: 'Quads (MITC4)' }, { value: 'tri', label: 'Triangles' }]} value={template?.shellType ?? 'quad'} onValueChange={(v) => v && set({ shellType: v as 'quad' | 'tri' })}>
           <SelectTrigger size="sm" className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="quad">Quads (MITC4)</SelectItem><SelectItem value="tri">Triangles (DKGT)</SelectItem></SelectContent>
+          <SelectContent><SelectItem value="quad">Quads (MITC4)</SelectItem><SelectItem value="tri">Triangles</SelectItem></SelectContent>
         </Select>
         {creating ? (
           <div className="grid gap-1.5 border-t pt-1.5">

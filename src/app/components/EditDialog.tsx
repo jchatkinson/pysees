@@ -8,6 +8,7 @@ import { useUnits } from '@/app/lib/units/useUnits'
 import type { Category, UnitContext } from '@/app/lib/units/units'
 import type { P3 } from '@/app/lib/editor/draw'
 import type { MeshOptions } from '@/app/lib/editor/meshShells'
+import type { TriElement } from '@/app/lib/areas'
 import type { ParamsOf } from '@/app/lib/ops/registry'
 import { EDIT_DIALOG_OPS } from '@/app/components/ribbon/commands'
 import type { OpResult } from '@/app/lib/ops/types'
@@ -90,7 +91,7 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
   const dirs = [...(kind === 'soil' && soilKind === 'area' ? [{ value: 'normal', label: 'Shell normal' }] : []), ...(ndm === 3 ? ['x', 'y', 'z'] : ['x', 'y']).map((a) => ({ value: a, label: `Global ${a.toUpperCase()}` }))]
   const springDir = dirs.some((d) => d.value === soilDir) ? soilDir : dirs[dirs.length - 1].value
   const [soilOff, setSoilOff] = useState(false)
-  const [mesh, setMesh] = useState<Pick<MeshOptions, 'mode' | 'shape' | 'connect'>>(() => { const o = (last as ParamsOf<'edit.mesh'> | undefined)?.options; return o ? { mode: o.mode, shape: o.shape, connect: o.connect } : { mode: 'divide', shape: 'quad', connect: true } })
+  const [mesh, setMesh] = useState<Pick<MeshOptions, 'mode' | 'shape' | 'connect' | 'triElement'>>(() => { const o = (last as ParamsOf<'edit.mesh'> | undefined)?.options; return o ? { mode: o.mode, shape: o.shape, connect: o.connect, triElement: o.triElement } : { mode: 'divide', shape: 'quad', connect: true } })
   const [patternId, setPatternId] = useState(() => { const lp = (last as { pattern?: number } | undefined)?.pattern; return String(lp !== undefined && s.model.patterns.has(lp) ? lp : [...s.model.patterns.keys()][0] ?? '') })
   // Copy to stories (3D models with levels): the stories picked, the selection's own one shown but not pickable.
   const lastStories = kind === 'copy' ? (last as { stories?: number[] } | undefined)?.stories : undefined
@@ -305,9 +306,17 @@ function EditForm({ kind, onDone }: { kind: EditDialogKind; onDone: () => void }
           <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
             <span>Elements</span>
             <ToggleGroup variant="outline" size="sm" className="w-full" value={[mesh.shape]} onValueChange={(v) => v[0] && setMesh({ ...mesh, shape: v[0] as MeshOptions['shape'] })}>
-              <ToggleGroupItem value="quad" className="h-7 flex-1 text-xs">Quads (MITC4)</ToggleGroupItem><ToggleGroupItem value="tri" className="h-7 flex-1 text-xs">Triangles (DKGT)</ToggleGroupItem>
+              <ToggleGroupItem value="quad" className="h-7 flex-1 text-xs">Quads (MITC4)</ToggleGroupItem><ToggleGroupItem value="tri" className="h-7 flex-1 text-xs">Triangles</ToggleGroupItem>
             </ToggleGroup>
           </label>
+          {mesh.shape === 'tri' && (
+            <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+              <span>Triangle</span>
+              <ToggleGroup variant="outline" size="sm" className="w-full" value={[mesh.triElement ?? 'ASDShellT3']} onValueChange={(v) => v[0] && setMesh({ ...mesh, triElement: v[0] as TriElement })}>
+                <ToggleGroupItem value="ASDShellT3" className="h-7 flex-1 text-xs">ASDShellT3</ToggleGroupItem><ToggleGroupItem value="ShellDKGT" className="h-7 flex-1 text-xs">ShellDKGT (thin)</ToggleGroupItem>
+              </ToggleGroup>
+            </label>
+          )}
           <label className="flex items-start gap-2 text-xs">
             <Checkbox className="mt-0.5" checked={mesh.connect} onCheckedChange={(c) => setMesh({ ...mesh, connect: !!c })} />
             <span>Connect to elements meeting the shells: a node wherever a node lies on them or a member crosses or lies in them, and those members split there.</span>

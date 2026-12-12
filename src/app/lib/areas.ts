@@ -6,12 +6,17 @@ import { mergeTolerance } from '@/app/lib/editor/draw'
  * `nodes` is the outline (its winding gives the shells' local z by the right-hand rule) followed by each opening's loop; `openings`
  * holds the openings' node counts, so every edit that maps an element's nodes (move, copy, mirror, merge) carries them.
  * `meshSize` is the largest side the mesher leaves; `meshAngle` (degrees) turns the mesh lines about the normal; `shellType` 'quad'
- * makes ShellMITC4 quads where it can (ShellDKGT triangles where a piece has three corners), 'tri' only triangles.
+ * makes ShellMITC4 quads where it can (triangles where a piece has three corners), 'tri' only triangles. Triangles are `triElement`:
+ * ASDShellT3 (shear-deformable like MITC4, right for thin and thick plates; the default, also when unset) or ShellDKGT (Kirchhoff, thin
+ * plates only).
  */
 /** `meshMethod` (Carapace's `meshAreas`): `grid` lines along the plane's axes (quads where they fit), `free` triangles in any direction, `auto`
  * grid where every edge, member and meeting line is aligned, else free. Absent is `grid` (areas made before it existed). */
 export type MeshMethod = 'grid' | 'free' | 'auto'
-export interface AreaArgs { secTag: number; meshSize: number; shellType?: 'quad' | 'tri'; meshAngle?: number; meshMethod?: MeshMethod; openings?: number[]; label?: string }
+/** The element of a meshed triangle; unset is ASDShellT3. */
+export type TriElement = 'ASDShellT3' | 'ShellDKGT'
+export const triElementOf = (a: { triElement?: TriElement }): TriElement => a.triElement ?? 'ASDShellT3'
+export interface AreaArgs { secTag: number; meshSize: number; shellType?: 'quad' | 'tri'; meshAngle?: number; meshMethod?: MeshMethod; triElement?: TriElement; openings?: number[]; label?: string }
 
 /** What the area tool draws. */
 export interface AreaTemplate { secTag: number; meshSize: number; shellType: 'quad' | 'tri' }
@@ -22,7 +27,7 @@ export type P2 = [number, number]
 export const isArea = (eleType: string) => eleType === 'area'
 export const areaArgs = (args: Record<string, unknown>) => args as unknown as AreaArgs
 /** The keys an `area` keeps for itself; the rest of its args (a spring property, ...) go to every shell meshed from it. */
-export const AREA_ONLY_KEYS = ['meshSize', 'shellType', 'meshAngle', 'meshMethod', 'openings', 'label'] as const
+export const AREA_ONLY_KEYS = ['meshSize', 'shellType', 'meshAngle', 'meshMethod', 'triElement', 'openings', 'label'] as const
 
 export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 export const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
