@@ -117,7 +117,7 @@ export const drawArea = op<{ template: AreaTemplate; points: P3[]; story?: Story
     for (const at of maps(layout.levels, p.story)) {
       const ids = p.points.map((q) => b.node(at(q)))
       if (new Set(ids).size !== ids.length) continue
-      const args: AreaArgs = { secTag: p.template.secTag, meshSize: p.template.meshSize, shellType: p.template.shellType }
+      const args: AreaArgs = { secTag: p.template.secTag, meshSize: p.template.meshSize, shellType: p.template.shellType, meshMethod: 'auto' }
       b.writeRaw({ kind: 'element', entity: { id: b.model.nextIds.element, eleType: 'area', nodes: ids, args: args as unknown as Record<string, unknown> } })
     }
     return drawn(model, b, 'area')

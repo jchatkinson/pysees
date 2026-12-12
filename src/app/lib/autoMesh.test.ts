@@ -225,3 +225,32 @@ describe('an area slab in analysis', () => {
     expect(cmp.maxRel.disp).toBeLessThan(1e-5)
   })
 })
+
+describe('mesh methods', () => {
+  it('meshes a skew area free (auto), as triangles carrying the area, with no hanging nodes and its full area', () => {
+    const m = build([[0, 0, 0], [6, 0, 0], [5, 4, 0], [-1, 3, 0]], [{ id: 10, nodes: [1, 2, 3, 4], args: { meshSize: 0.6, meshMethod: 'auto' } }], [
+      { kind: 'timeSeries', entity: { id: 1, tsType: 'Linear', args: { type: 'Linear', tag: 1, factor: 1 } } },
+      { kind: 'pattern', entity: { id: 1, patternType: 'Plain', args: { type: 'Plain', patternTag: 1, tsTag: 1, fact: 1 }, children: [] } },
+      { kind: 'patternChild', patternId: 1, child: { kind: 'eleLoad', args: { eleTags: [10], loadType: 'Shell pressure', pressure: 2 } } },
+    ])
+    const out = withAutoMesh(m)
+    expect(out.problems).toEqual([])
+    const s = shells(out.model)
+    expect(s.length).toBeGreaterThan(60)
+    expect(s.every((e) => e.eleType === 'ShellDKGT' && (e.args.meshOf === 10))).toBe(true)
+    expect(out.pieces.get(10)).toHaveLength(s.length)
+    expect(out.model.elements.has(10)).toBe(true)
+    expect(hanging(out.model)).toBe(0)
+    expect(areaOfShells(out.model)).toBeCloseTo(21.5, 9)
+    expect([...(out.model.patterns.get(1)!.children[0].args.eleTags as number[])].sort((a, b) => a - b)).toEqual([...out.pieces.get(10)!].sort((a, b) => a - b))
+  })
+
+  it('keeps an aligned area on the grid with auto, and words a method overridden in a shared plane', () => {
+    const pts: XYZ[] = [[0, 0, 0], [4, 0, 0], [4, 3, 0], [0, 3, 0], [7, 0, 0], [7, 3, 0]]
+    const grid = withAutoMesh(build(pts.slice(0, 4), [{ id: 10, nodes: [1, 2, 3, 4], args: { meshMethod: 'auto' } }]))
+    expect(shells(grid.model).every((e) => e.eleType === 'ShellMITC4')).toBe(true)
+    const two = withAutoMesh(build(pts, [{ id: 10, nodes: [1, 2, 3, 4], args: { meshMethod: 'free' } }, { id: 11, nodes: [2, 5, 6, 3] }]))
+    expect(two.problems).toEqual([{ severity: 'warning', message: 'Area 11 lies in the plane of area 10 and is meshed by its method (free).' }])
+    expect(hanging(two.model)).toBe(0)
+  })
+})

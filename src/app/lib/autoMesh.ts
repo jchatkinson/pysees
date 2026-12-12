@@ -84,7 +84,7 @@ function autoMesh(model: Model): AutoMesh {
     members: members.map((e) => { const m = frameMesh(e); return { i: nodeIdx.get(e.nodes[0])!, j: nodeIdx.get(e.nodes[1])!, split: m ? { atIntersections: !!m.atIntersections, maxLength: Number(m.maxLength) || 0 } : undefined } }),
     areas: passed.map((e) => {
       const a = areaArgs(e.args), [outline, ...openings] = areaLoops(e).map((l) => l.map((n) => nodeIdx.get(n)!))
-      return { outline, openings, size: Number(a.meshSize) || 0, shape: a.shellType ?? 'quad', angle: a.meshAngle ?? 0 }
+      return { outline, openings, size: Number(a.meshSize) || 0, shape: a.shellType ?? 'quad', angle: a.meshAngle ?? 0, method: a.meshMethod ?? 'grid' }
     }),
     shells: shells.map((e) => e.nodes.map((n) => nodeIdx.get(n)!)),
     tolerance: mergeTolerance(model) * 10,
@@ -158,6 +158,8 @@ function problemMessage(p: Problem, areas: ElementEntity[], shells: ElementEntit
       case 'angleOverridden': return `Area ${area!.id} lies in the plane of area ${areas[p.plane].id} and is meshed along its lines (mesh angle ${p.angle}°).`
       case 'selfIntersecting': return `Area ${area!.id} could not be meshed (its outline crosses itself near u = ${p.u.toPrecision(4)}).`
       case 'noShells': return `Area ${area!.id} produced no shells.`
+      case 'methodOverridden': return `Area ${area!.id} lies in the plane of area ${areas[p.plane].id} and is meshed by its method (${p.method}).`
+      case 'meshFailed': return `Area ${area!.id} could not be meshed (${p.reason}).`
       case 'hangingNodes': return `Shell ${shells[p.shell].id} meets an area's mesh with ${p.count} node${p.count > 1 ? 's' : ''} inside its edges that it doesn't connect to (draw it as an area too, or mesh it to match).`
     }
   })()
