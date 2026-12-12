@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ElementEntity, Model } from '@/app/types/model'
-import { areaArgs, areaLoops, areaOf, type AreaArgs, type MeshMethod } from '@/app/lib/areas'
+import { areaArgs, areaLoops, areaOf, triElementOf, type AreaArgs, type MeshMethod, type TriElement } from '@/app/lib/areas'
 import { withAutoMesh } from '@/app/lib/autoMesh'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { sectionName } from '@/app/lib/editor/properties'
@@ -16,6 +16,8 @@ const METHODS: { value: MeshMethod; label: string }[] = [
   { value: 'auto', label: 'Auto (grid where aligned)' }, { value: 'grid', label: 'Grid (aligned quads)' }, { value: 'free', label: 'Free (triangles)' },
 ]
 
+const TRIS: { value: TriElement; label: string }[] = [{ value: 'ASDShellT3', label: 'ASDShellT3 (thin or thick)' }, { value: 'ShellDKGT', label: 'ShellDKGT (thin only)' }]
+
 const Row = ({ k, v }: { k: string; v: string }) => <><span className="text-muted-foreground">{k}</span><span className="tabular-nums">{v}</span></>
 
 /** A pattern's pressure on exactly this area (the first `Shell pressure` load listing only it), or undefined. */
@@ -27,7 +29,7 @@ const areaPressure = (model: Model, pattern: number, id: number) => {
 function initialText(model: Model, e: ElementEntity, u: UnitContext): Record<string, string> {
   const a = areaArgs(e.args)
   return {
-    label: a.label ?? '', secTag: String(a.secTag), meshSize: fmt(u.toDisplay('length', a.meshSize)), meshAngle: String(a.meshAngle ?? 0), shellType: a.shellType ?? 'quad', meshMethod: a.meshMethod ?? 'grid',
+    label: a.label ?? '', secTag: String(a.secTag), meshSize: fmt(u.toDisplay('length', a.meshSize)), meshAngle: String(a.meshAngle ?? 0), shellType: a.shellType ?? 'quad', meshMethod: a.meshMethod ?? 'grid', triElement: triElementOf(a),
     ...Object.fromEntries([...model.patterns.values()].filter((p) => p.patternType === 'Plain').map((p) => { const v = areaPressure(model, p.id, e.id); return [`p${p.id}`, v === undefined ? '' : fmt(u.toDisplay('stress', v))] })),
   }
 }
@@ -66,7 +68,7 @@ function AreaEditor({ element }: { element: ElementEntity }) {
   }
   const apply = () => {
     if (errors.length) return
-    const args: Partial<Omit<AreaArgs, 'openings'>> = { secTag: Number(text.secTag), meshSize: meshSize!, meshAngle: angle || undefined, shellType: text.shellType as 'quad' | 'tri', meshMethod: text.meshMethod === 'grid' ? undefined : text.meshMethod as MeshMethod, label: text.label.trim() || undefined }
+    const args: Partial<Omit<AreaArgs, 'openings'>> = { secTag: Number(text.secTag), meshSize: meshSize!, meshAngle: angle || undefined, shellType: text.shellType as 'quad' | 'tri', meshMethod: text.meshMethod === 'grid' ? undefined : text.meshMethod as MeshMethod, triElement: text.triElement === 'ASDShellT3' ? undefined : text.triElement as TriElement, label: text.label.trim() || undefined }
     runOp('area.update', { id: element.id, args, pressures })
   }
   const shellCount = pieces.map((id) => mesh.model.elements.get(id)?.eleType)
@@ -89,9 +91,14 @@ function AreaEditor({ element }: { element: ElementEntity }) {
         </Select>
         <span>Mesh angle (°)</span><Input className="h-6 text-xs" value={text.meshAngle} onChange={(e) => set({ meshAngle: e.target.value })} />
         <span>Shells</span>
-        <Select items={[{ value: 'quad', label: 'Quads (MITC4)' }, { value: 'tri', label: 'Triangles (DKGT)' }]} value={text.shellType} onValueChange={(v) => v && set({ shellType: v })}>
+        <Select items={[{ value: 'quad', label: 'Quads where they fit' }, { value: 'tri', label: 'Triangles only' }]} value={text.shellType} onValueChange={(v) => v && set({ shellType: v })}>
           <SelectTrigger size="sm" className="h-6 w-full text-xs"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="quad">Quads (MITC4)</SelectItem><SelectItem value="tri">Triangles (DKGT)</SelectItem></SelectContent>
+          <SelectContent><SelectItem value="quad">Quads where they fit</SelectItem><SelectItem value="tri">Triangles only</SelectItem></SelectContent>
+        </Select>
+        <span>Triangles</span>
+        <Select items={TRIS} value={text.triElement} onValueChange={(v) => v && set({ triElement: v })}>
+          <SelectTrigger size="sm" className="h-6 w-full text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent>{TRIS.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}</SelectContent>
         </Select>
       </div>
       {patterns.length > 0 && (
@@ -108,11 +115,11 @@ function AreaEditor({ element }: { element: ElementEntity }) {
         <Row k="Area" v={`${fmt(u.toDisplay('area', areaOf(model, element)))}${u.active ? ` ${u.symbol('area')}` : ''}`} />
         <Row k="Corners" v={String(loops[0].length)} />
         <Row k="Openings" v={String(loops.length - 1)} />
-        <Row k="Analysis mesh" v={pieces.length ? `${shellCount.filter((t) => t === 'ShellMITC4').length} quads, ${shellCount.filter((t) => t === 'ShellDKGT').length} triangles${springs ? `, ${springs} soil springs` : ''}` : '—'} />
+        <Row k="Analysis mesh" v={pieces.length ? `${shellCount.filter((t) => t === 'ShellMITC4').length} quads, ${shellCount.filter((t) => t !== 'ShellMITC4').length} triangles${springs ? `, ${springs} soil springs` : ''}` : '—'} />
       </div>
       {problems.map((p) => <p key={p.message} className={p.severity === 'error' ? 'text-destructive' : 'text-amber-700'}>{p.message}</p>)}
       {loops.length > 1 && <Button size="sm" variant="outline" onClick={() => runOp('area.clearOpenings', { id: element.id })}>Remove openings</Button>}
-      <p className="text-[11px] text-muted-foreground">Cut an opening with the Area tool's "Opening" shape. The mesh is made again each time the model runs, so editing the outline, the size or what meets the area needs no re-meshing. Grid meshes along the plane's axes (turned by the mesh angle); free meshes triangles at the size in any direction (skew edges, round openings), ignoring the shell type; auto picks grid when every edge is along the axes. Areas in one plane mesh together, by the first one's method.</p>
+      <p className="text-[11px] text-muted-foreground">Cut an opening with the Area tool's "Opening" shape. The mesh is made again each time the model runs, so editing the outline, the size or what meets the area needs no re-meshing. Grid meshes along the plane's axes (turned by the mesh angle); free meshes triangles at the size in any direction (skew edges, round openings), ignoring the shell type; auto picks grid when every edge is along the axes. Areas in one plane mesh together, by the first one's method. ASDShellT3 triangles include transverse shear, as the MITC4 quads do, so they suit thin and thick plates; ShellDKGT leaves it out (thin plates only).</p>
     </div>
   )
 }

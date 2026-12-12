@@ -46,7 +46,8 @@ describe('mesh shells', () => {
     const m0 = model([[0, 0, 0], [4, 0, 0], [4, 2, 0], [0, 2, 0]], [[1, 2, 3, 4]])
     expect(meshShells(m0, [1], opts({ mode: 'size', size: 1 })).elements).toHaveLength(8)
     const r = meshShells(m0, [1], opts({ mode: 'size', size: 1, shape: 'tri' }))
-    expect(shells(r.model, 'ShellDKGT')).toHaveLength(16)
+    expect(shells(r.model, 'ASDShellT3')).toHaveLength(16)
+    expect(shells(meshShells(m0, [1], opts({ mode: 'size', size: 1, shape: 'tri', triElement: 'ShellDKGT' })).model, 'ShellDKGT')).toHaveLength(16)
     expect(shells(r.model, 'ShellMITC4')).toHaveLength(0)
     expect(r.elements.reduce((s, id) => s + area(r.model, id), 0)).toBeCloseTo(8, 12)
     for (const id of r.elements) expect(area(r.model, id)).toBeGreaterThan(0)
@@ -57,7 +58,7 @@ describe('mesh shells', () => {
     const q = meshShells(m0, [1], opts({ n: 2 }))
     expect(shells(q.model, 'ShellMITC4')).toHaveLength(3)
     const t = meshShells(m0, [1], opts({ n: 4, shape: 'tri' }))
-    expect(shells(t.model, 'ShellDKGT')).toHaveLength(3 * 4 * 2)
+    expect(shells(t.model, 'ASDShellT3')).toHaveLength(3 * 4 * 2)
     expect(t.elements.reduce((s, id) => s + area(t.model, id), 0)).toBeCloseTo(4.5, 12)
   })
 

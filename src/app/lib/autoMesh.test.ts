@@ -18,7 +18,7 @@ function build(pts: XYZ[], areas: { id: number; nodes: number[]; args?: Partial<
   for (const a of areas) writes.push({ kind: 'element', entity: { id: a.id, eleType: 'area', nodes: a.nodes, args: { secTag: 1, meshSize: 1, ...a.args } } })
   return modelFromWrites(3, 6, [...writes, ...more])
 }
-const shells = (m: Model) => [...m.elements.values()].filter((e) => e.eleType === 'ShellMITC4' || e.eleType === 'ShellDKGT')
+const shells = (m: Model) => [...m.elements.values()].filter((e) => e.eleType === 'ShellMITC4' || e.eleType === 'ShellDKGT' || e.eleType === 'ASDShellT3')
 const areaOfShells = (m: Model) => shells(m).reduce((s, e) => s + len(newell(e.nodes.map((n) => v3(m.nodes.get(n)!.coords)))) / 2, 0)
 /** Nodes lying inside an edge of a shell that doesn't use them (non-conforming mesh). */
 function hanging(m: Model): number {
@@ -75,7 +75,7 @@ describe('mesh at compile', () => {
     const skew = withAutoMesh(build([[0, 0, 0], [4, 0, 0], [3, 3, 0], [0, 3, 0]], [{ id: 10, nodes: [1, 2, 3, 4] }]))
     expect(areaOfShells(skew.model)).toBeCloseTo(10.5, 9)
     expect(hanging(skew.model)).toBe(0)
-    expect(shells(skew.model).some((e) => e.eleType === 'ShellDKGT')).toBe(true)
+    expect(shells(skew.model).some((e) => e.eleType === 'ASDShellT3')).toBe(true)
 
     const holed = withAutoMesh(build([[0, 0, 0], [6, 0, 0], [6, 6, 0], [0, 6, 0], [2, 2, 0], [4, 2, 0], [4, 4, 0], [2, 4, 0]], [{ id: 10, nodes: [1, 2, 3, 4, 5, 6, 7, 8], args: { openings: [4] } }]))
     expect(holed.problems).toEqual([])
@@ -86,7 +86,7 @@ describe('mesh at compile', () => {
 
   it('makes only triangles in tri mode', () => {
     const r = withAutoMesh(build([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]], [{ id: 10, nodes: [1, 2, 3, 4], args: { shellType: 'tri' } }]))
-    expect(shells(r.model).map((e) => e.eleType)).toEqual(Array(8).fill('ShellDKGT'))
+    expect(shells(r.model).map((e) => e.eleType)).toEqual(Array(8).fill('ASDShellT3'))
     expect(areaOfShells(r.model)).toBeCloseTo(4, 9)
   })
 
@@ -237,7 +237,7 @@ describe('mesh methods', () => {
     expect(out.problems).toEqual([])
     const s = shells(out.model)
     expect(s.length).toBeGreaterThan(60)
-    expect(s.every((e) => e.eleType === 'ShellDKGT' && (e.args.meshOf === 10))).toBe(true)
+    expect(s.every((e) => e.eleType === 'ASDShellT3' && (e.args.meshOf === 10))).toBe(true)
     expect(out.pieces.get(10)).toHaveLength(s.length)
     expect(out.model.elements.has(10)).toBe(true)
     expect(hanging(out.model)).toBe(0)
@@ -252,5 +252,14 @@ describe('mesh methods', () => {
     const two = withAutoMesh(build(pts, [{ id: 10, nodes: [1, 2, 3, 4], args: { meshMethod: 'free' } }, { id: 11, nodes: [2, 5, 6, 3] }]))
     expect(two.problems).toEqual([{ severity: 'warning', message: 'Area 11 lies in the plane of area 10 and is meshed by its method (free).' }])
     expect(hanging(two.model)).toBe(0)
+  })
+
+  it('makes triangles ASDShellT3 unless the area asks for ShellDKGT; quads stay MITC4', () => {
+    const pts: XYZ[] = [[0, 0, 0], [6, 0, 0], [5, 4, 0], [-1, 3, 0]]
+    const types = (args: Partial<AreaArgs>) => new Set(shells(withAutoMesh(build(pts, [{ id: 10, nodes: [1, 2, 3, 4], args: { meshSize: 0.8, ...args } }])).model).map((e) => e.eleType))
+    expect(types({})).toEqual(new Set(['ShellMITC4', 'ASDShellT3']))
+    expect(types({ triElement: 'ShellDKGT' })).toEqual(new Set(['ShellMITC4', 'ShellDKGT']))
+    expect(types({ meshMethod: 'free', triElement: 'ShellDKGT' })).toEqual(new Set(['ShellDKGT']))
+    expect(types({ meshMethod: 'free' })).toEqual(new Set(['ASDShellT3']))
   })
 })

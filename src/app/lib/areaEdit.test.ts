@@ -24,6 +24,20 @@ function grid(skip: number[] = [], loaded?: number[]): Model {
 const all = Array.from({ length: 12 }, (_, i) => i + 1)
 
 describe('merge into area', () => {
+  it('keeps hand-drawn ShellDKGT triangles as ShellDKGT; ASDShellT3 ones take the default', () => {
+    const tris = (eleType: string) => {
+      const writes: ModelWrite[] = [{ kind: 'section', entity: { id: 1, secType: 'ElasticMembranePlateSection', args: { secTag: 1, eMod: 1, nu: 0.2, h: 0.2, rho: 0 }, children: [] } }]
+      ;[[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]].forEach((coords, i) => writes.push({ kind: 'node', entity: { id: i + 1, coords } }))
+      writes.push({ kind: 'element', entity: { id: 1, eleType, nodes: [1, 2, 3], args: { secTag: 1 } } }, { kind: 'element', entity: { id: 2, eleType, nodes: [1, 3, 4], args: { secTag: 1 } } })
+      const r = mergeIntoArea(modelFromWrites(3, 6, writes), [1, 2])
+      if ('error' in r) throw new Error(r.error)
+      return r.model.elements.get(r.id)!.args
+    }
+    expect(tris('ShellDKGT')).toMatchObject({ shellType: 'tri', triElement: 'ShellDKGT' })
+    expect(tris('ASDShellT3')).toMatchObject({ shellType: 'tri' })
+    expect(tris('ASDShellT3').triElement).toBeUndefined()
+  })
+
   it('turns a hand mesh into one area through its corners, with its load, and meshes back the same', () => {
     const r = mergeIntoArea(grid(), all)
     if ('error' in r) throw new Error(r.error)

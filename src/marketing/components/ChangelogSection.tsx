@@ -17,6 +17,28 @@ type ChangelogItem = {
 
 const CHANGELOG_ITEMS: ChangelogItem[] = [
   {
+    version: 'v0.10.0',
+    date: 'December 12, 2026',
+    title: 'Free Meshing and Shear-Deformable Triangles',
+    subtitle: 'Areas mesh in any direction, and their triangles now carry transverse shear.',
+    content: (
+      <>
+        <p>An area can now be meshed three ways. Grid lays aligned quads along the plane's axes, as before. Free fills the area with well-shaped triangles in any direction, so skew edges, angled walls and round openings mesh cleanly. Auto picks grid when every edge is along the axes and free otherwise; areas you draw now start on auto. Where areas meet, the two meshes share their nodes whichever method each one uses.</p>
+        <p>Triangles in area meshes and from Mesh shells are now ASDShellT3, which includes transverse shear like the MITC4 quads beside it, so thick plates such as mats and transfer slabs are modelled properly. This changes the results of existing models whose areas mesh into triangles, by more the thicker the plate. To keep the previous element, set an area's triangles to ShellDKGT in its properties (or pick it in Mesh shells); it is fine for thin plates.</p>
+      </>
+    ),
+    new: [
+      'Free and auto area meshing, alongside grid',
+      'Choice of triangle element for areas and Mesh shells: ASDShellT3 (default) or ShellDKGT',
+    ],
+    updates: [
+      'Area and shell meshing now run in the Carapace engine, with the same meshes as before',
+      'Mesh triangles default to ASDShellT3 instead of ShellDKGT; results of models with area triangles change, more for thick plates',
+      'Newton with line search follows OpenSees\' line search, so models using it may converge in a different number of iterations, with slightly different results',
+    ],
+    bugs: [],
+  },
+  {
     version: 'v0.9.0',
     date: 'December 3, 2026',
     title: 'Slabs, Soil and Section Cuts',
