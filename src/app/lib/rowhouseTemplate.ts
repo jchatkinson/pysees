@@ -159,6 +159,13 @@ export function rowhouseTemplate(): RowhouseTemplate {
       const transfTag = b.transform([pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], 0], 'Linear')
       b.writeRaw({ kind: 'element', entity: { id: b.model.nextIds.element, eleType: 'ElasticBeamColumn', nodes: [n0, n1], args: { ...member, transfTag } } })
     }
+    // The beam bears on wall corners (pins on its axis) and the joists push through its axis, so nothing resists its twist: hold the
+    // rotation about its own axis at both bearing ends, as blocking and hangers do (otherwise the stiffness is singular).
+    const [p0, p1] = [pts[0], pts[pts.length - 1]], dof = Math.abs(p1[0] - p0[0]) >= Math.abs(p1[1] - p0[1]) ? 4 : 5
+    for (const p of [p0, p1]) {
+      const n = b.node([p[0], p[1], FLOOR]), dofs = [...new Set([...(b.model.fixes.get(n)?.dofs ?? []), dof])].sort()
+      b.writeRaw({ kind: 'fix', entity: { nodeId: n, dofs } })
+    }
   }
   for (const m of beams) {
     const xs = [0, len(m), ...joistXs.map((x) => along(m, [x, m.a[1]])).filter((x): x is number => x !== null)]

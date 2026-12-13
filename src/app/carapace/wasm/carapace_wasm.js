@@ -364,6 +364,24 @@ export class WasmSession {
 if (Symbol.dispose) WasmSession.prototype[Symbol.dispose] = WasmSession.prototype.free;
 
 /**
+ * Checks a joist floor as decoding would (see `JoistFloorCheck::check`): `undefined` when it builds, else the reason.
+ * @param {JoistFloorCheck} input
+ * @returns {string | undefined}
+ */
+export function checkJoistFloor(input) {
+    const ret = wasm.checkJoistFloor(input);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    let v1;
+    if (ret[0] !== 0) {
+        v1 = getStringFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v1;
+}
+
+/**
  * @param {MaterialProbeConfig} config
  * @returns {WasmMaterialProbe}
  */
@@ -415,6 +433,20 @@ export function decodeInput(value) {
  */
 export function expandBuilding(spec, up) {
     const ret = wasm.expandBuilding(spec, up);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * A joist floor's joist lines (see `JoistFloorSpec::joist_lines`), for placing walls that stand on it; an invalid floor
+ * throws `{ kind: "invalidJoistFloor", reason }`.
+ * @param {JoistFloorSpec} spec
+ * @returns {JoistLinesSpec}
+ */
+export function joistLines(spec) {
+    const ret = wasm.joistLines(spec);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

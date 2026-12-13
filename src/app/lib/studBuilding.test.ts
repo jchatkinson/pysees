@@ -91,7 +91,7 @@ describe('stud-wall building template', () => {
     const compile = compileInputV1(model, history)
     expect(compile.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
     expect(compile.input?.studWalls).toHaveLength(12)
-    expect(compile.input?.floorLoads?.length).toBeGreaterThan(0)
+    expect(compile.input?.joistFloors?.length).toBeGreaterThan(0)
     const run = runCarapace(model, history)
     expect(run.error).toBeNull()
     expect(run.times.length).toBeGreaterThan(0)

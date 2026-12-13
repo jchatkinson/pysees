@@ -1,5 +1,5 @@
 import { useAppStore } from '@/app/store/useAppStore'
-import { withJoistElements } from '@/app/lib/joistElements'
+import { withJoistFloors } from '@/app/lib/joistFloors'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import type { Model } from '@/app/types/model'
 
@@ -8,5 +8,5 @@ import type { Model } from '@/app/types/model'
 export function useResultsModel(): Model {
   const model = useAppStore((s) => s.model)
   const shown = useAppStore((s) => s.resultsView.runId !== null)
-  return shown ? withJoistElements(withAnalysisModel(model).model).model : model
+  return shown ? withJoistFloors(withAnalysisModel(model).model).model : model
 }

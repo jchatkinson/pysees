@@ -131,6 +131,7 @@ export function wallBaseNodes(model: Pick<Model, 'nodes' | 'elements' | 'fixes'>
       ;[w.nodes[2], w.nodes[3], ...wa.stations.flatMap((s, i) => (s.chord === 'top' ? [w.nodes[4 + i]] : []))].forEach((n) => { candidates.add(n); if (same) inPlane.add(n) })
     }
     else if (/BeamColumn$/i.test(w.eleType) || /^truss$/i.test(w.eleType)) w.nodes.forEach((n) => candidates.add(n))
+    else if (w.eleType === 'joistFloor' && Array.isArray(w.args.standing)) (w.args.standing as number[]).forEach((n) => candidates.add(n)) // derived, `lib/joistFloors.ts`
   }
   const on: { x: number; node: number }[] = []
   for (const id of candidates) {
