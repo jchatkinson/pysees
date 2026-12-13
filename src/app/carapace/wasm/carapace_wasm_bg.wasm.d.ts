@@ -9,6 +9,7 @@ export const createMaterialProbe: (a: any) => [number, number, number];
 export const createSectionProbe: (a: any) => [number, number, number];
 export const decodeInput: (a: any) => [number, number, number];
 export const expandBuilding: (a: any, b: any) => [number, number, number];
+export const joistFloorTakedown: (a: any) => [number, number, number];
 export const joistLines: (a: any) => [number, number, number];
 export const meshAreas: (a: any) => [number, number, number];
 export const subdivideShells: (a: any) => [number, number, number];

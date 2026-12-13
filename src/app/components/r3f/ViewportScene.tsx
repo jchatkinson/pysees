@@ -1,4 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { withJoistFloors } from '@/app/lib/joistFloors'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
@@ -96,7 +98,9 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
     return { nodes: new Map([...n0].filter(([id]) => keepN.has(id))), elements }
   }, [slice, drawn.nodes, drawn.elements, isolated])
   const sceneIndex = useMemo(() => buildSceneIndex(nodes, elements, drawn.geomTransfs, ndm), [nodes, elements, drawn.geomTransfs, ndm])
-  const displayBuffers = useMemo(() => new DisplayBuffers(sceneIndex), [sceneIndex])
+  // Joist floors draw two bars per joist piece (sagging and hogging) in the My and Vz views.
+  const joistBars = useMemo(() => (drawn === model ? 0 : withJoistFloors(withAnalysisModel(model).model).floors.filter((f) => elements.has(f.floor)).reduce((n, f) => n + 2 * f.lines.reduce((k, l) => k + l.pieces.length, 0), 0)), [drawn, model, elements])
+  const displayBuffers = useMemo(() => new DisplayBuffers(sceneIndex, joistBars), [sceneIndex, joistBars])
   useEffect(() => { displayBuffers.onChange = invalidate; return () => { displayBuffers.onChange = null } }, [displayBuffers, invalidate])
   // The canvas renders on demand: redraw after any store change.
   useEffect(() => useAppStore.subscribe(() => invalidate()), [invalidate])

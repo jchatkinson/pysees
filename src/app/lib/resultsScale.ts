@@ -71,7 +71,7 @@ const WALL_PEAKS = { axial: /^axial$/, shear: /^shear$/, moment: /^moment$|momen
 
 /** The recorder kinds `autoScale(key, ...)` reads, so extents need only scan those columns. */
 export function extentKinds(key: Exclude<ScaleKey, 'mode'>): RecorderKind[] {
-  return key === 'deformed' ? ['disp'] : ['force', 'studWall']
+  return key === 'deformed' ? ['disp'] : ['force', 'studWall', 'joistFloor']
 }
 
 /** Scale (world units per result unit) that draws the run's peak value at a readable size. */
@@ -92,11 +92,14 @@ export function autoScale(key: Exclude<ScaleKey, 'mode'>, extents: RunExtents | 
   const wall = walls === 'members' && (key === 'shearZ' || key === 'momentY') ? new RegExp(`^h\\d+\\.${key === 'shearZ' ? 'shear' : 'moment'}$`)
     : walls === 'members' && key !== 'axial' ? null : WALL_PEAKS[key as keyof typeof WALL_PEAKS]
   if (wall) peak = Math.max(peak, ...Object.entries(extents?.studWall ?? {}).filter(([l]) => wall.test(l)).map(([, v]) => Math.abs(v)))
+  // Joist floors draw each joist's extreme moment (My view) and shear (Vz view).
+  const joist = key === 'momentY' ? /^j\d+\.m(ax|in)Moment$/ : key === 'shearZ' ? /^j\d+\.maxShear$/ : null
+  if (joist) peak = Math.max(peak, ...Object.entries(extents?.joistFloor ?? {}).filter(([l]) => joist.test(l)).map(([, v]) => Math.abs(v)))
   // A result that is zero in this case (beams' Vy under gravity, walls' V without lateral load) is round-off: below 1e-6 of the case's
   // largest force (or moment) it sets no scale, so its noise isn't drawn kilometres long.
   if (key !== 'deformed') {
     const moment = key === 'moment' || key === 'momentY' || key === 'torsion', isMoment = (l: string) => /^[MT]|moment/i.test(l)
-    const all = [...Object.entries(extents?.force ?? {}), ...Object.entries(extents?.studWall ?? {}).filter(([l]) => !/\.x$|^members\./.test(l))]
+    const all = [...Object.entries(extents?.force ?? {}), ...Object.entries(extents?.studWall ?? {}).filter(([l]) => !/\.x$|^members\./.test(l)), ...Object.entries(extents?.joistFloor ?? {}).filter(([l]) => /\.(maxMoment|minMoment|maxShear)$/.test(l))]
     const largest = Math.max(0, ...all.filter(([l]) => isMoment(l) === moment).map(([, v]) => Math.abs(v)))
     if (peak <= NOISE * largest) peak = 0
   }

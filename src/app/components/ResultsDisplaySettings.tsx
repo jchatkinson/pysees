@@ -18,6 +18,7 @@ import type { RunExtents } from '@/app/types/resultsStorage'
 import type { ScaleKey } from '@/app/types/resultsView'
 import { CONTOUR_QUANTITIES, RAMP_CSS, SHELL_RESULTANT_LABELS, type ContourQuantity } from '@/app/lib/shellContour'
 import { StudWallResults } from '@/app/components/StudWallResults'
+import { JoistFloorResults } from '@/app/components/JoistFloorResults'
 
 const DIRECTIONS = ['UX', 'UY', 'UZ']
 /** The scale field: an input, not a result, so it keeps a fixed 4 figures. */
@@ -124,8 +125,8 @@ export function ResultsDisplaySettings() {
   )
 }
 
-/** The stud walls' result tables at the shown step (or its change over the case), when the model has walls. */
-export function ResultsStudWalls() {
+/** The frame at the shown step (or its change over the case, or a combination), copied out of the block cache. */
+function useShownFrame() {
   const runId = useAppStore((s) => s.resultsView.runId)
   const step = useAppStore((s) => s.resultsView.step)
   const query = useResultFrame()
@@ -138,6 +139,15 @@ export function ResultsStudWalls() {
     query.frame(source, step).then((f) => { if (live && f) setFrame({ key, value: { ...f, row: f.row.slice() } }) }).catch(() => {})
     return () => { live = false }
   }, [source, step, query, key])
-  if (!source || !source.layout.columns.studWall.size || frame?.key !== key) return null
-  return <ResultsSection title="Stud walls"><StudWallResults source={source} row={frame.value.row} /></ResultsSection>
+  return { source, row: frame?.key === key ? frame.value.row : null }
+}
+
+/** The stud walls' and joist floors' result tables at the shown step (or its change over the case), when the model has them. */
+export function ResultsStudWalls() {
+  const { source, row } = useShownFrame()
+  if (!source || !row) return null
+  return <>
+    {source.layout.columns.studWall.size > 0 && <ResultsSection title="Stud walls"><StudWallResults source={source} row={row} /></ResultsSection>}
+    {source.layout.columns.joistFloor.size > 0 && <ResultsSection title="Joist floors"><JoistFloorResults source={source} row={row} /></ResultsSection>}
+  </>
 }

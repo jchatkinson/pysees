@@ -17,7 +17,13 @@ import { carapaceWasmSync } from '@/app/lib/carapace/wasm'
  *   lines, `joistLines`), held in plan by the level's rigid diaphragm or else by supports; the wall bears on it (`wallBaseNodes` reads
  *   the floor's `standing` arg).
  */
-export interface JoistFloorRow { floor: number; spec: Omit<JoistFloorSpec, 'supports' | 'standing'>; supports: number[][]; standing: number[] }
+/** A joist line at offset `t` across the joists: its pieces' ends in plan `[x, y]`, as Carapace lays them out. */
+export interface JoistLine { t: number; pieces: [P2, P2][] }
+/** One floor's Carapace row before node indices: its spec, support lines and standing nodes (model node ids), and its joist lines
+ * (Carapace reports one result per piece, in this order). */
+export interface JoistFloorRow { floor: number; spec: Omit<JoistFloorSpec, 'supports' | 'standing'>; supports: number[][]; standing: number[]; lines: JoistLine[]
+  /** The wall or beam (authored id) each support line belongs to. */
+  bearers: number[] }
 export interface JoistFloorModel { model: Model; floors: JoistFloorRow[]; problems: { severity: 'error' | 'warning'; message: string }[] }
 
 const cache = new WeakMap<Model, JoistFloorModel>()
@@ -49,8 +55,8 @@ export function withJoistFloors(model: Model): JoistFloorModel {
       up: 2, outline: floor.nodes.map((id) => { const c = model.nodes.get(id)!.coords; return [c[0], c[1] ?? 0] as P2 }), level: f.z,
       angle: a.angle, spacing: a.spacing, ei: size?.ei ?? 0, continuity: a.continuity, joists: elementsMode ? 'elements' : 'static',
     }
-    let lines: { t: number; pieces: [P2, P2][] }[]
-    try { lines = carapaceWasmSync().joistLines({ ...spec, supports: [] }).lines as { t: number; pieces: [P2, P2][] }[] }
+    let lines: JoistLine[]
+    try { lines = carapaceWasmSync().joistLines({ ...spec, supports: [] }).lines as JoistLine[] }
     catch (e) { problem('error', `${ctx}: ${(e as { reason?: string }).reason ?? String(e)}`); continue }
     const ss = f.st.map((p) => p[0]), ts = f.st.map((p) => p[1])
     const extent = Math.max(Math.max(...ss) - Math.min(...ss), Math.max(...ts) - Math.min(...ts), 1), tol = 1e-6 * extent
@@ -59,6 +65,7 @@ export function withJoistFloors(model: Model): JoistFloorModel {
     const plan = (s: number, t: number) => [s * f.d[0] + t * f.n[0], s * f.d[1] + t * f.n[1], f.z]
     const supports = bearings(model, f, zTol)
     const rows: (number[] | number)[] = [] // a wall's top nodes, or a beam's id (its node chain, filled in once every floor has split it)
+    const bearers = supports.map((b) => b.wall ?? b.beam!.element)
     for (const b of supports) {
       if (b.wall !== undefined) rows.push(wallTop(model, b.wall))
       else {
@@ -122,16 +129,14 @@ export function withJoistFloors(model: Model): JoistFloorModel {
       if (standing.length && !diaphragm) problem('warning', `${ctx}: walls stand on the joists away from their supports at ${standing.length} point${standing.length > 1 ? 's' : ''}; with no rigid diaphragm at this level those points are held in plan, so the walls' lateral load goes to ground there`)
     }
     elements.set(floor.id, { ...floor, args: { ...floor.args, standing } })
-    out.floors.push({ floor: floor.id, spec, supports: rows as number[][], standing })
+    out.floors.push({ floor: floor.id, spec, supports: rows as number[][], standing, lines, bearers })
     pendingBeams.push(rows)
   }
   for (const rows of pendingBeams) rows.forEach((r, k) => { if (typeof r === 'number') rows[k] = [...beamStations.get(r)!].sort((p, q) => p.x - q.x).map((p) => p.node) })
   // Each floor checked by Carapace as its decode will build it, so its problems (a strip on fewer than two supports, load lost past
   // the joists' ends, a standing node off a joist line) come with the floor's id before a run.
   out.floors = out.floors.filter((row) => {
-    const ids = [...new Set([...row.supports.flat(), ...row.standing])], at = new Map(ids.map((id, i) => [id, i]))
-    const coords = ids.map((id) => { const c = nodes.get(id)!.coords; return [c[0], c[1] ?? 0, c[2] ?? 0] as [number, number, number] })
-    const reason = carapaceWasmSync().checkJoistFloor({ floor: { ...row.spec, supports: row.supports.map((l) => l.map((id) => at.get(id)!)), standing: row.standing.map((id) => at.get(id)!) }, coords })
+    const reason = carapaceWasmSync().checkJoistFloor(checkInput(row, nodes))
     const label = joistFloorArgs(model.elements.get(row.floor)!.args).label
     if (reason) problem('error', `Joist floor ${row.floor}${label ? ` (${label})` : ''}: ${reason}`)
     return !reason
@@ -155,9 +160,45 @@ export function withJoistFloors(model: Model): JoistFloorModel {
   return out
 }
 
+/** A floor row as Carapace's `checkJoistFloor` / `joistFloorTakedown` take it: node indices into the coordinates of the nodes it uses. */
+function checkInput(row: JoistFloorRow, nodes: Model['nodes'], standing = true) {
+  const ids = [...new Set([...row.supports.flat(), ...(standing ? row.standing : [])])], at = new Map(ids.map((id, i) => [id, i]))
+  const coords = ids.map((id) => { const c = nodes.get(id)!.coords; return [c[0], c[1] ?? 0, c[2] ?? 0] as [number, number, number] })
+  return { floor: { ...row.spec, supports: row.supports.map((l) => l.map((id) => at.get(id)!)), standing: standing ? row.standing.map((id) => at.get(id)!) : [] }, coords }
+}
+
+/** A floor as the compiler sends it, before a run: its problems, joist count, and each wall's or beam's share of the load on rigid
+ * supports per unit pressure (Carapace's `joistFloorTakedown`, the reactions a Static floor applies; downward positive), by authored id. */
+export function joistFloorBearing(model: Model, floorId: number): { problems: JoistFloorModel['problems']; joists: number; takedown: Map<number, number> } {
+  const jf = withJoistFloors(model), row = jf.floors.find((f) => f.floor === floorId)
+  const problems = jf.problems.filter((p) => p.message.startsWith(`Joist floor ${floorId}:`) || p.message.startsWith(`Joist floor ${floorId} (`))
+  const takedown = new Map<number, number>()
+  if (!row) return { problems, joists: 0, takedown }
+  const lines = carapaceWasmSync().joistFloorTakedown(checkInput(row, jf.model.nodes, false)).lines as number[][]
+  lines.forEach((l, k) => { const sum = l.reduce((a, b) => a + b, 0); if (Math.abs(sum) > 0) takedown.set(row.bearers[k], (takedown.get(row.bearers[k]) ?? 0) + sum) })
+  return { problems, joists: row.lines.reduce((n, l) => n + l.pieces.length, 0), takedown }
+}
+
 /** A wall's top nodes in order along it, from its top start (`nodes[3]`, x = 0) to its top end (`nodes[2]`). */
 function wallTop(model: Model, wall: number): number[] {
   const e = model.elements.get(wall)!, a = studWallArgs(e.args)
   const tops = [{ x: 0, node: e.nodes[3] }, { x: a.layout?.length ?? Infinity, node: e.nodes[2] }, ...a.stations.flatMap((s, i) => (s.chord === 'top' ? [{ x: s.x, node: e.nodes[4 + i] }] : []))]
   return tops.sort((p, q) => p.x - q.x).map((p) => p.node)
+}
+
+/** The columns of a floor's `joists` recorder: the joist count, then per piece (`lines` order) its offset across the joists, largest
+ * sagging and hogging moment, largest shear and deflection relative to its supports. */
+export const JOIST_QUANTITIES = ['t', 'maxMoment', 'minMoment', 'maxShear', 'maxDeflection'] as const
+export function joistLabels(row: Pick<JoistFloorRow, 'lines'>): string[] {
+  const n = row.lines.reduce((sum, l) => sum + l.pieces.length, 0)
+  return ['joists', ...Array.from({ length: n }, (_, k) => JOIST_QUANTITIES.map((q) => `j${k + 1}.${q}`)).flat()]
+}
+
+/** One joist piece's results at a step: where it lies in plan and its extremes (moments sagging positive, deflection downward). */
+export interface JoistResult { a: P2; b: P2; t: number; maxMoment: number; minMoment: number; maxShear: number; maxDeflection: number }
+/** A floor's joists from its recorded row, paired with their plan ends (`lines`), or [] when the row doesn't match. */
+export function readJoists(lines: JoistLine[], labels: string[], at: (k: number) => number): JoistResult[] {
+  const c = labels.indexOf('joists'), ends = lines.flatMap((l) => l.pieces)
+  if (c < 0 || at(c) !== ends.length) return []
+  return ends.map(([a, b], k) => { const o = c + 1 + 5 * k; return { a, b, t: at(o), maxMoment: at(o + 1), minMoment: at(o + 2), maxShear: at(o + 3), maxDeflection: at(o + 4) } })
 }

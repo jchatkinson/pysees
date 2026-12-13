@@ -110,7 +110,7 @@ export function envelopeRow(rows: Float64Array[], side: 'max' | 'min', descripti
 
 /** Max |value| per kind and label over rows: the extents autoscale reads, for a combination instead of a case's steps. */
 export function rowExtents(layout: RunLayout, rows: Float64Array[]): RunExtents {
-  const out: RunExtents = { disp: {}, vel: {}, accel: {}, reaction: {}, force: {}, shell: {}, studWall: {} }
+  const out: RunExtents = { disp: {}, vel: {}, accel: {}, reaction: {}, force: {}, shell: {}, studWall: {}, joistFloor: {} }
   for (const kind of Object.keys(layout.columns) as (keyof RunLayout['columns'])[]) {
     const bucket = out[kind]
     for (const { offset, labels } of layout.columns[kind].values()) labels.forEach((l, k) => {

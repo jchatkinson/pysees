@@ -16,7 +16,7 @@ function solve(t: { ndm: 2 | 3; ndf: number; writes: Parameters<typeof modelFrom
   const run = runCarapace(model, { commands: t.analysisCommands as never, cursor: t.analysisCommands.length - 1 })
   expect(run.error).toBeNull()
   expect(run.compile.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
-  const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map() }
+  const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map(), joistFloor: new Map() }
   for (const p of run.compile.recorderPlans) columns[p.kind as keyof RunLayout['columns']]?.set(p.targetTag, { offset: p.columnOffset, labels: p.componentLayout })
   const index = buildSceneIndex(analysis.model.nodes, analysis.model.elements, analysis.model.geomTransfs, t.ndm)
   const bearing = (step: number) => {

@@ -57,13 +57,14 @@ export class DisplayBuffers {
   /** Called after every change, so an on-demand canvas draws the new contents. */
   onChange: (() => void) | null = null
 
-  constructor(index: SceneIndex) {
+  /** `extraBars`: room for bars beyond the members' and walls' own (two per joist piece of the joist floors shown). */
+  constructor(index: SceneIndex, extraBars = 0) {
     this.undeformed = index.nodeCoords
     this.nodePositions = new Float32Array(index.nodeCoords)
     this.contourColors = new Float32Array(index.nodeIds.length * 3)
     this.deformedSegments = new Float32Array(index.segmentCount * 6)
     // Stud walls add bars of their own (a pier's or every member's): room for 64 per wall beyond the line segments.
-    const extra = 64 * index.studWalls.length
+    const extra = 64 * index.studWalls.length + extraBars
     this.diagramFill = new Float32Array((index.segmentCount + extra) * 18)
     this.diagramFillColor = new Float32Array((index.segmentCount + extra) * 18)
     // One outline segment per fill segment, plus two closing ties per element (three per wall bar).

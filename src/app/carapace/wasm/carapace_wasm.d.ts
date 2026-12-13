@@ -1214,6 +1214,13 @@ export interface MaterialLimitSpec {
 export type Pinching4DmgCycSpec = "energyBased" | "cycleBased";
 
 /**
+ * [`JoistFloorCheck::takedown`] for the wasm boundary: per support line, per node.
+ */
+export interface JoistTakedown {
+    lines: number[][];
+}
+
+/**
  * `AnalysisError`'s fields, restated so `advance`'s result doesn't need to
  * name `carapace_core`'s error type directly — kept in the same tagged-
  * variant style.
@@ -2299,6 +2306,12 @@ export function decodeInput(value: CarapaceInputV1): WasmSession;
 export function expandBuilding(spec: BuildingSpec, up: UpAxis): Expansion;
 
 /**
+ * A joist floor's load on rigid supports per unit pressure, by support line and node (see `JoistFloorCheck::takedown`); the floor's
+ * `standing` and `joists` are ignored. Errors as `checkJoistFloor` reports them.
+ */
+export function joistFloorTakedown(input: JoistFloorCheck): JoistTakedown;
+
+/**
  * A joist floor's joist lines (see `JoistFloorSpec::joist_lines`), for placing walls that stand on it; an invalid floor
  * throws `{ kind: "invalidJoistFloor", reason }`.
  */
@@ -2329,6 +2342,7 @@ export interface InitOutput {
     readonly createSectionProbe: (a: any) => [number, number, number];
     readonly decodeInput: (a: any) => [number, number, number];
     readonly expandBuilding: (a: any, b: any) => [number, number, number];
+    readonly joistFloorTakedown: (a: any) => [number, number, number];
     readonly joistLines: (a: any) => [number, number, number];
     readonly meshAreas: (a: any) => [number, number, number];
     readonly subdivideShells: (a: any) => [number, number, number];

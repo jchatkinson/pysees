@@ -7,7 +7,7 @@ import { SHELL_MODIFIER_KEYS } from '@/app/lib/shellModifiers'
 import { compileAnalysisSequence, type CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
 import { orientProblem, readOrient } from '@/app/lib/orient'
 import { withLumpedBeamMass } from '@/app/lib/beamMass'
-import { withJoistFloors } from '@/app/lib/joistFloors'
+import { joistLabels, withJoistFloors } from '@/app/lib/joistFloors'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { pathSeries } from '@/app/lib/groundMotion'
 import { eleLoadKind, wallLoadSpec } from '@/app/lib/shells'
@@ -36,7 +36,7 @@ export interface CompileInputV1Result {
   rowLayout: RowLayout
 }
 
-export type RecorderPlanKind = 'disp' | 'vel' | 'accel' | 'reaction' | 'force' | 'shell' | 'studWall'
+export type RecorderPlanKind = 'disp' | 'vel' | 'accel' | 'reaction' | 'force' | 'shell' | 'studWall' | 'joistFloor'
 export interface RecorderPlan {
   recorderId: string
   kind: RecorderPlanKind
@@ -713,6 +713,14 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     const at = plan('studWall', ele.id, [...labels, ...members])
     specs.forEach((spec, k) => { recorders.push(spec); columns.push([at + k]) })
     bulk({ table: 'elements', elementKind: 'studWall', quantity: 'memberForce', rows: [ref.index] }, [at + labels.length], members.length)
+  }
+
+  // Every joist floor records its joists (one bulk recorder per floor: floors differ in joist count), read by `readJoists`.
+  if (stages.length) for (const ele of model.elements.values()) {
+    const ref = elementRefs.get(ele.id), row = floorRows.get(ele.id)
+    if (ref?.kind !== 'joistFloor' || !row) continue
+    const labels = joistLabels(row)
+    bulk({ table: 'elements', elementKind: 'joistFloor', quantity: 'joists', rows: [ref.index] }, [plan('joistFloor', ele.id, labels)], labels.length)
   }
 
   if (diagnostics.some((d) => d.severity === 'error')) return { input: null, diagnostics, recordedNodeTags: [], dofsPerNode: 0, recorderPlans: [], nodeTags: [], rowLayout: rowLayout(0, []) }

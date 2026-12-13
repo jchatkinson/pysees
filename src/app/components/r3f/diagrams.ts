@@ -3,6 +3,10 @@ import type { DiagramLabel, DiagramResult } from './displayBuffers'
 import { memberSpan, wallPoint, type SceneIndex, type WallChords } from './sceneIndex'
 import { readWallHeaders, readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
 import { wallPierForces, type WallResultsMode } from '@/app/lib/studWallPierForces'
+import { readJoists, type JoistLine, type JoistResult } from '@/app/lib/joistFloors'
+
+/** A joist floor's joist lines at its level (`withJoistFloors`), for drawing its recorded joists. */
+export interface JoistFloorLines { id: number; z: number; lines: JoistLine[] }
 
 /** In 2D `shear` and `moment` are V and M in the plane; in 3D they are Vy and Mz (bending in the local x–y plane), with `shearZ`/`momentY` the x–z plane and `torsion` T. */
 export type DiagramKind = 'axial' | 'shear' | 'shearZ' | 'torsion' | 'moment' | 'momentY'
@@ -47,7 +51,7 @@ const FORCE_LABELS = {
  * A loaded member's recorded load (`wx`/`wy`/`wz` columns, see `elementLoadLabels`) shapes the diagram between the ends,
  * and a moment diagram also labels its interior extremum (where shear crosses zero).
  */
-export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Array, kind: DiagramKind, scale: number, out: DiagramArrays, walls: WallResultsMode = 'wall'): DiagramResult {
+export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Array, kind: DiagramKind, scale: number, out: DiagramArrays, walls: WallResultsMode = 'wall', floors: JoistFloorLines[] = []): DiagramResult {
   const n = index.segmentsPerSpan
   const c = index.nodeCoords
   const names = FORCE_LABELS[index.ndm]
@@ -227,6 +231,32 @@ export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Ar
     for (const p of wallPierForces(w.layout, entry.labels, (k) => row[entry.offset + k], walls === 'piers' ? 'piers' : 'wall')) {
       const [b, t] = kind === 'axial' ? p.p : kind === 'shear' ? [p.v, p.v] : p.m
       wallBar(w.chords, p.xc / w.length, 0, w.framing, b, t, 1, false, 'both')
+    }
+  }
+
+  const shown = floors.length ? new Set(index.elementIds) : null
+  if (kind === 'momentY' || kind === 'shearZ') for (const f of floors) {
+    // Joists bend under gravity like level beams (their Vz and My): each joist piece as a band of its recorded extreme along its length,
+    // sagging moment below and hogging above (moment views), shear up positive; Carapace records each joist's extremes, not the diagram
+    // along it. Each floor labels only its governing values.
+    const entry = layout.columns.joistFloor.get(f.id)
+    if (!entry || !shown!.has(f.id)) continue
+    const js = readJoists(f.lines, entry.labels, (k) => row[entry.offset + k])
+    // Values under 1e-6 of the floor's largest are round-off (a simple span's hogging), not drawn.
+    const all: [JoistResult, number][] = kind === 'shearZ' ? js.map((j) => [j, j.maxShear]) : js.flatMap((j) => [[j, j.maxMoment], [j, j.minMoment]] as [JoistResult, number][])
+    const peak = Math.max(0, ...all.map(([, v]) => Math.abs(v))), bands = all.filter(([, v]) => Math.abs(v) > 1e-6 * peak)
+    const hi = bands.reduce<[JoistResult, number] | null>((b, x) => (x[1] > 0 && (!b || x[1] > b[1]) ? x : b), null)
+    const lo = bands.reduce<[JoistResult, number] | null>((b, x) => (x[1] < 0 && (!b || x[1] < b[1]) ? x : b), null)
+    const flip = kind === 'momentY' ? -1 : 1
+    for (const band of bands) {
+      const [j, v] = band
+      if (!Number.isFinite(v) || fv + 18 > out.fill.length || lv + 18 > out.lines.length) break
+      const p0 = [j.a[0], j.a[1], f.z], p1 = [j.b[0], j.b[1], f.z], oa = [p0[0], p0[1], f.z + flip * v * scale], ob = [p1[0], p1[1], f.z + flip * v * scale]
+      const col = v >= 0 ? POSITIVE_RGB : NEGATIVE_RGB
+      vertex(p0, col); vertex(oa, col); vertex(p1, col)
+      vertex(oa, col); vertex(ob, col); vertex(p1, col)
+      segment(p0, oa); segment(oa, ob); segment(ob, p1)
+      if (band === hi || band === lo) labels.push({ position: [(oa[0] + ob[0]) / 2, (oa[1] + ob[1]) / 2, oa[2]], value: v })
     }
   }
 

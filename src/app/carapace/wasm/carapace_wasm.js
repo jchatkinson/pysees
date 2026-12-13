@@ -440,6 +440,20 @@ export function expandBuilding(spec, up) {
 }
 
 /**
+ * A joist floor's load on rigid supports per unit pressure, by support line and node (see `JoistFloorCheck::takedown`); the floor's
+ * `standing` and `joists` are ignored. Errors as `checkJoistFloor` reports them.
+ * @param {JoistFloorCheck} input
+ * @returns {JoistTakedown}
+ */
+export function joistFloorTakedown(input) {
+    const ret = wasm.joistFloorTakedown(input);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * A joist floor's joist lines (see `JoistFloorSpec::joist_lines`), for placing walls that stand on it; an invalid floor
  * throws `{ kind: "invalidJoistFloor", reason }`.
  * @param {JoistFloorSpec} spec

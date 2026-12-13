@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { ElementEntity, Model } from '@/app/types/model'
-import { CUSTOM_JOIST, floorDepth, floorFrame, joistSection, floorTakedown, floorTransferRows, isFloorAreaLoad, joistFloorArgs, type FloorAreaLoadArgs, type JoistFloorArgs } from '@/app/lib/floors'
+import { CUSTOM_JOIST, floorDepth, floorFrame, joistSection, isFloorAreaLoad, joistFloorArgs, type FloorAreaLoadArgs, type JoistFloorArgs } from '@/app/lib/floors'
 import { CUSTOM, GRADE_ITEMS, ijoistOf, JOIST_ITEMS } from '@/app/lib/lumber'
-import { withJoistElements } from '@/app/lib/joistElements'
+import { joistFloorBearing } from '@/app/lib/joistFloors'
 import { fmt } from '@/app/lib/studWallForm'
 import { useUnits } from '@/app/lib/units/useUnits'
 import type { Category, UnitContext } from '@/app/lib/units/units'
@@ -82,17 +82,17 @@ function FloorEditor({ element }: { element: ElementEntity }) {
   const w = new Map(patterns.map((p) => [p.id, num(`w${p.id}`, 'stress', `${p.name ?? `Pattern ${p.id}`} load`, areaLoad(model, p.id, element.id), true)]))
   const dirty = JSON.stringify(text) !== JSON.stringify(init)
 
-  // Bearing check on the edited framing: strips, the walls they bear on, and anything that can't span.
+  // The edited floor as the compiler sends it to Carapace: its problems, joists, and each wall's and beam's share of the load on rigid
+  // supports (Carapace's own takedown; in Elements mode the run then shares it by stiffness).
   const trial = { ...model, elements: new Map(model.elements).set(element.id, { ...element, args: args as unknown as Record<string, unknown> }) }
-  const check = errors.length ? null : floorTransferRows(trial, element.id, [{ kind: 'area', w: 1 }])
-  // In Elements mode the joists' own problems (from the compile-time joist model) replace the strips'.
   const elements = text.joists === 'elements'
-  const problems = !check ? [] : elements ? withJoistElements(trial).problems.filter((p) => p.message.startsWith(`Joist floor ${element.id}:`) || p.message.startsWith(`Joist floor ${element.id} (`)) : check.problems
-  const walls = check ? [...new Set([...check.rows.flatMap((r) => r.supports.map((s) => s.wall)), ...check.wallLines.map((l) => l.wall)])].sort((p, q) => p - q) : []
-  const beams = check ? [...new Set(check.nodal.map((n) => n.beam))].sort((p, q) => p - q) : []
-  // Takedown: each bearing wall's reaction per pattern (Σ strip reactions × widths; simple spans by statics, continuous by three moments).
+  let bearing: ReturnType<typeof joistFloorBearing> | null = null
+  try { bearing = errors.length ? null : joistFloorBearing(trial, element.id) } catch (e) { errors.push(String((e as { reason?: string }).reason ?? e)) }
+  const problems = bearing?.problems ?? []
+  const supports = bearing ? [...bearing.takedown.keys()].sort((p, q) => p - q) : []
+  const walls = supports.filter((id) => model.elements.get(id)?.eleType === 'studWall'), beams = supports.filter((id) => !walls.includes(id))
   const loaded = new Map(patterns.flatMap((p) => { const v = w.get(p.id); return v !== undefined && Number.isFinite(v) && v !== 0 ? [[p.id, v] as [number, number]] : [] }))
-  const takedown = check && loaded.size ? floorTakedown(trial, element.id, loaded) : null
+  const takedown = bearing && loaded.size ? new Map(supports.map((id) => [id, new Map([...loaded].map(([p, v]) => [p, v * bearing!.takedown.get(id)!]))])) : null
   const f = floorFrame(model, element)
   const area = f ? Math.abs(f.st.reduce((s, p, i) => { const q = f.st[(i + 1) % f.st.length]; return s + p[0] * q[1] - q[0] * p[1] }, 0)) / 2 : NaN
   const depth = floorDepth(model, args)
@@ -126,7 +126,7 @@ function FloorEditor({ element }: { element: ElementEntity }) {
         <Row k="Outline" v={`${element.nodes.length} nodes, area ${show('area', area)}`} />
         <Row k="Depth" v={`${show('length', depth)} (joist + subfloor)`} />
         <Row k="Bears on" v={[walls.length ? `walls ${walls.join(', ')}` : 'no walls', ...(beams.length ? [`beams ${beams.join(', ')}`] : [])].join('; ')} />
-        {check && <Row k="Joist strips" v={String(check.strips)} />}
+        {bearing && <Row k="Joists" v={String(bearing.joists)} />}
       </div>
       {problems.map((p) => <p key={p.message} className={`text-[10px] ${p.severity === 'error' ? 'text-destructive' : 'text-amber-700'}`}>{p.message[0].toUpperCase() + p.message.slice(1)}.</p>)}
 
@@ -153,10 +153,10 @@ function FloorEditor({ element }: { element: ElementEntity }) {
       <div className="font-medium pt-1">Area loads</div>
       {patterns.length ? <div className="grid grid-cols-2 gap-1">{patterns.map((p) => field(`w${p.id}`, p.name ?? `Pattern ${p.id}`, 'stress', 'none'))}</div>
         : <p className="text-[10px] text-muted-foreground">Add a load pattern to load this floor.</p>}
-      <p className="text-[10px] text-muted-foreground">Per unit floor area, downward. {elements ? 'Each joist carries its tributary width as a uniform load.' : "Each joist strip carries its tributary width to the stud walls and beams it crosses (hand-calculation reactions; the joists add no stiffness). A beam takes each strip's reaction as point loads on its nodes."}</p>
+      <p className="text-[10px] text-muted-foreground">Per unit floor area, downward. Each joist carries its own width as a uniform load to the stud walls and beams it crosses, and bears on each over that width.{elements ? ' The joists are elements: supports settle and walls can stand on them.' : ' The joists add no stiffness (reactions on rigid supports).'}</p>
 
       {takedown && takedown.size > 0 && <>
-        <div className="font-medium pt-1">Takedown{elements ? ' (static estimate)' : ''}</div>
+        <div className="font-medium pt-1">Takedown{elements ? ' (on rigid supports)' : ''}</div>
         <Table>
           <TableHeader><TableRow><TableHead className="h-6 px-1">Support</TableHead>{[...loaded.keys()].map((p) => <TableHead key={p} className="h-6 px-1">{patterns.find((x) => x.id === p)?.name ?? `Pattern ${p}`}</TableHead>)}</TableRow></TableHeader>
           <TableBody>

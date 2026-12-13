@@ -58,7 +58,7 @@ describe('mat foundation template', () => {
     expect(uz(at(30, 10), last)).toBeLessThan(uz(at(30, 10), gravityEnd))
     expect(rz(last) / (weight + columns)).toBeCloseTo(1, 6)
     // Bearing pressure: never tension; nothing under the lifted west edge, most under the core, and over the mat it sums to the soil's share.
-    const columnsOf: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map() }
+    const columnsOf: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map(), joistFloor: new Map() }
     for (const p of run.compile.recorderPlans) columnsOf[p.kind as keyof RunLayout['columns']]?.set(p.targetTag, { offset: p.columnOffset, labels: p.componentLayout })
     const index = buildSceneIndex(m.nodes, m.elements, m.geomTransfs, 3)
     const q = new Float32Array(index.nodeIds.length), counts = new Uint16Array(index.nodeIds.length)

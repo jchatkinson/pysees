@@ -10,7 +10,9 @@ import { rowExtents } from '@/app/lib/combos'
 import type { RunExtents } from '@/app/types/resultsStorage'
 import type { DisplayBuffers } from './displayBuffers'
 import { createNodeDisplacements, displaceNodes, fillDeformedSegments, nodeValueLabels, readNodeDisplacements } from './displaced'
-import { fillDiagram } from './diagrams'
+import { fillDiagram, type JoistFloorLines } from './diagrams'
+import { withJoistFloors } from '@/app/lib/joistFloors'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
 import { fillContourColors, shellNodalValues } from '@/app/lib/shellContour'
 import type { SceneIndex } from './sceneIndex'
@@ -45,6 +47,8 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
   const units = useUnits()
   const walls = useAppStore((s) => s.resultsView.wallResults)
   const model = useAppStore((s) => s.model)
+  // Each joist floor's joist lines, for drawing its recorded joists (derived as the compiler does; cached per model).
+  const floorLines = useMemo((): JoistFloorLines[] => withJoistFloors(withAnalysisModel(model).model).floors.map((f) => ({ id: f.floor, z: f.spec.level, lines: f.lines })), [model])
   const source = useResultsSource(runId)
   const modal = useModalResults(type === 'mode' ? runId : null)
   const { current, series } = useCurrentCase()
@@ -104,7 +108,7 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
       } else {
         // Diagrams sit on the undeformed shape.
         buffers.reset()
-        buffers.publishDiagram(fillDiagram(index, source.layout, row, type, scale, diagramArrays, walls))
+        buffers.publishDiagram(fillDiagram(index, source.layout, row, type, scale, diagramArrays, walls, floorLines))
       }
       // For timing tools (scripts/perf-e2e.mjs): a step's result is drawn.
       performance.mark('pysees:result-drawn')
@@ -114,7 +118,7 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
         : null)
     }).catch(() => { if (live) { buffers.reset(); buffers.resetDiagram(); buffers.publishWallMembers(null) } })
     return () => { live = false }
-  }, [index, buffers, source, type, step, stepFrac, stepTo, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, extents, contour, contourDeformed, contourValues, setContourRange, walls, query])
+  }, [index, buffers, source, type, step, stepFrac, stepTo, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, extents, contour, contourDeformed, contourValues, setContourRange, walls, query, floorLines])
 
   // Mode shapes: the stored shape scaled by cos(phase), through the same deformed-shape drawing as a step's displacements.
   useEffect(() => {

@@ -6,6 +6,11 @@ import { modelFromWrites } from '@/app/lib/commands/testkit'
 import { runCarapace } from '@/app/lib/commands/carapaceRunner'
 import { loadPathTemplate, LOADPATH, LOADPATH_STOREY, LOADPATH_UNITS, LOADPATH_WALL } from '@/app/lib/studWallTestTemplate'
 import { readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
+import { joistFloorBearing, readJoists, withJoistFloors } from '@/app/lib/joistFloors'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
+import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
+import { fillDiagram } from '@/app/components/r3f/diagrams'
+import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 import { memberName, wallLineTakedown } from '@/app/lib/studWallTakedown'
 import { wallPierForces } from '@/app/lib/studWallPierForces'
 import { drawStudWall, studWallArgs } from '@/app/lib/studWalls'
@@ -244,5 +249,41 @@ describe('joists bearing between studs (T22)', () => {
       near(baseOf(label), s.dead * s.L * s.span / 2, `${label} total`)
       for (const x of [400, 2000, 2400]) near(downAt(label, x), q * 400, `${label} stud at ${x}`)
     }
+  })
+  // The floor card's takedown, from Carapace before a run: each wall half the floor per unit pressure.
+  it('takes the floor down to its walls before a run', () => {
+    const s = LOADPATH.attach, floor = [...model.elements.values()].find((e) => e.args.label === 'T22 floor')!
+    const b = joistFloorBearing(model, floor.id)
+    expect(b.problems).toEqual([])
+    expect(b.joists).toBe(17)
+    expect([...b.takedown.keys()].sort()).toEqual(['T22 S1 attach A', 'T22 S1 attach B'].map((l) => wall(l).id).sort())
+    for (const v of b.takedown.values()) near(v, (s.L * s.span) / 2, 'wall share')
+  })
+  // Carapace records every joist: 17 at 300 across 4800, simple spans of 4000 under the dead load.
+  it('records each joist: wL²/8 and wL/2 on its own width', () => {
+    const s = LOADPATH.attach, floor = [...model.elements.values()].find((e) => e.args.label === 'T22 floor')!
+    const p = run.compile.recorderPlans.find((q) => q.kind === 'joistFloor' && q.targetTag === floor.id)!
+    const lines = withJoistFloors(withAnalysisModel(model).model).floors.find((f) => f.floor === floor.id)!.lines
+    const js = readJoists(lines, p.componentLayout, (k) => run.columns[p.columnOffset + k][ends[0]])
+    expect(js.length).toBe(17)
+    for (const [j, b] of [[js[8], s.spacing], [js[0], s.spacing / 2]] as const) {
+      const w = s.dead * b
+      near(j.maxMoment, (w * s.span ** 2) / 8, `M at t=${j.t}`)
+      near(j.maxShear, (w * s.span) / 2, `V at t=${j.t}`)
+      expect(Math.abs(j.minMoment)).toBeLessThan(1e-6 * j.maxMoment)
+      expect(j.maxDeflection).toBeGreaterThan(0)
+    }
+    // The My view draws one sagging band per joist below the floor, labelled once with the floor's largest moment.
+    const derived = withJoistFloors(withAnalysisModel(model).model), m = derived.model
+    const index = buildSceneIndex(new Map([...m.nodes]), new Map([[floor.id, m.elements.get(floor.id)!]]), m.geomTransfs, 3)
+    const row = Float64Array.from(run.columns.map((col) => col[ends[0]]))
+    const layout = { columns: { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map(), joistFloor: new Map([[floor.id, { offset: p.columnOffset, labels: p.componentLayout }]]) } } as unknown as RunLayout
+    const n = (index.segmentCount + 2 * js.length) * 18, out = { fill: new Float32Array(n), fillColor: new Float32Array(n), lines: new Float32Array(n) }
+    const fl = [{ id: floor.id, z: derived.floors.find((f) => f.floor === floor.id)!.spec.level, lines }]
+    const d = fillDiagram(index, layout, row, 'momentY', 1e-6, out, 'wall', fl)
+    expect(d.fillVertices).toBe(6 * 17)
+    expect(d.labels.map((l) => l.value)).toEqual([js[8].maxMoment])
+    expect(out.fill[2 + 3]).toBeLessThan(fl[0].z) // sagging hangs below the floor
+    expect(fillDiagram(index, layout, row, 'momentY', 1e-6, out, 'wall', []).fillVertices).toBe(0)
   })
 })
