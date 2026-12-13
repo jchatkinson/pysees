@@ -267,4 +267,4 @@ Carapace and OpenSees are unitless; the **model is stored in one consistent syst
 - Exported scripts must remain valid OpenSeesPy.
 - Results never enter the model or analysis history; they are derived and discarded when either changes.
 - Scripting (`docs/SCRIPTINGPLAN.md`) is deferred.
-- LLM integration (tool adapter over the operations registry, MCP server, in-app assistant; `docs/llm-integration-plan.md`) is deferred.
+- LLM integration (tool adapter over the operations registry in the tab, a user-run `pysees-mcp` bridge paired with the tab over localhost, in-app assistant; `docs/llm-integration-plan.md`) is deferred. Until it lands, the no-local-agent rule above stands.
