@@ -145,6 +145,18 @@ export interface JointOffsetRow {
 }
 
 /**
+ * A chain's stations (`s` along the joist, `xy` in plan; `bears`: the `supports` lines it bears on there, `standing`: the
+ * `standing` node there) and each segment's downward load per unit pressure `q` (force per length).
+ */
+export interface JoistChainFramingSpec {
+    s: number[];
+    xy: [number, number][];
+    bears: number[][];
+    standing: (number | undefined)[];
+    q: number[];
+}
+
+/**
  * A floor load in span-aligned coordinates, positive down (`building::FloorLoadSpec` without the building's
  * load slot: the pattern of the `floorLoads` row says which pattern it belongs to).
  */
@@ -187,6 +199,17 @@ export interface JoistFloorCheck {
 export interface JoistLineSpec {
     t: number;
     pieces: [[number, number], [number, number]][];
+}
+
+/**
+ * A joist piece: its line `t`, extent `[s0, s1]` along the joists and its chains (split at hinges, each sharing its end station with
+ * the next).
+ */
+export interface JoistPieceFramingSpec {
+    t: number;
+    s0: number;
+    s1: number;
+    chains: JoistChainFramingSpec[];
 }
 
 /**
@@ -1212,6 +1235,13 @@ export interface MaterialLimitSpec {
  * `decode.rs`'s module doc comment).
  */
 export type Pinching4DmgCycSpec = "energyBased" | "cycleBased";
+
+/**
+ * [`JoistFloorCheck::framing`] for the wasm boundary: the joist pieces in the order the element reports them.
+ */
+export interface JoistFraming {
+    pieces: JoistPieceFramingSpec[];
+}
 
 /**
  * [`JoistFloorCheck::takedown`] for the wasm boundary: per support line, per node.
@@ -2306,6 +2336,12 @@ export function decodeInput(value: CarapaceInputV1): WasmSession;
 export function expandBuilding(spec: BuildingSpec, up: UpAxis): Expansion;
 
 /**
+ * A joist floor's joists as the element frames them (see `JoistFloorCheck::framing`): per piece, its chains' stations, what each
+ * bears on and each segment's load per unit pressure, for writing the joists out as beams. Errors as `checkJoistFloor` reports them.
+ */
+export function joistFloorFraming(input: JoistFloorCheck): JoistFraming;
+
+/**
  * A joist floor's load on rigid supports per unit pressure, by support line and node (see `JoistFloorCheck::takedown`); the floor's
  * `standing` and `joists` are ignored. Errors as `checkJoistFloor` reports them.
  */
@@ -2342,6 +2378,7 @@ export interface InitOutput {
     readonly createSectionProbe: (a: any) => [number, number, number];
     readonly decodeInput: (a: any) => [number, number, number];
     readonly expandBuilding: (a: any, b: any) => [number, number, number];
+    readonly joistFloorFraming: (a: any) => [number, number, number];
     readonly joistFloorTakedown: (a: any) => [number, number, number];
     readonly joistLines: (a: any) => [number, number, number];
     readonly meshAreas: (a: any) => [number, number, number];

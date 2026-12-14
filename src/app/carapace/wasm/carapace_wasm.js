@@ -440,6 +440,20 @@ export function expandBuilding(spec, up) {
 }
 
 /**
+ * A joist floor's joists as the element frames them (see `JoistFloorCheck::framing`): per piece, its chains' stations, what each
+ * bears on and each segment's load per unit pressure, for writing the joists out as beams. Errors as `checkJoistFloor` reports them.
+ * @param {JoistFloorCheck} input
+ * @returns {JoistFraming}
+ */
+export function joistFloorFraming(input) {
+    const ret = wasm.joistFloorFraming(input);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * A joist floor's load on rigid supports per unit pressure, by support line and node (see `JoistFloorCheck::takedown`); the floor's
  * `standing` and `joists` are ignored. Errors as `checkJoistFloor` reports them.
  * @param {JoistFloorCheck} input
