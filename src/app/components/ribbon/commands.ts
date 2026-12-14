@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import {
-  Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
+  Paintbrush, Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
   Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
@@ -66,10 +66,10 @@ const resultType = (type: ResultType, label: string, icon: LucideIcon, tip: stri
   ...extra,
 })
 const only3d = (s: AppStore) => ndmOf(s) === 3
-const hasStudWalls = (s: AppStore) => [...s.model.elements.values()].some((e) => e.eleType === 'studWall')
-/** How stud walls draw in the N, V and M views. */
+const hasWoodFrame = (s: AppStore) => [...s.model.elements.values()].some((e) => e.eleType === 'studWall' || e.eleType === 'joistFloor')
+/** How stud walls and joist floors draw in the N, V and M views. */
 const wallResults = (mode: WallResultsMode, label: string, icon: LucideIcon, tip: string): RibbonCommand => ({
-  id: `wallResults.${mode}`, label, icon, tip, visible: hasStudWalls,
+  id: `wallResults.${mode}`, label, icon, tip, visible: hasWoodFrame,
   isActive: (s) => s.resultsView.wallResults === mode,
   enabled: (s) => hasRun(s) && ['axial', 'shear', 'moment', 'shearZ', 'momentY'].includes(s.resultsView.type),
   run: (s) => s.setResultsView({ wallResults: mode }),
@@ -128,6 +128,7 @@ const COMMAND_TABLE = {
   isolate: { id: 'isolate', label: 'Isolate', icon: Focus, tip: 'Show only the selected objects', hotkey: ['i'], enabled: (s) => s.isolated !== null || hasSelection(s), isActive: (s) => s.isolated !== null, run: (s) => { if (s.isolated) s.setIsolated(null); else { s.setIsolated({ nodes: [...s.selectedNodeIds], elements: [...s.selectedElementIds] }); s.requestViewportAction('fit') } } },
   showAll: { id: 'showAll', label: 'Show all', icon: Eye, tip: 'Show every object again', hotkey: ['shift+i'], enabled: (s) => s.isolated !== null, run: (s) => s.setIsolated(null) },
   palette: { id: 'palette', label: 'Commands', icon: Command, tip: 'Search all commands', hotkey: ['mod+k'], run: (s) => s.setPaletteOpen(true) },
+  sceneStyle: { id: 'sceneStyle', label: 'Appearance', icon: Paintbrush, tip: 'Theme presets (light, dark, One Dark, Solarized), the interface theme, and the viewport colours, opacities and sizes', run: (s) => s.setSceneStyleOpen(true) },
   shortcuts: { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard, tip: 'Keyboard shortcuts: see and change them', hotkey: ['mod+/'], run: (s) => s.setShortcutsOpen(true) },
   clearSelection: { id: 'clearSelection', label: 'Clear', icon: SquareDashed, tip: 'Clear the selection', hotkey: ['escape'], enabled: (s) => s.selectedNodeIds.length + s.selectedElementIds.length > 0, run: (s) => s.clearSceneSelection() },
   underlays: { id: 'underlays', label: 'Underlays', icon: FileImage, tip: 'PDF drawing sheets under a story plan', enabled: hasModel, run: (s) => s.setUnderlaysDialogOpen(true) },
@@ -230,12 +231,13 @@ const COMMAND_TABLE = {
   resultContour: resultType('contour', 'Contour', Palette, 'Shell displacements and stress resultants', '8', { visible: (s) => only3d(s) && [...s.model.elements.values()].some((e) => isShell(e.eleType) || e.eleType === 'area') }),
   resultMode: resultType('mode', 'Modes', Waves, 'Mode shapes (modal case)', '9'),
   resultReactions: { id: 'resultReactions', label: 'Reactions', icon: Anchor, tip: 'Support reactions at the current step', hotkey: ['r'], isActive: (s) => s.resultsView.showReactions, enabled: (s) => hasRun(s), run: (s) => s.setResultsView({ showReactions: !s.resultsView.showReactions }) },
-  resultValues: { id: 'resultValues', label: 'Values', icon: Hash, tip: 'Value labels on results', hotkey: ['n'], isActive: (s) => s.resultsView.showValues, enabled: hasRun, run: (s) => s.setResultsView({ showValues: !s.resultsView.showValues }) },
+  resultValues: { id: 'resultValues', label: 'Values', icon: Hash, tip: 'Value labels on results; on a contour, the value under the pointer', hotkey: ['n'], isActive: (s) => s.resultsView.showValues, enabled: hasRun, run: (s) => s.setResultsView({ showValues: !s.resultsView.showValues }) },
+  resultEdges: { id: 'resultEdges', label: 'Edges', icon: Grid3x3, tip: 'Shell and area edges on the displaced shape (contours read better without them)', isActive: (s) => s.resultsView.showEdges, enabled: hasRun, run: (s) => s.setResultsView({ showEdges: !s.resultsView.showEdges }) },
   resultUndeformed: { id: 'resultUndeformed', label: 'Undeformed', icon: Frame, tip: 'Undeformed wireframe under the deformed shape', hotkey: ['u'], isActive: (s) => s.resultsView.showUndeformed, enabled: hasRun, run: (s) => s.setResultsView({ showUndeformed: !s.resultsView.showUndeformed }) },
   resultFill: { id: 'resultFill', label: 'Fill', icon: PaintBucket, tip: 'Fill force diagrams', hotkey: ['alt+f'], isActive: (s) => s.resultsView.fillDiagrams, enabled: hasRun, run: (s) => s.setResultsView({ fillDiagrams: !s.resultsView.fillDiagrams }) },
-  wallWhole: wallResults('wall', 'Wall', Square, 'Stud walls as piers: P, V, M of the whole wall at its centroid'),
-  wallSegments: wallResults('piers', 'Segments', Columns3, 'Stud walls as piers: each full-height segment between openings'),
-  wallMembers: wallResults('members', 'Members', Barcode, 'Stud-wall framing: stud, post, jack and cripple forces in N; headers in Vz and My, like level beams'),
+  wallWhole: wallResults('wall', 'Overall', Square, 'Wood frame overall: each stud wall as one pier (P, V, M at its centroid); each joist floor per unit width along its centreline (My, Vz) and its load per length on each support (N)'),
+  wallSegments: wallResults('piers', 'Segments', Columns3, 'Wood frame segments: each full-height wall segment between openings as a pier; one per-width floor diagram per distinct joist framing (shorter joists at openings get their own); floor loads per length on each support (N)'),
+  wallMembers: wallResults('members', 'Members', Barcode, 'Wood frame members: stud, post, jack and cripple forces in N, headers in Vz and My; every joist in Vz and My, and each joist bearing\'s reaction in N'),
   memberDetail: {
     id: 'memberDetail', label: 'Member', icon: ChartSpline, tip: 'N, V, M and deflection along the selected beam-column, with a station cursor', hotkey: ['alt+m'], isActive: (s) => s.memberDetailId !== null,
     enabled: (s) => s.memberDetailId !== null || (hasRun(s) && s.selectedElementIds.length === 1),
@@ -253,7 +255,7 @@ export const COMMANDS = Object.fromEntries(Object.entries(COMMAND_TABLE).map(([i
 export const CUSTOM_PARTS: Record<NonNullable<RibbonGroupDef['custom']>, { id: string; label: string }[]> = {
   stories: [{ id: 'stories.pick', label: 'Story' }, { id: 'viewNext', label: 'Up' }, { id: 'viewPrev', label: 'Down' }],
   loadPatterns: [{ id: 'loadPatterns.pick', label: 'Patterns' }],
-  playback: [{ id: 'playback.first', label: 'First' }, { id: 'playback.prev', label: 'Back' }, { id: 'playback.play', label: 'Play' }, { id: 'playback.next', label: 'Next' }, { id: 'playback.last', label: 'Last' }],
+  playback: [{ id: 'playback.first', label: 'First' }, { id: 'playback.prev', label: 'Back' }, { id: 'playback.play', label: 'Play' }, { id: 'playback.next', label: 'Next' }, { id: 'playback.last', label: 'Last' }, { id: 'playback.mode', label: 'Mode' }],
   case: [{ id: 'case.pick', label: 'Case' }, { id: 'case.only', label: 'Only' }, { id: 'combos', label: 'Combos' }],
   selectBy: [{ id: 'selectBy.pick', label: 'Select by' }],
 }
@@ -290,15 +292,16 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'Loads', commands: ['showNodalLoads', 'showElementLoads', 'showLoadValues'], custom: 'loadPatterns' },
     { label: 'Labels', commands: ['showNodeIds', 'showElementIds'] },
     { label: 'Reference', commands: ['showGrid', 'showGridlines', 'showLevels', 'showUnderlays', 'showUnderlays3D', 'showSectionCuts'] },
+    { label: 'Style', commands: ['sceneStyle'] },
   ] },
   { id: 'results', label: 'Results', groups: [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'Analysis', commands: ['runAnalysis', 'clearResults'] },
     { label: 'Case', custom: 'case' },
     { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
-    { label: 'Stud walls', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },
+    { label: 'Wood frame', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },
     { label: 'Step', custom: 'playback' },
-    { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultUndeformed', 'resultFill', 'memberDetail', 'toolSectionCut', 'resultPlot'] },
+    { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultUndeformed', 'resultEdges', 'resultFill', 'memberDetail', 'toolSectionCut', 'resultPlot'] },
   ] },
 ]
 

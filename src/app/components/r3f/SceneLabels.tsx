@@ -1,5 +1,8 @@
 import { useEffect, useMemo } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
+import type { SceneStyle } from '@/app/lib/sceneStyle'
 import { useThree } from '@react-three/fiber'
+import { useAppStore } from '@/app/store/useAppStore'
 import { BufferAttribute, CanvasTexture, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, ShaderMaterial, Vector2, Vector4 } from 'three'
 
 export interface SceneLabel { position: [number, number, number]; text: string }
@@ -26,9 +29,33 @@ export function SceneLabels({ labels, style }: { labels: SceneLabel[]; style: Sc
   const dpr = useThree((s) => s.viewport.dpr)
   const gl = useThree((s) => s.gl)
   const family = useMemo(() => getComputedStyle(gl.domElement).fontFamily || 'sans-serif', [gl])
-  const mesh = useMemo(() => (labels.length ? buildLabels(labels, style, dpr, family) : null), [labels, style, dpr, family])
+  // View › Appearance's text size scales every label: its font, box and offset (`lib/sceneStyle.ts`).
+  const k = useAppStore((s) => s.sceneStyle.textScale ?? 1)
+  const { colors } = useSceneStyle()
+  const themed = useMemo(() => neutralColors(style, colors), [style, colors])
+  const scaled = useMemo((): SceneLabelStyle => (k === 1 ? themed : {
+    ...themed, size: themed.size * k, ...(themed.offset ? { offset: [themed.offset[0] * k, themed.offset[1] * k] as [number, number] } : {}),
+    ...(themed.box ? { box: { ...themed.box, ...(themed.box.padX !== undefined ? { padX: themed.box.padX * k } : {}), ...(themed.box.width !== undefined ? { width: themed.box.width * k } : {}), ...(themed.box.height !== undefined ? { height: themed.box.height * k } : {}), ...(themed.box.radius !== undefined ? { radius: themed.box.radius * k } : {}) } } : {}),
+  }), [themed, k])
+  const mesh = useMemo(() => (labels.length ? buildLabels(labels, scaled, dpr, family) : null), [labels, scaled, dpr, family])
   useEffect(() => () => { if (mesh) { mesh.geometry.dispose(); (mesh.material as ShaderMaterial).dispose() } }, [mesh])
   return mesh ? <primitive object={mesh} /> : null
+}
+
+// Labels written in the neutral slate and white (ids, values, grid bubbles) take the style's label colours, so they read on any background
+// (a dark preset); coloured labels (reactions, section cuts, loads) keep their colour, on the style's label box.
+const NEUTRAL_TEXT = new Set(['#0f172a', '#111827', '#334155', '#475569'])
+const NEUTRAL_STROKE = new Set(['#cbd5e1', '#94a3b8'])
+function neutralColors(style: SceneLabelStyle, c: SceneStyle['colors']): SceneLabelStyle {
+  const white = (fill: string) => fill === '#ffffff' || fill.startsWith('rgba(255,255,255')
+  const alpha = (fill: string) => { const m = /rgba\([^)]*,\s*([\d.]+)\)/.exec(fill); return m ? Number(m[1]) : 1 }
+  const withAlpha = (hex: string, a: number) => { if (a >= 1) return hex; const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})` }
+  return {
+    ...style,
+    color: NEUTRAL_TEXT.has(style.color) ? c.labelText : style.color,
+    ...(style.halo === '#ffffff' ? { halo: c.labelBox } : {}),
+    ...(style.box ? { box: { ...style.box, fill: white(style.box.fill) ? withAlpha(c.labelBox, alpha(style.box.fill)) : style.box.fill, stroke: NEUTRAL_STROKE.has(style.box.stroke) ? c.labelBorder : style.box.stroke } } : {}),
+  }
 }
 
 const VERT = /* glsl */ `

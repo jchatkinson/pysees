@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useFrame } from '@react-three/fiber'
 import type { ElementEntity, Model } from '@/app/types/model'
 import { floorJoists } from '@/app/lib/floors'
@@ -34,8 +35,9 @@ export function WallDetailLayer({ index, buffers, elements }: { index: SceneInde
     return [{ chords: w.chords, studs, openings }]
   }), [index, elements])
   const counts = useMemo(() => ({ studs: walls.reduce((n, w) => n + w.studs.length, 0), openings: walls.reduce((n, w) => n + w.openings.length, 0) }), [walls])
-  const studs = useSegmentLines(counts.studs, '#94a3b8', 1, true)
-  const openings = useSegmentLines(counts.openings, '#334155', 1.5)
+  const { colors } = useSceneStyle()
+  const studs = useSegmentLines(counts.studs, colors.joists, 1, true)
+  const openings = useSegmentLines(counts.openings, colors.element, 1.5)
   const seen = useRef<{ lines: object; buffers: object; version: number; walls: object } | null>(null)
   useFrame(() => {
     if (seen.current?.lines === studs.lines && seen.current.buffers === buffers && seen.current.version === buffers.version && seen.current.walls === walls) return
@@ -65,7 +67,8 @@ export function FloorJoistLayer({ index, elements, model }: { index: SceneIndex;
     })
     return out
   }, [index, elements, model])
-  const joists = useSegmentLines(segments.length / 6, '#a16207', 1, true)
+  const { colors } = useSceneStyle()
+  const joists = useSegmentLines(segments.length / 6, colors.joists, 1, true)
   const seen = useRef<{ lines: object; segments: number[] } | null>(null)
   useFrame(() => {
     if (seen.current?.lines === joists.lines && seen.current.segments === segments) return

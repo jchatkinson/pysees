@@ -1,13 +1,14 @@
 import { useMemo } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { Line } from '@react-three/drei'
 import type { ElementEntity, NodeEntity } from '@/app/types/model'
 import { toVec3 } from './utils'
 
-const GHOST_COLOR = '#94a3b8'
 const noRaycast = () => null
 
 /** The story above a plan, as faint dashed outlines: context only, so it is never picked or snapped to. */
 export function GhostElements({ elements, nodes }: { elements: ElementEntity[]; nodes: Map<number, NodeEntity> }) {
+  const { colors } = useSceneStyle()
   const { points, dash } = useMemo(() => {
     const points: [number, number, number][] = []
     const columns: [number, number, number][] = []
@@ -36,5 +37,5 @@ export function GhostElements({ elements, nodes }: { elements: ElementEntity[]; 
     return { points, dash }
   }, [elements, nodes])
   if (points.length === 0) return null
-  return <Line points={points} segments dashed dashSize={dash} gapSize={dash * 0.7} color={GHOST_COLOR} lineWidth={1} transparent opacity={0.7} raycast={noRaycast} />
+  return <Line points={points} segments dashed dashSize={dash} gapSize={dash * 0.7} color={colors.storyAbove} lineWidth={1} transparent opacity={0.7} raycast={noRaycast} />
 }

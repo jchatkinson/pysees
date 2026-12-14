@@ -16,7 +16,9 @@ import { serializeProject } from '@/app/lib/project/serialize'
 import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
 import { fillDiagram } from '@/app/components/r3f/diagrams'
 import { createExtremaAccumulator } from '@/app/lib/resultsExtrema'
-import { floorTakedown } from '@/app/lib/floors'
+import { joistFloorBearing } from '@/app/lib/joistFloors'
+import { floorJoistLoads, withJoistElements } from '@/app/lib/joistElements'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 import { applyFraming, guessFraming, lumberScale } from '@/app/lib/lumber'
 import { parseProject } from '@/app/lib/project/parse'
@@ -24,7 +26,7 @@ import { captureProject } from '@/app/lib/project/types'
 import { DEFAULT_PLOT_VIEW } from '@/app/types/plotView'
 import { DEFAULT_RESULTS_VIEW } from '@/app/types/resultsView'
 import { opensesAvailable, runOpenSees } from '@/app/lib/commands/opensesRunner'
-import { floorLoadNodal, wallLoadNodal } from '@/app/lib/studWallExport'
+import { wallLoadNodal } from '@/app/lib/studWallExport'
 import { wallLoadArgs } from '@/app/lib/shells'
 import { validateSchemaResult } from '@/app/lib/commandSchemas'
 import { assignFlexibleDiaphragms, removeFlexibleDiaphragms } from '@/app/lib/diaphragms'
@@ -91,7 +93,7 @@ describe('stud-wall building template', () => {
     const compile = compileInputV1(model, history)
     expect(compile.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
     expect(compile.input?.studWalls).toHaveLength(12)
-    expect(compile.input?.floorLoads?.length).toBeGreaterThan(0)
+    expect(compile.input?.joistFloors?.length).toBeGreaterThan(0)
     const run = runCarapace(model, history)
     expect(run.error).toBeNull()
     expect(run.times.length).toBeGreaterThan(0)
@@ -370,14 +372,14 @@ describe('stud-wall building template', () => {
     const a = runCarapace(model, history)
     expect(a.compile.diagnostics.filter((d) => d.severity !== 'info')).toEqual([])
     expect(a.error).toBeFalsy()
-    expect(exportScript(model, history)).toMatch(/WARNING: Carapace-only floor load \(simple one-way spans, joist floor \d+\)/)
+    expect(exportScript(model, history)).toMatch(/'-beamUniform'/)
     // The card's takedown equals Carapace: the top storey's walls carry exactly the roof floor's reactions (dead load only, factor 1).
     const roof = floors.reduce((hi, f) => (Number(model.nodes.get(f.nodes[0])!.coords[2]) > Number(model.nodes.get(hi.nodes[0])!.coords[2]) ? f : hi))
     const dead = [...model.patterns.values()].find((p) => p.name === 'Dead')!
     const w = dead.children.filter((c) => c.kind === 'floorLoad' && c.args.floor === roof.id).reduce((sum, c) => sum + (c.args.loads as { w: number }[]).reduce((t, l) => t + l.w, 0), 0)
-    const takedown = floorTakedown(model, roof.id, new Map([[dead.id, w * Number(dead.args.fact ?? 1)]]))
+    const takedown = joistFloorBearing(model, roof.id).takedown
     expect(takedown.size).toBeGreaterThan(0)
-    for (const [wall, m] of takedown) expect(Math.abs(last(a, wall, 'axial'))).toBeCloseTo(m.get(dead.id)!, 3)
+    for (const [wall, unit] of takedown) expect(Math.abs(last(a, wall, 'axial'))).toBeCloseTo(unit * w * Number(dead.args.fact ?? 1), 3)
     // A floor outline node that lands on no wall (drawn in open plan) pulls strips off the walls: their load would be lost, an error.
     const f0 = floors[0], extra = Math.max(...model.nodes.keys()) + 1, c = model.nodes.get(f0.nodes[0])!.coords
     const loose = { ...model, nodes: new Map(model.nodes).set(extra, { id: extra, coords: [c[0] - 500, c[1] - 500, c[2]] }), elements: new Map(model.elements).set(f0.id, { ...f0, nodes: [extra, ...f0.nodes.slice(1)] }) }
@@ -408,15 +410,16 @@ describe('stud-wall building template', () => {
     expect(text).toContain("ops.section('ElasticMembranePlateSection'")
     expect(text).toMatch(/WARNING: stud wall \d+ \(S1 front\) is Carapace-only/)
     expect(text).not.toContain('zeroLength')
-    expect(text).toContain('WARNING: Carapace-only floor load')
+    expect(text).toContain("'-beamUniform'") // the roof's load on its joists
     expect(text).not.toContain('studWall')
   })
 
-  // The total floor reaction written to OpenSees equals the floor load (statics), and real OpenSees accepts the script.
+  // The load written on the exported joists equals the floor load, and real OpenSees accepts the script.
   it.runIf(opensesAvailable)('runs the exported building in OpenSees', () => {
     const { model, history, p } = make({ storeys: 1, combination: '1.0D', factors: [1, 0, 0, 0, 0, 0, 0, 0], lateralShear: 0 })
     const dead = [...model.patterns.values()].find((pat) => pat.name === 'Dead')!
-    const total = dead.children.flatMap((c) => (c.kind === 'floorLoad' ? floorLoadNodal(model, c) : [])).reduce((s, call) => s + Number(call.args[3]), 0)
+    const j = withJoistElements(withAnalysisModel(model).model), len = (id: number) => { const [a, b] = j.model.elements.get(id)!.nodes.map((n) => j.model.nodes.get(n)!.coords); return Math.hypot(b[0] - a[0], b[1] - a[1]) }
+    const total = -dead.children.reduce((sum, c) => c.kind !== 'floorLoad' ? sum : sum + (c.args.loads as { w: number }[])[0].w * (floorJoistLoads(j.model.elements.get(Number(c.args.floor))) ?? []).reduce((t, g) => t + g.q * g.eleTags.reduce((l, id) => l + len(id), 0), 0), 0)
     const text = exportScript(model, history)
     expect(Math.abs(-total - p.deadRoof * p.length * p.width)).toBeLessThan(1e-6 * p.deadRoof * p.length * p.width)
     const out = runOpenSees(text)

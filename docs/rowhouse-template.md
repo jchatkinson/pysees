@@ -50,8 +50,8 @@ grids don't sit on the walls, so they are fitted to the wall centrelines instead
   (the drawings give no loads; their note lists Victoria, Vancouver, Kelowna and Prince George).
 - Analysis: whole-model recorder, static D + L + S (held), static earthquake.
 
-Joist strips that bear on a beam are solved in PySees (`floorTransferRows`: same `stripReactions` statics; wall shares become top-line wall
-loads, beam shares nodal loads on the beam's nodes); strips on walls only stay Carapace floor-transfer rows.
+Each joist floor is one Carapace `JoistFloor` element bearing on its wall tops and beams (`lib/joistFloors.ts`); the OpenSees export writes
+its joists as beam-columns tied to them (`lib/joistElements.ts`).
 
 `rowhouseTemplate.test.ts`: geometry counts, every pier end anchored, each floor's takedown totals its area, the Carapace run's base
 reactions equal the gravity loads (to 1e-6) and the earthquake force.

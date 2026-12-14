@@ -1,4 +1,5 @@
 import { Line } from '@react-three/drei'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
 import type { GridlineEntity } from '@/app/types/gridlines'
 import { gridCrossing } from '@/app/lib/editor/snap'
@@ -7,7 +8,6 @@ import { gridDash, gridSize, type Dash } from '@/app/lib/gridlines'
 const BUBBLE_STYLE: SceneLabelStyle = { size: 10, weight: 600, color: '#0f172a', anchor: 'center', box: { fill: '#ffffff', stroke: '#94a3b8', width: 18, height: 18, radius: 9 } }
 
 const DEFAULT_2D_TOP = 10
-export const GRID_LINE_COLOR = '#94a3b8'
 
 /** Where a grid's line (and its bubble) starts. */
 function gridStart(g: GridlineEntity, ndm: 2 | 3, elevationRange: [number, number]): [number, number, number] {
@@ -34,7 +34,7 @@ function Gridline({
     ? [gridline.end[0] ?? 0, gridline.end[1] ?? 0, 0]
     : [gridline.start[0] ?? 0, elevationRange[1], 0]
 
-  return <Line points={[start, end]} color={GRID_LINE_COLOR} lineWidth={1} dashed {...dash} />
+  return <Line points={[start, end]} color={useSceneStyle().colors.gridlines} lineWidth={1} dashed {...dash} />
 }
 
 export function GridlinesLayer({
@@ -51,6 +51,7 @@ export function GridlinesLayer({
   /** In an elevation on this grid (3D), the grids crossing it are drawn as vertical lines where they cross. */
   elevationGrid?: number | null
 }) {
+  const { colors } = useSceneStyle()
   if (!showGridlines) return null
   const elevationRange: [number, number] = levelElevations.length > 0
     ? [Math.min(0, ...levelElevations), Math.max(0, ...levelElevations)]
@@ -64,7 +65,7 @@ export function GridlinesLayer({
       <>
         <Gridline gridline={on} ndm={ndm} elevationRange={elevationRange} dash={dash} />
         {crossings.map(({ g, p }) => (
-          <Line key={g.id} points={[[p[0], p[1], elevationRange[0]], [p[0], p[1], Math.max(elevationRange[1], elevationRange[0] + 1e-9)]]} color={GRID_LINE_COLOR} lineWidth={1} dashed {...dash} />
+          <Line key={g.id} points={[[p[0], p[1], elevationRange[0]], [p[0], p[1], Math.max(elevationRange[1], elevationRange[0] + 1e-9)]]} color={colors.gridlines} lineWidth={1} dashed {...dash} />
         ))}
         <SceneLabels labels={labels} style={BUBBLE_STYLE} />
       </>

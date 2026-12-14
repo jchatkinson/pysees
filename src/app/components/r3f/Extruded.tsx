@@ -1,4 +1,5 @@
 import { isGeneratedJoist } from '@/app/lib/joistElements'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { newell, unit, type V3 } from '@/app/lib/areas'
 import { elementTriangles } from './triangles'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -18,10 +19,7 @@ import type { WallMemberForce } from '@/app/lib/studBuilding'
 import { menuHandler } from './sceneMenu'
 import { hoverHandlers, useHoverable } from './resultHover'
 
-const REAL = new Color('#94a3b8')
-const NOMINAL = new Color('#cbd5e1')
-const SELECTED = new Color('#2563eb')
-const SHELL = '#cbd5e1'
+// Section, slab, selection and heat colours, solid and sheathing opacity: `lib/sceneStyle.ts`.
 
 /** A unit-length prism of the outline: the shape in the XY plane (section y, z), swept 0..1 along Z (the member axis). */
 function prism(outline: SectionOutline): BufferGeometry {
@@ -36,13 +34,15 @@ interface Group { key: string; geometry: BufferGeometry; ids: number[]; matrices
 
 /** One instanced mesh per section shape: each member is the unit prism scaled to its length and turned into its local axes. */
 function MemberGroup({ group, material, selected, onPick }: { group: Group; material: MeshStandardMaterial; selected: Set<number>; onPick: (id: number, additive: boolean) => void }) {
+  const { colors } = useSceneStyle()
+  const [REAL, NOMINAL, SELECTED] = useMemo(() => [new Color(colors.extrudedReal), new Color(colors.extrudedNominal), new Color(colors.selection)], [colors.extrudedReal, colors.extrudedNominal, colors.selection])
   const mesh = useMemo(() => {
     const m = new InstancedMesh(group.geometry, material, group.ids.length)
     group.matrices.forEach((mat, i) => { m.setMatrixAt(i, mat); m.setColorAt(i, group.nominal ? NOMINAL : REAL) }) // colours exist before the first draw, so the shader uses them
     m.instanceMatrix.needsUpdate = true
     m.computeBoundingSphere()
     return m
-  }, [group, material])
+  }, [group, material]) // eslint-disable-line react-hooks/exhaustive-deps -- colours are set by the effect below
   const ref = useRef<InstancedMesh>(null)
   const invalidate = useThree((s) => s.invalidate)
   useEffect(() => {
@@ -51,7 +51,7 @@ function MemberGroup({ group, material, selected, onPick }: { group: Group; mate
     group.ids.forEach((id, i) => m.setColorAt(i, selected.has(id) ? SELECTED : group.nominal ? NOMINAL : REAL))
     if (m.instanceColor) m.instanceColor.needsUpdate = true
     invalidate()
-  }, [mesh, group, selected, invalidate])
+  }, [mesh, group, selected, invalidate, REAL, NOMINAL, SELECTED])
   useEffect(() => () => mesh.dispose(), [mesh])
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.instanceId == null) return
@@ -64,9 +64,10 @@ function MemberGroup({ group, material, selected, onPick }: { group: Group; mate
 
 /** Shells as slabs of their section's thickness about the mid-surface (top, bottom and edge faces), one merged mesh. */
 function ShellSlabs({ index, elements, model, selected, onPick }: { index: SceneIndex; elements: Map<number, ElementEntity>; model: Model; selected: Set<number>; onPick: (id: number, additive: boolean) => void }) {
+  const style = useSceneStyle(), shellColor = style.colors.extrudedShell, selColor = style.colors.selection, solidOpacity = style.opacities.extruded
   const { geometry, owner } = useMemo(() => {
     const pos: number[] = [], col: number[] = [], owner: number[] = []
-    const base = new Color(SHELL)
+    const base = new Color(shellColor), SELECTED = new Color(selColor)
     index.elementIds.forEach((id, e) => {
       const kind = index.elementKind[e]
       if (kind !== 'shell' && kind !== 'area') return
@@ -92,8 +93,10 @@ function ShellSlabs({ index, elements, model, selected, onPick }: { index: Scene
     g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3))
     g.computeVertexNormals()
     return { geometry: g, owner }
-  }, [index, elements, model, selected])
-  const material = useMemo(() => new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, transparent: true, opacity: 0.85, roughness: 0.9 }), [])
+  }, [index, elements, model, selected, shellColor, selColor])
+  const material = useMemo(() => new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, transparent: true, roughness: 0.9 }), [])
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => { material.setValues({ opacity: solidOpacity }); invalidate() }, [material, solidOpacity, invalidate])
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => material.dispose(), [material])
   if (owner.length === 0) return null
@@ -105,7 +108,7 @@ const WOOD: Record<FramingPart, Color> = { stud: new Color('#d9bf91'), plate: ne
 /** The extruded light-frame layers, in buffer order: whether see-through, and a depth bias pushing it back. Coincident faces (joist tops
  * level with a wall's floor-zone rim, the subfloor slab with a wall's subfloor strip, joist ends against floor rims) then resolve the same
  * way every frame (walls, then floor rims, joists, subfloor) instead of flickering; lines on the floor plane stay over the subfloor. */
-const TENSION = new Color('#1d4ed8'), COMPRESSION = new Color('#dc2626'), NEUTRAL = new Color('#f5f5f4'), FRAME_GREY = new Color('#e7e5e4')
+const NEUTRAL = new Color('#f5f5f4'), FRAME_GREY = new Color('#e7e5e4')
 
 const LAYERS = [{ see: false, bias: 0 }, { see: true, bias: 0 }, { see: false, bias: 1 }, { see: false, bias: 2 }, { see: true, bias: 3 }]
 
@@ -116,7 +119,9 @@ function StudWalls({ index, elements, model, selected, onPick, buffers }: { inde
   const [members, setMembers] = useState<Map<number, WallMemberForce[]> | null>(null)
   const seen = useRef(-1)
   useFrame(() => { if (buffers && seen.current !== buffers.wallMembersVersion) { seen.current = buffers.wallMembersVersion; setMembers(buffers.wallMembers) } })
+  const style = useSceneStyle(), heatColors = [style.colors.tension, style.colors.compression, style.colors.selection].join(), seeOpacity = style.opacities.sheathing
   const meshes = useMemo(() => {
+    const [TENSION, COMPRESSION, SELECTED] = heatColors.split(',').map((c) => new Color(c))
     const buffer = () => ({ pos: [] as number[], col: [] as number[], owner: [] as number[] })
     // One buffer per layer (see LAYERS): floor pieces share faces with the walls and with each other, so each layer gets its own depth bias.
     const solid = buffer(), skin = buffer(), floorRim = buffer(), floorJoist = buffer(), floorSkin = buffer()
@@ -177,10 +182,12 @@ function StudWalls({ index, elements, model, selected, onPick, buffers }: { inde
       g.computeVertexNormals()
       return { geometry: g, owner }
     })
-  }, [index, elements, model, selected, members])
+  }, [index, elements, model, selected, members, heatColors])
   const materials = useMemo(() => LAYERS.map(({ see, bias }) => new MeshStandardMaterial({
-    vertexColors: true, roughness: 0.9, ...(see ? { side: DoubleSide, transparent: true, opacity: 0.35, depthWrite: false } : {}), ...(bias ? { polygonOffset: true, polygonOffsetFactor: bias, polygonOffsetUnits: bias } : {}),
+    vertexColors: true, roughness: 0.9, ...(see ? { side: DoubleSide, transparent: true, depthWrite: false } : {}), ...(bias ? { polygonOffset: true, polygonOffsetFactor: bias, polygonOffsetUnits: bias } : {}),
   })), [])
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => { materials.forEach((m, i) => { if (LAYERS[i].see) m.setValues({ opacity: seeOpacity }) }); invalidate() }, [materials, seeOpacity, invalidate])
   useEffect(() => () => { for (const m of meshes) m.geometry.dispose() }, [meshes])
   useEffect(() => () => { for (const m of materials) m.dispose() }, [materials])
   const hoverable = useHoverable()

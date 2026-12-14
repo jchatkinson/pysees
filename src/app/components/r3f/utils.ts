@@ -1,13 +1,16 @@
 import type { UnitContext } from '@/app/lib/units/units'
+import { DEFAULT_SCENE_STYLE, type SceneStyle } from '@/app/lib/sceneStyle'
 import type { PatternEntity } from '@/app/types/model'
 
 export function toVec3(coords: number[]): [number, number, number] {
   return [coords[0] ?? 0, coords[1] ?? 0, coords[2] ?? 0]
 }
 
-/** One colour per pattern (by position in the sorted pattern list), shared with the View menu swatches. */
-export const PATTERN_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2']
-export const patternColor = (patternIds: number[], id: number) => PATTERN_COLORS[Math.max(0, patternIds.indexOf(id)) % PATTERN_COLORS.length]
+/** One colour per pattern (by position in the sorted pattern list, cycling the style's six load colours), shared with the View menu swatches. */
+export const patternColor = (patternIds: number[], id: number, colors: SceneStyle['colors'] = DEFAULT_SCENE_STYLE.colors) => {
+  const palette = [colors.load1, colors.load2, colors.load3, colors.load4, colors.load5, colors.load6]
+  return palette[Math.max(0, patternIds.indexOf(id)) % palette.length]
+}
 
 /** Compact load magnitude for scene labels: 1.2k, 7.18, 3.4M, ... (3 significant figures). */
 export function formatLoadValue(v: number): string {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useThree } from '@react-three/fiber'
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three'
 import { useAppStore } from '@/app/store/useAppStore'
@@ -9,8 +10,7 @@ import { useSegmentLines } from './batchHooks'
 import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
 
 type V3 = [number, number, number]
-const COLOR = '#c026d3'
-const LABEL_STYLE: SceneLabelStyle = { size: 10, weight: 600, color: COLOR, halo: '#ffffff', anchor: 'top-left', offset: [4, 2], lift: 32 }
+const LABEL_BASE: Omit<SceneLabelStyle, 'color'> = { size: 10, weight: 600, halo: '#ffffff', anchor: 'top-left', offset: [4, 2], lift: 32 }
 
 /** Each cut as outlines (closed loops of points) and fill quads, clipped to the model's box padded by 5% (2D: a line across the model). */
 function cutOutlines(cuts: SectionCut[], nodes: Map<number, NodeEntity>, ndm: 2 | 3, planZ: number | null): { name: string; loops: V3[][]; quads: V3[][] }[] {
@@ -64,6 +64,8 @@ export function SectionCutsLayer({ nodes, ndm, mode }: { nodes: Map<number, Node
     }
     return out
   }, [shapes])
+  const style = useSceneStyle(), COLOR = style.colors.sectionCut, planeOpacity = style.opacities.sectionCutPlane
+  const LABEL_STYLE = useMemo((): SceneLabelStyle => ({ ...LABEL_BASE, color: COLOR }), [COLOR])
   const { lines, write } = useSegmentLines(segments.length, COLOR, 1.5)
   useEffect(() => { write((buf) => segments.forEach(([a, b], i) => { buf.set(a, i * 6); buf.set(b, i * 6 + 3) })); invalidate() }, [segments, write, invalidate])
   const fill = useMemo(() => {
@@ -73,10 +75,10 @@ export function SectionCutsLayer({ nodes, ndm, mode }: { nodes: Map<number, Node
     quads.forEach((q, i) => [q[0], q[1], q[2], q[0], q[2], q[3]].forEach((p, k) => pos.set(p, i * 18 + k * 3)))
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(pos, 3))
-    const m = new Mesh(g, new MeshBasicMaterial({ color: COLOR, transparent: true, opacity: 0.06, depthWrite: false, side: DoubleSide }))
+    const m = new Mesh(g, new MeshBasicMaterial({ color: COLOR, transparent: true, opacity: planeOpacity, depthWrite: false, side: DoubleSide }))
     m.raycast = () => {}
     return m
-  }, [shapes])
+  }, [shapes, COLOR, planeOpacity])
   useEffect(() => () => { if (fill) { fill.geometry.dispose(); (fill.material as MeshBasicMaterial).dispose() } }, [fill])
   const labels = useMemo(() => shapes.flatMap((s) => {
     const loop = s.loops[0]

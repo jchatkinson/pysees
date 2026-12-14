@@ -1,10 +1,13 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { withJoistFloors } from '@/app/lib/joistFloors'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { Box3, MOUSE, OrthographicCamera as OrthographicCameraImpl, PerspectiveCamera, Vector3 } from 'three'
 import { useAppStore } from '@/app/store/useAppStore'
 import { toVec3 } from './utils'
+import { joistDiagramBars } from './diagrams'
 import { SceneHelpers } from './SceneHelpers'
 import { FlyControls } from './FlyControls'
 import { NodesLayer } from './Nodes'
@@ -96,13 +99,15 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
     return { nodes: new Map([...n0].filter(([id]) => keepN.has(id))), elements }
   }, [slice, drawn.nodes, drawn.elements, isolated])
   const sceneIndex = useMemo(() => buildSceneIndex(nodes, elements, drawn.geomTransfs, ndm), [nodes, elements, drawn.geomTransfs, ndm])
-  const displayBuffers = useMemo(() => new DisplayBuffers(sceneIndex), [sceneIndex])
+  // Joist floors draw their joists' diagrams in the My and Vz views, in steps along each segment.
+  const joistBars = useMemo(() => (drawn === model ? 0 : joistDiagramBars(withJoistFloors(withAnalysisModel(model).model).floors.filter((f) => elements.has(f.floor)))), [drawn, model, elements])
+  const displayBuffers = useMemo(() => new DisplayBuffers(sceneIndex, joistBars), [sceneIndex, joistBars])
   useEffect(() => { displayBuffers.onChange = invalidate; return () => { displayBuffers.onChange = null } }, [displayBuffers, invalidate])
   // The canvas renders on demand: redraw after any store change.
   useEffect(() => useAppStore.subscribe(() => invalidate()), [invalidate])
   const patterns = useMemo(() => [...model.patterns.values()], [model.patterns])
   // Labels the view settings ask for but this view has too many of (each is an HTML element), named next to the view.
-  const resultValues = useAppStore((s) => s.resultsView.showValues && s.resultsView.runId !== null && s.resultsView.type !== 'none')
+  const resultValues = useAppStore((s) => s.resultsView.showValues && s.resultsView.runId !== null && s.resultsView.type !== 'none' && s.resultsView.type !== 'contour') // a contour shows its value under the pointer instead
   const setHiddenLabels = useAppStore((s) => s.setHiddenLabels)
   const loadCount = useMemo(() => (viewSettings.showLoadValues ? loadGlyphCount(patterns, hiddenLoadPatterns, viewSettings.showNodalLoads) : 0), [patterns, hiddenLoadPatterns, viewSettings])
   useEffect(() => {

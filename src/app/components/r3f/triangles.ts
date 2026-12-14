@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from 'three'
 import { canonicalNormal, newell, planeAxes, unit, type V3 } from '@/app/lib/areas'
-import type { SceneIndex } from './sceneIndex'
+import { isClosed, type SceneIndex } from './sceneIndex'
 
 /** Triangles (node rows) of one closed element: a fan for the convex shells, walls and diaphragms; a floor (concave, in plan) or an
  * area (concave, any plane, with openings) triangulated in its own plane. */
@@ -17,4 +17,17 @@ export function elementTriangles(index: SceneIndex, e: number): number[] {
   }
   for (let k = 1; k + 1 < rows.length; k++) out.push(rows[0], rows[k], rows[k + 1])
   return out
+}
+
+/** Triangles of every closed element's polygon, over the shared node rows; `owner[t]` is the index-element row of triangle `t`. */
+export function triangulate(index: SceneIndex): { triangles: number[]; owner: number[] } {
+  const triangles: number[] = []
+  const owner: number[] = []
+  index.elementNodes.forEach((_, e) => {
+    if (!isClosed(index.elementKind[e])) return
+    const t = elementTriangles(index, e)
+    triangles.push(...t)
+    for (let k = 0; k < t.length; k += 3) owner.push(e)
+  })
+  return { triangles, owner }
 }

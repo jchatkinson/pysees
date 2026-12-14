@@ -8,26 +8,30 @@ import type { InterleavedBufferAttribute } from 'three'
  * array that something else rewrites. Each frame it re-uploads when `getVersion()` changes and shows
  * only while `isActive()`; `getCount()` limits how many leading segments are drawn.
  */
-export function BufferLines({ positions, color, widthPx, isActive, getVersion, getCount }: {
+export function BufferLines({ positions, color, widthPx, isActive, getVersion, getCount, segments }: {
   positions: Float32Array
-  color: number
+  color: number | string
   widthPx: number
   isActive: () => boolean
   getVersion: () => number
   getCount?: () => number
+  /** Draw only these segments of `positions` (indices of 6-float segments). */
+  segments?: Uint32Array
 }) {
   const size = useThree((s) => s.size)
   const ref = useRef<LineSegments2>(null)
   const seen = useRef(-1)
-  const material = useMemo(() => new LineMaterial({ color, linewidth: widthPx }), [color, widthPx])
+  const invalidate = useThree((s) => s.invalidate)
+  const material = useMemo(() => new LineMaterial({ linewidth: widthPx }), [widthPx])
+  useEffect(() => { material.color.set(color); invalidate() }, [material, color, invalidate])
   const lines = useMemo(() => {
     const geometry = new LineSegmentsGeometry()
-    geometry.setPositions(positions)
+    geometry.setPositions(segments ? new Float32Array(segments.length * 6) : positions)
     const l = new LineSegments2(geometry, material)
     l.frustumCulled = false
     l.visible = false
     return l
-  }, [positions, material])
+  }, [positions, material, segments])
 
   useEffect(() => { seen.current = -1 }, [lines])
 
@@ -37,7 +41,9 @@ export function BufferLines({ positions, color, widthPx, isActive, getVersion, g
     l.visible = isActive()
     if (!l.visible || seen.current === getVersion()) return
     const data = (l.geometry.attributes.instanceStart as InterleavedBufferAttribute).data
-    ;(data.array as Float32Array).set(positions)
+    const array = data.array as Float32Array
+    if (segments) segments.forEach((s, k) => array.set(positions.subarray(s * 6, s * 6 + 6), k * 6))
+    else array.set(positions)
     data.needsUpdate = true
     if (getCount) l.geometry.instanceCount = getCount()
     seen.current = getVersion()

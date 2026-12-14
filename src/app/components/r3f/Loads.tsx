@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import { BufferAttribute, BufferGeometry, DoubleSide, Vector3, ShapeUtils, Vector2 } from 'three'
@@ -62,6 +63,8 @@ function NodalArrows({ arrows, color }: { arrows: NodalArrow[]; color: string })
   const changed = useCameraChange()
   const filled = useRef<object | null>(null)
   const seenAnchor = useRef<Float32Array | null>(null)
+  const sym = useAppStore((s) => s.sceneStyle.symbolScale ?? 1)
+  const seenSym = useRef(sym)
   // Per segment endpoint: the anchor and its offset in pixels.
   const { anchor, px } = useMemo(() => {
     const anchor = new Float32Array(arrows.length * 18), px = new Float32Array(arrows.length * 18)
@@ -76,13 +79,14 @@ function NodalArrows({ arrows, color }: { arrows: NodalArrow[]; color: string })
     return { anchor, px }
   }, [arrows])
   useFrame((state) => {
-    if (!changed(state, filled.current !== lines || seenAnchor.current !== anchor)) return
+    if (!changed(state, filled.current !== lines || seenAnchor.current !== anchor || seenSym.current !== sym)) return
     filled.current = lines
     seenAnchor.current = anchor
+    seenSym.current = sym
     const tmp = new Vector3()
     write((buf) => {
       for (let i = 0; i < arrows.length; i++) {
-        const s = worldUnitsPerPixel(state.camera, tmp.set(...arrows[i].at), state.size.height)
+        const s = worldUnitsPerPixel(state.camera, tmp.set(...arrows[i].at), state.size.height) * sym
         for (let k = i * 18; k < i * 18 + 18; k++) buf[k] = anchor[k] + px[k] * s
       }
     })
@@ -149,7 +153,7 @@ function MemberLoadBoxes({ loads, ratioFor, offsetFor, refPoint, maxUnit, color,
 
 /** Renders nodal `load` and uniform `eleLoad` assignments from the patterns not hidden (Model entities, not a command history position). */
 const TOOLTIP_STYLE: React.CSSProperties = {
-  fontSize: 11, lineHeight: '15px', whiteSpace: 'pre', color: '#0f172a', background: 'rgba(255,255,255,0.95)', border: '1px solid #cbd5e1',
+  fontSize: 11, lineHeight: '15px', whiteSpace: 'pre', color: 'var(--popover-foreground)', background: 'var(--popover)', border: '1px solid var(--border)',
   borderRadius: 3, padding: '3px 6px', pointerEvents: 'none', userSelect: 'none', transform: 'translate(10px, -50%)',
 }
 
@@ -158,6 +162,7 @@ function ShellLoadContour({ loads, patterns, nodeMap, elementMap }: { loads: Map
   const setRange = useAppStore((s) => s.setShellLoadRange)
   const units = useUnits()
   const [hover, setHover] = useState<{ tag: number; point: [number, number, number] } | null>(null)
+  const map = useSceneStyle().contourMap
   const { geometry, owner, range } = useMemo(() => {
     let min = Infinity, max = -Infinity
     for (const q of loads.values()) { min = Math.min(min, q.magnitude); max = Math.max(max, q.magnitude) }
@@ -166,7 +171,7 @@ function ShellLoadContour({ loads, patterns, nodeMap, elementMap }: { loads: Map
       const ele = elementMap.get(tag)!, area = isArea(ele.eleType)
       const loops = (area ? areaLoops(ele) : [ele.nodes]).map((l) => l.map((n) => toVec3(nodeMap.get(n)?.coords ?? [])))
       const xyz = loops.flat()
-      const rgb = rampColor(max - min > 1e-12 * Math.max(1, max) ? (q.magnitude - min) / (max - min) : 0.5)
+      const rgb = rampColor(max - min > 1e-12 * Math.max(1, max) ? (q.magnitude - min) / (max - min) : 0.5, map)
       // A floor may be concave: triangulate its plan outline; an area (any plane, with openings) in its own plane; shells are convex, a fan does.
       const { u, v } = planeAxes(canonicalNormal(unit(newell(loops[0] as V3[]))))
       const flat = (p: number[]) => new Vector2(p[0] * u[0] + p[1] * u[1] + p[2] * u[2], p[0] * v[0] + p[1] * v[1] + p[2] * v[2])
@@ -181,10 +186,11 @@ function ShellLoadContour({ loads, patterns, nodeMap, elementMap }: { loads: Map
     geometry.setAttribute('color', new BufferAttribute(Float32Array.from(color), 3))
     geometry.computeBoundingSphere()
     return { geometry, owner, range: { min, max } }
-  }, [loads, nodeMap, elementMap])
+  }, [loads, nodeMap, elementMap, map])
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => { setRange(range); return () => setRange(null) }, [range, setRange])
 
+  const loadOpacity = useSceneStyle().opacities.loadFill
   const fmt = (v: number) => areaLoadText(units, v)
   const name = (id: number) => patterns.find((p) => p.id === id)?.name ?? `Pattern ${id}`
   const q = hover && loads.get(hover.tag)
@@ -196,7 +202,7 @@ function ShellLoadContour({ loads, patterns, nodeMap, elementMap }: { loads: Map
         onPointerMove={(e) => { if (e.faceIndex != null) setHover({ tag: owner[e.faceIndex], point: e.point.toArray() as [number, number, number] }) }}
         onPointerOut={() => setHover(null)}
       >
-        <meshBasicMaterial vertexColors side={DoubleSide} transparent opacity={0.85} depthWrite={false} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
+        <meshBasicMaterial vertexColors side={DoubleSide} transparent opacity={loadOpacity} depthWrite={false} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
       </mesh>
       {q && hover && (
         <Html position={hover.point} style={TOOLTIP_STYLE} zIndexRange={[20, 20]}>
@@ -219,10 +225,11 @@ export function LoadsLayer({ patterns, nodeMap, elementMap, geomTransfs, section
   showElement: boolean
   showValues: boolean
 }) {
+  const sceneColors = useSceneStyle().colors
   const data = useMemo(() => {
     const ids = patterns.map((p) => p.id).sort((x, y) => x - y)
     const visible = patterns.filter((p) => !hiddenPatterns.includes(p.id))
-    const colorOf = (pid: number) => patternColor(ids, pid)
+    const colorOf = (pid: number): string => patternColor(ids, pid, sceneColors)
 
     const memberLoads: MemberLoad[] = showElement ? visible.flatMap((p) => p.children.flatMap((c) => {
       if (c.kind !== 'eleLoad' || eleLoadKind(c.args) !== 'beam') return []
@@ -308,7 +315,7 @@ export function LoadsLayer({ patterns, nodeMap, elementMap, geomTransfs, section
       groups: colors.map((color) => ({ color, members: memberLoads.filter((l) => colorOf(l.pid) === color), nodal: nodal.filter((n) => n.color === color) })),
       ratioFor, offsetFor: (l: MemberLoad) => offsetByPattern.get(l.pid) ?? 0, refPoint, maxUnit,
     }
-  }, [patterns, hiddenPatterns, showElement, showNodal, showValues, elementMap, nodeMap, geomTransfs, ndm])
+  }, [patterns, hiddenPatterns, showElement, showNodal, showValues, elementMap, nodeMap, geomTransfs, ndm, sceneColors])
   // Shell pressure and self-weight: the shells coloured by their total area load, with the parts on hover.
   const shellLoads = useMemo(() => (showElement ? shellAreaLoads(patterns, hiddenPatterns, elementMap, nodeMap, sections) : new Map<number, ShellAreaLoad>()), [patterns, hiddenPatterns, elementMap, nodeMap, sections, showElement])
 

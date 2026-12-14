@@ -7,12 +7,12 @@ import { SHELL_MODIFIER_KEYS } from '@/app/lib/shellModifiers'
 import { compileAnalysisSequence, type CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
 import { orientProblem, readOrient } from '@/app/lib/orient'
 import { withLumpedBeamMass } from '@/app/lib/beamMass'
-import { withJoistElements } from '@/app/lib/joistElements'
+import { joistLabels, withJoistFloors } from '@/app/lib/joistFloors'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { pathSeries } from '@/app/lib/groundMotion'
 import { eleLoadKind, wallLoadSpec } from '@/app/lib/shells'
 import { diaphragmArgs, isDiaphragm } from '@/app/lib/diaphragms'
-import { floorLoadRows, isJoistFloor } from '@/app/lib/floors'
+import { isFloorAreaLoad, isJoistFloor } from '@/app/lib/floors'
 import { isShell } from '@/app/lib/commands/tables'
 import { studWallMemberLabels, studWallRecorders } from '@/app/lib/studBuilding'
 import { isStudWall, studWallArgs, studWallFrame, studWallLayoutProblems, unanchoredPierEnds, wallBaseNodes } from '@/app/lib/studWalls'
@@ -36,7 +36,7 @@ export interface CompileInputV1Result {
   rowLayout: RowLayout
 }
 
-export type RecorderPlanKind = 'disp' | 'vel' | 'accel' | 'reaction' | 'force' | 'shell' | 'studWall'
+export type RecorderPlanKind = 'disp' | 'vel' | 'accel' | 'reaction' | 'force' | 'shell' | 'studWall' | 'joistFloor'
 export interface RecorderPlan {
   recorderId: string
   kind: RecorderPlanKind
@@ -103,10 +103,12 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   model = meshed.model
   for (const p of meshed.problems) diagnostics.push({ severity: p.severity, message: p.message, commandIndex: -1 })
   try { model = withLumpedBeamMass(model) } catch (e) { return fail(e instanceof Error ? e.message : String(e)) }
-  // Joist floors in elements mode: their joists as beam-columns tied to their supports, their area loads as beam loads.
-  const joisted = withJoistElements(model)
+  // Joist floors: Carapace `joistFloors` rows bearing on wall tops and beams (split where joists cross them), with nodes for walls
+  // standing on the joists (`lib/joistFloors.ts`).
+  const joisted = withJoistFloors(model)
   model = joisted.model
   for (const p of joisted.problems) diagnostics.push({ severity: p.severity, message: p.message, commandIndex: -1 })
+  const floorRows = new Map(joisted.floors.map((r) => [r.floor, r]))
   const { ndm, ndf } = model.config!
   if (!((ndm === 2 && ndf === 3) || (ndm === 3 && ndf === 6))) {
     return fail(`Only 2D (ndm=2, ndf=3) and 3D (ndm=3, ndf=6) models are supported by Carapace — this model is ndm=${ndm}, ndf=${ndf}.`)
@@ -214,6 +216,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   // A bearing wall's out-of-plane ties (each bottom node and the base nodes it interpolates), for `unheldWallNodes`.
   const planTies = new Map<number, number[]>()
   const diaphragms: W.DiaphragmSpec[] = []
+  const joistFloors: W.JoistFloorSpec[] = []
   const resolveSection = (secTag: number, context: string): number => {
     const idx = sectionIndex.get(secTag)
     if (idx === undefined) {
@@ -387,8 +390,11 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
       if (free.length) diagnostics.push({ severity: 'warning', message: `${ctx}: no hold-down at pier end${free.length > 1 ? 's' : ''} x = ${free.map((x) => Number(x.toPrecision(6))).join(', ')} (nothing but the wall uses the bottom node there)`, commandIndex: -1 })
       elementRefs.set(ele.id, { kind: 'studWall', index: studWalls.push(row) - 1 })
     } else if (isJoistFloor(ele.eleType)) {
-      // Load-only: a joist floor has no stiffness; its floor loads become transfer rows below.
-      if (ele.nodes.length < 3) diagnostics.push({ severity: 'error', message: `Joist floor ${ele.id}: needs at least three nodes`, commandIndex: -1 })
+      // Carapace's JoistFloor element (`lib/joistFloors.ts` derived its support lines and standing nodes; problems reported above).
+      const row = floorRows.get(ele.id), ctx = `Joist floor ${ele.id}`
+      if (!row) continue
+      const supports = row.supports.map((line) => line.map((id) => resolveNode(id, ctx)))
+      elementRefs.set(ele.id, { kind: 'joistFloor', index: joistFloors.push({ ...row.spec, supports, ...(row.standing.length ? { standing: row.standing.map((id) => resolveNode(id, ctx)) } : {}) }) - 1 })
     } else if (isDiaphragm(ele.eleType)) {
       const ctx = `Diaphragm ${ele.id}`
       const { layout } = diaphragmArgs(ele.args)
@@ -556,32 +562,18 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
       }
     }
   }
-  // Floor loads: a pattern-owned one-way floor whose reactions load its support walls (Carapace expands it at decode time).
-  const floorLoads: W.FloorTransferSpec[] = []
+  // Floor loads: a joist floor's area load, one floor pressure on its element (Carapace lays out the joists and loads the supports).
   for (const id of patternIds) {
     for (const child of model.patterns.get(id)!.children) {
       if (child.kind !== 'floorLoad') continue
-      const { rows, problems, wallLines, nodal } = floorLoadRows(model, child)
-      for (const p of problems) diagnostics.push({ severity: p.severity, message: `Floor load in pattern ${id}: ${p.message}`, commandIndex: -1 })
-      // Strips that bear on a beam are solved in PySees: their wall shares as top-line wall loads, their beam shares as nodal loads.
-      const pIdx = patternIndex.get(id)!, stage = claimedStage.get(id) ?? firstStaticWire
-      for (const l of wallLines) {
-        const ref = elementRefs.get(l.wall)
-        if (ref?.kind !== 'studWall') { diagnostics.push({ severity: 'error', message: `Floor load in pattern ${id}: support ${l.wall} is not a stud wall`, commandIndex: -1 }); continue }
-        elementLoads.pattern.push(pIdx); elementLoads.elementKind.push('studWall'); elementLoads.elementIndex.push(ref.index); elementLoads.stage.push(stage)
-        elementLoads.load.push({ kind: 'wallLoad', load: { kind: 'topLine', x0: l.x0, x1: l.x1, wx0: 0, wx1: 0, wy0: -l.q, wy1: -l.q } })
+      if (!isFloorAreaLoad(child) || !isJoistFloor(model.elements.get(Number(child.args.floor))?.eleType ?? '')) {
+        diagnostics.push({ severity: 'error', message: `Floor load in pattern ${id}: it must name a joist floor`, commandIndex: -1 }); continue
       }
-      for (const n of nodal) {
-        nodalLoads.pattern.push(pIdx); nodalLoads.node.push(resolveNode(n.node, `Floor load in pattern ${id}`)); nodalLoads.dof.push(ndm - 1); nodalLoads.value.push(-n.fz); nodalLoads.stage.push(stage)
-      }
-      for (const a of rows) {
-        const supports = a.supports.map((sup) => {
-          const ref = elementRefs.get(sup.wall)
-          if (ref?.kind !== 'studWall') diagnostics.push({ severity: 'error', message: `Floor load in pattern ${id}: support ${sup.wall} is not a stud wall`, commandIndex: -1 })
-          return { ...sup, wall: { kind: 'studWall' as const, index: ref?.index ?? NO_INDEX } }
-        })
-        floorLoads.push({ bounds: a.bounds, continuity: a.continuity, loads: a.loads as W.FloorTransferLoadSpec[], pattern: patternIndex.get(id)!, supports })
-      }
+      const ref = elementRefs.get(Number(child.args.floor))
+      if (ref?.kind !== 'joistFloor') continue // the floor's own problem is already reported
+      const pressure = (child.args.loads as { w: number }[]).reduce((sum, l) => sum + l.w, 0)
+      elementLoads.pattern.push(patternIndex.get(id)!); elementLoads.elementKind.push('joistFloor'); elementLoads.elementIndex.push(ref.index)
+      elementLoads.load.push({ kind: 'floorPressure', pressure }); elementLoads.stage.push(claimedStage.get(id) ?? firstStaticWire)
     }
   }
   // Carapace replaces a nodal load given twice for one pattern, node and DOF (OpenSees adds them): sum the rows first.
@@ -595,7 +587,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     })
     Object.assign(nodalLoads, merged)
   }
-  if ((nodalLoads.node.length || elementLoads.pattern.length || floorLoads.length) && sequence.stages.length === 0) {
+  if ((nodalLoads.node.length || elementLoads.pattern.length) && sequence.stages.length === 0) {
     diagnostics.push({ severity: 'error', message: 'Model has loads but the analysis sequence has no stages', commandIndex: -1 })
   }
 
@@ -663,7 +655,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   const group = (kind: W.ElementKind) => groups.get(kind) ?? groups.set(kind, { force: { rows: [], at: [] }, load: { rows: [], at: [] }, shell: { rows: [], at: [] } }).get(kind)!
   // An element the compiler skipped already produced its own "not yet supported" warning. Stud walls and diaphragms have no end forces
   // (walls record their own resultants below).
-  const recordedRefs = recordedElementTags.flatMap((tag) => { const ref = elementRefs.get(tag); return ref && ref.kind !== 'studWall' && ref.kind !== 'diaphragm' ? [{ tag, ...ref }] : [] })
+  const recordedRefs = recordedElementTags.flatMap((tag) => { const ref = elementRefs.get(tag); return ref && ref.kind !== 'studWall' && ref.kind !== 'diaphragm' && ref.kind !== 'joistFloor' ? [{ tag, ...ref }] : [] })
   for (const { tag, kind, index } of recordedRefs) {
     const loaded = loadedElementTags.has(tag) && kind !== 'shell3' && kind !== 'shellT3' && kind !== 'shell4'
     const labels = forceLabels(kind)
@@ -700,6 +692,14 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     bulk({ table: 'elements', elementKind: 'studWall', quantity: 'memberForce', rows: [ref.index] }, [at + labels.length], members.length)
   }
 
+  // Every joist floor records its joists (one bulk recorder per floor: floors differ in joist count), read by `readJoists`.
+  if (stages.length) for (const ele of model.elements.values()) {
+    const ref = elementRefs.get(ele.id), row = floorRows.get(ele.id)
+    if (ref?.kind !== 'joistFloor' || !row) continue
+    const labels = joistLabels(row)
+    bulk({ table: 'elements', elementKind: 'joistFloor', quantity: 'joists', rows: [ref.index] }, [plan('joistFloor', ele.id, labels)], labels.length)
+  }
+
   if (diagnostics.some((d) => d.severity === 'error')) return { input: null, diagnostics, recordedNodeTags: [], dofsPerNode: 0, recorderPlans: [], nodeTags: [], rowLayout: rowLayout(0, []) }
 
   const input: W.CarapaceInputV1 = {
@@ -719,7 +719,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     elementLoads,
     ...(studWalls.length ? { studWalls } : {}),
     ...(diaphragms.length ? { diaphragms } : {}),
-    ...(floorLoads.length ? { floorLoads } : {}),
+    ...(joistFloors.length ? { joistFloors } : {}),
     sequence: { stages, recorders },
   }
   return { input, diagnostics, recordedNodeTags, dofsPerNode, recorderPlans, nodeTags: nodeIds, rowLayout: rowLayout(width, columns) }

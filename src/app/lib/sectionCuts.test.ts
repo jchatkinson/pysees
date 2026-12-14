@@ -13,7 +13,7 @@ type V3 = [number, number, number]
 function setup(f: Fixture) {
   const run = runCarapace(f.model, f.history)
   expect(run.error).toBeNull()
-  const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map() }
+  const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map(), joistFloor: new Map() }
   for (const p of run.compile.recorderPlans) columns[p.kind as keyof RunLayout['columns']]?.set(p.targetTag, { offset: 1 + p.columnOffset, labels: p.componentLayout })
   const layout = { columns } as RunLayout
   const row = Float64Array.from([0, ...run.columns.map((c) => c.at(-1)!)])

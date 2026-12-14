@@ -1,4 +1,4 @@
-import type { ElementEntity, Model, PatternEntity } from '@/app/types/model'
+import type { ElementEntity, LoadAssignment, Model, PatternEntity } from '@/app/types/model'
 import type { SchemaContext } from '@/app/types/schema'
 import { getSchemaForFn } from '@/app/lib/commandSchemas'
 import { encodeArgs } from '@/app/lib/commands/grammar'
@@ -9,7 +9,8 @@ import type { Vec3 } from '@/app/lib/memberFrame'
 import { directive } from '@/app/lib/project/annotations'
 import { readShellModifiers, sectionNeedsShear, shellModifiersExport, type ShellModifiers } from '@/app/lib/shellModifiers'
 import { isStudWall } from '@/app/lib/studWalls'
-import { floorLoadNodal, studWallExport, wallLoadNodal } from '@/app/lib/studWallExport'
+import { studWallExport, wallLoadNodal } from '@/app/lib/studWallExport'
+import { floorJoistLoads } from '@/app/lib/joistElements'
 import { isDiaphragm } from '@/app/lib/diaphragms'
 import { isJoistFloor } from '@/app/lib/floors'
 import { isArea } from '@/app/lib/areas'
@@ -126,7 +127,7 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
   const enclosed: Call[] = []
   // The executable calls of a load (pressure and DKGT self-weight are in `expanded`).
   const plain = (child: PatternEntity['children'][number]): Call[] => {
-    if (child.kind === 'floorLoad' || (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'wall')) return model ? (child.kind === 'floorLoad' ? floorLoadNodal(model, child) : wallLoadNodal(model, child)) : []
+    if (child.kind === 'floorLoad' || (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'wall')) return model ? (child.kind === 'floorLoad' ? floorLoadCalls(model, child, ctx) : wallLoadNodal(model, child)) : []
     if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'pressure') return []
     if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'selfWeight') {
       const a = child.args as { eleTags: number[]; bx: number; by: number; bz: number }
@@ -138,9 +139,10 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
   call.body = pattern.children.flatMap((child, index): Call[] => {
     const auth = authored?.children[index]
     if (annotate && auth && JSON.stringify(auth) !== JSON.stringify(child)) { authoredShell.push({ index, child: auth }); enclosed.push(...plain(child)); return [] }
-    // A floor or wall load (Carapace-only) is written as its reactions / nodal equivalent on the support walls; a project keeps the authored load in the generated block.
+    // A floor load (Carapace-only) is written as uniform loads on the floor's joists, a wall load as its nodal equivalent on the wall's top
+    // nodes; a project keeps the authored load in the generated block.
     if (child.kind === 'floorLoad' || (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'wall')) {
-      const nodal = model ? (child.kind === 'floorLoad' ? floorLoadNodal(model, child) : wallLoadNodal(model, child)) : []
+      const nodal = model ? (child.kind === 'floorLoad' ? floorLoadCalls(model, child, ctx) : wallLoadNodal(model, child)) : []
       if (annotate) { authoredShell.push({ index, child }); enclosed.push(...nodal); return [] }
       return nodal
     }
@@ -171,6 +173,14 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
     else call.comment = pattern.name.replace(/[\r\n]+/g, ' ')
   }
   return call
+}
+
+/** A joist floor's area load as `beamUniform` loads on its joists (`withJoistElements`: each group's load per unit pressure × the pressure). */
+function floorLoadCalls(model: Model, child: LoadAssignment, ctx: SchemaContext): Call[] {
+  const floor = Number(child.args.floor), groups = floorJoistLoads(model.elements.get(floor))
+  const w = (child.args.loads as { w: number }[] | undefined ?? []).reduce((sum, l) => sum + l.w, 0)
+  if (!groups) return [{ fn: '#', args: [`WARNING: floor load on joist floor ${floor} left out: the floor has no joists to carry it (see the errors at the top)`] }]
+  return groups.map((g) => encodeChild({ kind: 'eleLoad', args: { eleTags: g.eleTags, wy: 0, wz: -g.q * w, wx: 0 } }, ctx))
 }
 
 /** The model as commands in a dependency-safe order, with the patterns in `deferredPatterns` left out (declared later, at the stage that claims them). */
@@ -237,11 +247,13 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
   const derivedOwners = new Set([...model.elements.values()].filter(isMeshPiece).map(meshOwner))
   for (const e of byId(model.elements)) {
     if (isStudWall(e.eleType) || isDiaphragm(e.eleType) || isJoistFloor(e.eleType)) {
-      // A joist floor has no OpenSees counterpart (its loads are exported as wall reactions); a project keeps it in a generated block.
+      // A joist floor has no OpenSees counterpart (it is written as its joists); a project keeps it, as authored, in a generated block.
       const shells = studWalls?.walls.get(e.id) ?? []
-      calls.push(...(annotate ? generated({ kind: 'carapaceOnly', writes: [{ kind: 'element', entity: e }] }, shells) : shells))
+      calls.push(...(annotate ? generated({ kind: 'carapaceOnly', writes: [{ kind: 'element', entity: annotate.authored.elements.get(e.id) ?? e }] }, shells) : shells))
       continue
     }
+    // An element the export adds (a joist floor's joists): made again at export.
+    if (annotate && !annotate.authored.elements.has(e.id) && !isMeshPiece(e)) { calls.push(...generated({ kind: 'autoMesh', writes: [] }, elementCalls(e, ctx).calls)); continue }
     // An area object, or a member split where it meets one or with soil springs: its pieces in one block, headed by the object as authored.
     const owner = meshOwner(e), object = annotate?.authored.elements.get(owner)
     if (annotate && object && (isArea(object.eleType) || derivedOwners.has(owner))) {
@@ -292,6 +304,8 @@ function encodeRest(model: Model, calls: Call[], ctx: SchemaContext, deferredPat
   }
   for (const mp of byId(model.mpConstraints)) {
     const call = schemaCall(mp.kind, undefined, mp.args, ctx)
+    // One the export adds (a joist's tie, joist nodes in a rigid diaphragm): made again at export.
+    if (annotate && !annotate.authored.mpConstraints.has(mp.id)) { calls.push(...generated({ kind: 'autoMesh', writes: [] }, [call])); continue }
     if (annotate) call.before = [directive('entity', { kind: 'mpConstraint', id: mp.id })]
     calls.push(call)
   }

@@ -1,5 +1,6 @@
 import { useUnits } from '@/app/lib/units/useUnits'
-import { RAMP_CSS } from '@/app/lib/shellContour'
+import { rampCss } from '@/app/lib/shellContour'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { areaLoadText, areaLoadUnit } from '@/app/components/r3f/utils'
 import { useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
@@ -46,12 +47,13 @@ function ViewLabel() {
 function ShellLoadLegend() {
   const range = useAppStore((s) => s.shellLoadRange)
   const units = useUnits()
+  const map = useSceneStyle().contourMap
   if (!range) return null
   const fmt = (v: number) => areaLoadText(units, v, false)
   return (
     <div className="absolute left-2 bottom-2 z-30 pointer-events-none w-44 rounded-sm border bg-background/90 px-2 py-1 text-[10px]">
       <div className="mb-1 font-medium">Shell load{units.active ? ` (${areaLoadUnit(units)})` : ''}</div>
-      <div className="h-2 w-full rounded-sm" style={{ background: RAMP_CSS }} />
+      <div className="h-2 w-full rounded-sm" style={{ background: rampCss(map) }} />
       <div className="mt-0.5 flex justify-between text-muted-foreground"><span>{fmt(range.min)}</span><span>hover a shell</span><span>{fmt(range.max)}</span></div>
     </div>
   )

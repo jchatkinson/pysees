@@ -1,4 +1,4 @@
-import type { FloorTransferSpec, WallChordSpec, WallLayoutSpec, WallShearLawSpec } from '@/app/carapace/wasm/carapace_wasm'
+import type { WallChordSpec, WallLayoutSpec, WallShearLawSpec } from '@/app/carapace/wasm/carapace_wasm'
 import type { ModelWrite } from '@/app/lib/modelWrite'
 import type { ElementEntity, Model } from '@/app/types/model'
 import { wallPiers } from '@/app/lib/studBuilding'
@@ -7,8 +7,6 @@ import { applyFraming, guessFraming, lumberScale, type OpeningFraming, type Wall
 
 /** A `studWall` element's args: its layout and, for each node after the four corners, the chord and wall-local x of that station. */
 export interface StudWallArgs { label?: string; layout: WallLayoutSpec; stations: { chord: WallChordSpec; x: number }[]; /** Members as lumber (PySees only; the layout's EA / EI are computed from it). */ framing?: WallFraming }
-/** A `floorLoad` pattern child: a one-way floor whose reactions load its support walls (Carapace's `floorLoads` row, walls by element id). */
-export interface FloorLoadArgs extends Omit<FloorTransferSpec, 'pattern' | 'supports'> { supports: (Omit<FloorTransferSpec['supports'][number], 'wall'> & { wall: number })[] }
 
 export const isStudWall = (eleType: string) => eleType === 'studWall'
 export const studWallArgs = (args: Record<string, unknown>) => args as unknown as StudWallArgs
@@ -131,6 +129,7 @@ export function wallBaseNodes(model: Pick<Model, 'nodes' | 'elements' | 'fixes'>
       ;[w.nodes[2], w.nodes[3], ...wa.stations.flatMap((s, i) => (s.chord === 'top' ? [w.nodes[4 + i]] : []))].forEach((n) => { candidates.add(n); if (same) inPlane.add(n) })
     }
     else if (/BeamColumn$/i.test(w.eleType) || /^truss$/i.test(w.eleType)) w.nodes.forEach((n) => candidates.add(n))
+    else if (w.eleType === 'joistFloor' && Array.isArray(w.args.standing)) (w.args.standing as number[]).forEach((n) => candidates.add(n)) // derived, `lib/joistFloors.ts`
   }
   const on: { x: number; node: number }[] = []
   for (const id of candidates) {

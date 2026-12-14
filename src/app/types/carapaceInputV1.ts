@@ -69,10 +69,10 @@ export type TimeSeriesSpec = { kind: 'constant' } | { kind: 'linear'; slope: num
 export interface LoadPatternTable { series: TimeSeriesSpec[]; scaleFactor: number[] }
 export interface NodalLoadTable { pattern: number[]; node: number[]; dof: number[]; value: number[]; stage: number[] }
 
-export type ElementKind = 'truss' | 'elasticBeamColumn2d' | 'elasticBeamColumn3d' | 'dispBeamColumn2d' | 'dispBeamColumn3d' | 'forceBeamColumn2d' | 'forceBeamColumn3d' | 'zeroLength' | 'zeroLengthSection' | 'tri3' | 'quad4' | 'shell3' | 'shellT3' | 'shell4' | 'studWall' | 'diaphragm'
+export type ElementKind = 'truss' | 'elasticBeamColumn2d' | 'elasticBeamColumn3d' | 'dispBeamColumn2d' | 'dispBeamColumn3d' | 'forceBeamColumn2d' | 'forceBeamColumn3d' | 'zeroLength' | 'zeroLengthSection' | 'tri3' | 'quad4' | 'shell3' | 'shellT3' | 'shell4' | 'studWall' | 'diaphragm' | 'joistFloor'
 /** Uniform load per length in the element's local axes: `wx` along the member, `wy` (and, in 3D, `wz`) transverse.
  * Shells take a pressure per area along the local normal, or a body acceleration in global axes (force per area `rho h b`). */
-export type ElementLoadSpec = { kind: 'uniform'; wx: number; wy: number; wz?: number } | { kind: 'shellPressure'; pressure: number } | { kind: 'shellBody'; bx: number; by: number; bz: number } | { kind: 'wallLoad'; load: WallLoadSpec }
+export type ElementLoadSpec = { kind: 'uniform'; wx: number; wy: number; wz?: number } | { kind: 'shellPressure'; pressure: number } | { kind: 'shellBody'; bx: number; by: number; bz: number } | { kind: 'wallLoad'; load: WallLoadSpec } | { kind: 'floorPressure'; pressure: number }
 export interface ElementLoadTable { pattern: number[]; elementKind: ElementKind[]; elementIndex: number[]; load: ElementLoadSpec[]; stage: number[] }
 
 export type MaterialSpec =
@@ -136,7 +136,7 @@ export type RecorderSpecWire =
   /** A whole node or element table (or the `rows` of it, in that order) per step, as one flat Float64Array: row, then Gauss point, then component. */
   | { response: 'bulk'; table: 'nodes' | 'elements'; quantity: BulkQuantity; elementKind?: ElementKind; rows?: number[] }
 /** `nodes`: displacement, reaction, velocity, acceleration (ndf each). `elements`: endForce (the elementForce components), load (wx, wy(, wz)), stress / strain (shell resultants per Gauss point). */
-export type BulkQuantity = 'displacement' | 'reaction' | 'velocity' | 'acceleration' | 'endForce' | 'load' | 'stress' | 'strain' | 'memberForce'
+export type BulkQuantity = 'displacement' | 'reaction' | 'velocity' | 'acceleration' | 'endForce' | 'load' | 'stress' | 'strain' | 'memberForce' | 'joists'
 export interface SequenceSpec { stages: StageSpec[]; recorders: RecorderSpecWire[] }
 
 export interface BuildingSpec { storeys: StoreySpec[]; foundationAnchorage: AnchorageSpec; diaphragm: DiaphragmKind; combination?: [number, number, number, number, number, number, number, number] }
@@ -155,6 +155,9 @@ export interface FloorZoneSpec { depth: number; ga: number; rimEa: number }
 export interface StudWallSpec { corners: [number, number, number, number]; stations: { chord: 'top' | 'bottom' | 'base'; x: number; node: number }[]; layout: WallLayoutSpec }
 export type StudWallTable = StudWallSpec[]
 /** A flexible diaphragm (3D): grid nodes `i + j * u.length` (`nodes` indices) and their layout; see `lib/diaphragms.ts`. */
+/** A joist floor (Carapace `JoistFloor`): outline in plan, joists at `angle` (degrees) and `spacing`, bearing on `supports` (node rows in
+ * order along straight lines at `level`), carrying `standing` nodes (`elements` only, on joist lines). Loads: `floorPressure`. */
+export interface JoistFloorSpec { up: number; outline: [number, number][]; level: number; angle: number; spacing: number; ei: number; continuity: FloorContinuitySpec; joists: 'static' | 'elements'; supports: number[][]; standing?: number[] }
 export interface DiaphragmSpec { nodes: number[]; layout: { u: number[]; v: number[]; level: number; bays: (WallShearLawSpec | undefined)[]; eaU: number[]; eaV: number[] } }
 /** A one-way floor in a load pattern whose reactions load its support walls (`s` along the span, `t` across). */
 export interface FloorTransferSpec { bounds: [number, number, number, number]; continuity: FloorContinuitySpec; pattern: number; loads: FloorTransferLoadSpec[]; supports: { s: number; t0: number; t1: number; wall: { kind: 'studWall'; index: number }; xAtT0: number; reversed: boolean }[] }
@@ -200,6 +203,7 @@ export interface CarapaceInputV1 {
   elementLoads?: ElementLoadTable
   studWalls?: StudWallTable
   diaphragms?: DiaphragmSpec[]
+  joistFloors?: JoistFloorSpec[]
   floorLoads?: FloorTransferSpec[]
   sequence: SequenceSpec
 }

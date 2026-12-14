@@ -33,6 +33,10 @@ const constraintsOp = (model: Model) => ops('constraints', [model.mpConstraints.
 /** A bearing stud wall exports as shells tied to what it stands on by equalDOFs (`studWallExport`). */
 const hasBearingWall = (model: Model) => [...model.elements.values()].some((e) => e.eleType === 'studWall' && (e.args.layout as { bearing?: unknown } | undefined)?.bearing)
 
+/** BandGeneral, or UmfPack (sparse) for a model with joist floors written out as joists: joists tying wall to wall widen RCM's band so
+ * far that a banded solve of a small building takes minutes. */
+const systemOp = (model: Model) => ops('system', [[...model.elements.values()].some((e) => typeof e.args.joistOf === 'number') ? 'UmfPack' : 'BandGeneral'])
+
 const ALGORITHM_OPTIONS = ['Newton', 'ModifiedNewton', 'KrylovNewton', 'NewtonLineSearch', 'Linear']
 const ALGORITHM_KINDS: Record<string, AlgorithmKind> = {
   Newton: 'newton-raphson', ModifiedNewton: 'modified-newton', KrylovNewton: 'krylov-newton', NewtonLineSearch: 'newton-line-search', Linear: 'linear',
@@ -155,7 +159,7 @@ const runGravityAnalysis: AnalysisBlockDef = {
     return [
       constraintsOp(model),
       ops('numberer', ['RCM']),
-      ops('system', ['BandGeneral']),
+      systemOp(model),
       ...convergenceOps(params),
       ops('integrator', ['LoadControl', 1 / steps]),
       ops('analysis', ['Static']),
@@ -197,7 +201,7 @@ const runPushoverAnalysis: AnalysisBlockDef = {
     return [
       constraintsOp(model),
       ops('numberer', ['RCM']),
-      ops('system', ['BandGeneral']),
+      systemOp(model),
       ...convergenceOps(params),
       ops('integrator', ['DisplacementControl', nodeTag, dof, increment]),
       ops('analysis', ['Static']),
@@ -254,7 +258,7 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
   build: (params, model) => [
     constraintsOp(model),
     ops('numberer', ['RCM']),
-    ops('system', ['BandGeneral']),
+    systemOp(model),
     ...convergenceOps(params),
     ops('setTime', [0]),
     ...(params.dampingMode === 'Modal periods'
@@ -286,7 +290,7 @@ const runEigenAnalysis: AnalysisBlockDef = {
   build: (params, model) => [
     constraintsOp(model),
     ops('numberer', ['RCM']),
-    ops('system', ['BandGeneral']),
+    systemOp(model),
     ops('eigen', [Math.max(1, Math.trunc(Number(params.modes) || 3))]),
   ],
   toStage: (params) => ({ kind: 'modal', id: 'eigen', modes: Math.max(1, Math.trunc(Number(params.modes) || 3)) }),
@@ -330,7 +334,7 @@ const runResponseSpectrum: AnalysisBlockDef = {
     return [
       constraintsOp(model),
       ops('numberer', ['RCM']),
-      ops('system', ['BandGeneral']),
+      systemOp(model),
       ops('algorithm', ['Linear']),
       ops('integrator', ['LoadControl', 0.0]),
       ops('analysis', ['Static']),

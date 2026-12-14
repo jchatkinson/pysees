@@ -1,4 +1,6 @@
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/app/components/ui/resizable'
+import { useEffect } from 'react'
+import { UI_THEMES } from '@/app/lib/sceneStyle'
 import { Ribbon } from '@/app/components/ribbon/Ribbon'
 import { ActionBar } from '@/app/components/ActionBar'
 import { ModelPanel } from '@/app/components/ModelPanel'
@@ -20,6 +22,7 @@ import { EditDialog } from '@/app/components/EditDialog'
 import { CommandPalette } from '@/app/components/ribbon/CommandPalette'
 import { FileDialogs } from '@/app/components/ribbon/FileDialogs'
 import { ShortcutsDialog } from '@/app/components/ribbon/ShortcutsDialog'
+import { SceneStyleDialog } from '@/app/components/SceneStyleDialog'
 import { MaterialDialog } from '@/app/components/MaterialDialog'
 import { SectionDialog } from '@/app/components/sections/SectionDialog'
 import { Button } from '@/app/components/ui/button'
@@ -78,7 +81,19 @@ function RightPanel() {
   )
 }
 
+/** View › Appearance's interface theme (`lib/sceneStyle.ts` `UI_THEMES`) on the page root while the studio is open; the marketing pages stay light. */
+function useUiTheme() {
+  const id = useAppStore((s) => s.sceneStyle.ui ?? 'light')
+  useEffect(() => {
+    const t = UI_THEMES[id] ?? UI_THEMES.light, root = document.documentElement
+    root.classList.toggle('dark', t.dark)
+    for (const [k, v] of Object.entries(t.vars)) root.style.setProperty(k, v)
+    return () => { root.classList.remove('dark'); for (const k of Object.keys(t.vars)) root.style.removeProperty(k) }
+  }, [id])
+}
+
 export function AppShell() {
+  useUiTheme()
   return (
     <div className="flex flex-col h-screen overflow-hidden">
       <InitModal />
@@ -93,6 +108,7 @@ export function AppShell() {
       <CommandPalette />
       <FileDialogs />
       <ShortcutsDialog />
+      <SceneStyleDialog />
       <MaterialDialog />
       <SectionDialog />
       <Ribbon />

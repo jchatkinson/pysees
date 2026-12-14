@@ -6,7 +6,7 @@ import { modelFromWrites } from '@/app/lib/commands/testkit'
 import { runCarapace } from '@/app/lib/commands/carapaceRunner'
 import { rowhouseAreas, rowhouseTemplate, ROWHOUSE_LOADS } from '@/app/lib/rowhouseTemplate'
 import { studWallArgs, unanchoredPierEnds, wallBaseNodes } from '@/app/lib/studWalls'
-import { floorTakedown } from '@/app/lib/floors'
+import { joistFloorBearing } from '@/app/lib/joistFloors'
 import { withJoistElements } from '@/app/lib/joistElements'
 import { exportScript } from '@/app/lib/exportScript'
 import type { Model } from '@/app/types/model'
@@ -69,8 +69,7 @@ describe('BC Rowhouse template', () => {
     const { model } = make()
     for (const f of [...model.elements.values()].filter((e) => e.eleType === 'joistFloor')) {
       // One pattern at 1 N/mm²: the walls' share adds up to the floor's area.
-      const shares = floorTakedown(model, f.id, new Map([[1, 1]]))
-      const total = [...shares.values()].reduce((s, m) => s + [...m.values()].reduce((a, v) => a + v, 0), 0)
+      const total = [...joistFloorBearing(model, f.id).takedown.values()].reduce((s, v) => s + v, 0)
       const area = Math.abs(f.nodes.map((n) => model.nodes.get(n)!.coords).reduce((a, p, i, ps) => { const q = ps[(i + 1) % ps.length]; return a + p[0] * q[1] - q[0] * p[1] }, 0) / 2)
       expect(total / area, String(f.args.label)).toBeCloseTo(1, 2)
     }

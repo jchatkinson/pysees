@@ -1,4 +1,5 @@
 import { objectOf } from '@/app/lib/analysisModel'
+import { readSceneStyle, SCENE_STYLE_KEY, type SceneStyleOverrides } from '@/app/lib/sceneStyle'
 import type { StudWallTemplate } from '@/app/lib/studWalls'
 import { create } from 'zustand'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
@@ -84,6 +85,12 @@ export interface AppStore {
   /** The user's shortcut changes (command id → chords; `components/ribbon/keymap.ts`), kept in this browser. */
   userKeymap: Record<string, string[]>
   setUserKeymap: (map: Record<string, string[]>) => void
+  /** The user's scene colours, opacities and text size (`lib/sceneStyle.ts`; only changes from the defaults), kept in this browser. */
+  sceneStyle: SceneStyleOverrides
+  setSceneStyle: (style: SceneStyleOverrides) => void
+  /** View › Appearance. */
+  sceneStyleOpen: boolean
+  setSceneStyleOpen: (open: boolean) => void
   analysisHistory: AnalysisHistory
   gridlines: GridlineEntity[]
   /** Results with |value| below this display as a plain 0 instead of scientific notation. */
@@ -657,6 +664,10 @@ export const useAppStore = create<AppStore>((set, get) => {
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   userKeymap: readKeymap(),
   setUserKeymap: (userKeymap) => { try { localStorage.setItem(KEYMAP_KEY, JSON.stringify(userKeymap)) } catch { /* storage unavailable */ } set({ userKeymap }) },
+  sceneStyle: readSceneStyle(),
+  setSceneStyle: (sceneStyle) => { try { localStorage.setItem(SCENE_STYLE_KEY, JSON.stringify(sceneStyle)) } catch { /* storage unavailable */ } set({ sceneStyle }) },
+  sceneStyleOpen: false,
+  setSceneStyleOpen: (sceneStyleOpen) => set({ sceneStyleOpen }),
   setActiveSavedPlotId: (activeSavedPlotId) => set({ activeSavedPlotId }),
   runOp: (id, params) => {
     const s = get()

@@ -34,7 +34,7 @@ export function openseesTables(model: Model, files: Record<string, string>): Ope
 
 /** OpenSees' column for component `j` of a Carapace recorder plan, or undefined when OpenSees records no such value. */
 export function openseesColumn(t: OpenSeesTables, plan: RecorderPlan, j: number): number[] | undefined {
-  if (plan.kind === 'studWall') return undefined
+  if (plan.kind === 'studWall' || plan.kind === 'joistFloor') return undefined
   if (plan.kind === 'shell' || plan.kind === 'force') {
     // Shells: OpenSees' `stresses` response, 8 resultants per Gauss point, point after point, element after element.
     // Beams/trusses: Carapace appends the element's load components after its force columns; OpenSees has no such columns.
@@ -65,7 +65,7 @@ export function compareRuns(model: Model, run: CarapaceRun, files: Record<string
   const dynamicRows = transientRows(run)
   const compared = zero(), scale = zero(), maxAbs = zero()
   for (const plan of run.compile.recorderPlans) {
-    if (plan.kind === 'studWall') continue
+    if (plan.kind === 'studWall' || plan.kind === 'joistFloor') continue
     const quantity = plan.kind
     plan.componentLayout.forEach((_label, j) => {
       let mine = run.columns[plan.columnOffset + j]

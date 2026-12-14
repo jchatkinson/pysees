@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { resultUnit, withUnit } from '@/app/lib/units/resultUnits'
+import { useUnits } from '@/app/lib/units/useUnits'
 import { Pause, Play } from 'lucide-react'
 import { Button } from '@/app/components/ui/button'
 import { Checkbox } from '@/app/components/ui/checkbox'
@@ -16,8 +18,10 @@ import { modeFrequencyHz, modePeriod, modeTimingText, modeTranslationPeak } from
 import { autoModeScale, autoScale, modelMetrics, extentKinds } from '@/app/lib/resultsScale'
 import type { RunExtents } from '@/app/types/resultsStorage'
 import type { ScaleKey } from '@/app/types/resultsView'
-import { CONTOUR_QUANTITIES, RAMP_CSS, SHELL_RESULTANT_LABELS, type ContourQuantity } from '@/app/lib/shellContour'
+import { contourLevels, CONTOUR_QUANTITIES, rampCss, SHELL_RESULTANT_LABELS, type ContourQuantity } from '@/app/lib/shellContour'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { StudWallResults } from '@/app/components/StudWallResults'
+import { JoistFloorResults } from '@/app/components/JoistFloorResults'
 
 const DIRECTIONS = ['UX', 'UY', 'UZ']
 /** The scale field: an input, not a result, so it keeps a fixed 4 figures. */
@@ -48,9 +52,15 @@ export function ResultsDisplaySettings() {
   const set = useAppStore((s) => s.setResultsView)
   const model = useAppStore((s) => s.model)
   const contourRange = useAppStore((s) => s.contourRange)
+  const { contourMap } = useSceneStyle()
   const digits = useAppStore((s) => s.numberFormat.digits)
   const rf = useResultFormat()
   const fmt = (v: number) => rf.value(v, 0, false)
+  const units = useUnits()
+  // The contour legend and line interval in display units (the interval is picked round in them, `contourLevels`).
+  const contourUnit = resultUnit(units, 'contour', rv.contour)
+  const cfmt = (v: number) => withUnit(rf.value(contourUnit.toDisplay(v), 0, false), contourUnit.symbol)
+  const contourStep = contourRange ? contourLevels(contourRange.min, contourRange.max, contourUnit.toDisplay(1)).step : 0
   const source = useResultsSource(rv.runId)
   const { current, series } = useCurrentCase()
   const modal = useModalResults(rv.runId)
@@ -90,8 +100,9 @@ export function ResultsDisplaySettings() {
           <SelectContent>{CONTOUR_QUANTITIES.map((r) => <SelectItem key={r} value={r}>{SHELL_RESULTANT_LABELS[r]}</SelectItem>)}</SelectContent>
         </Select>
         <Check checked={rv.contourDeformed} onChange={(c) => set({ contourDeformed: c })}>Plot on deformed shape</Check>
-        <div className="h-2.5 w-full rounded-sm" style={{ background: RAMP_CSS }} />
-        <div className="flex justify-between text-[10px] text-muted-foreground"><span>{contourRange ? fmt(contourRange.min) : '–'}</span><span>{rv.contour.startsWith('U') ? 'global' : rv.contour === 'q' ? 'compression positive' : 'local axes, per unit length'}</span><span>{contourRange ? fmt(contourRange.max) : '–'}</span></div>
+        <Check checked={rv.contourLines} onChange={(c) => set({ contourLines: c })}>Contour lines{rv.contourLines && contourStep > 0 ? `, every ${cfmt(contourStep)}` : ''}</Check>
+        <div className="h-2.5 w-full rounded-sm" style={{ background: rampCss(contourMap) }} />
+        <div className="flex justify-between text-[10px] text-muted-foreground"><span>{contourRange ? cfmt(contourRange.min) : '–'}</span><span>{rv.contour.startsWith('U') ? 'global' : rv.contour === 'q' ? 'compression positive' : 'local axes, per unit length'}</span><span>{contourRange ? cfmt(contourRange.max) : '–'}</span></div>
       </>}
 
       {rv.type === 'mode' && stage && <>
@@ -124,8 +135,8 @@ export function ResultsDisplaySettings() {
   )
 }
 
-/** The stud walls' result tables at the shown step (or its change over the case), when the model has walls. */
-export function ResultsStudWalls() {
+/** The frame at the shown step (or its change over the case, or a combination), copied out of the block cache. */
+function useShownFrame() {
   const runId = useAppStore((s) => s.resultsView.runId)
   const step = useAppStore((s) => s.resultsView.step)
   const query = useResultFrame()
@@ -138,6 +149,15 @@ export function ResultsStudWalls() {
     query.frame(source, step).then((f) => { if (live && f) setFrame({ key, value: { ...f, row: f.row.slice() } }) }).catch(() => {})
     return () => { live = false }
   }, [source, step, query, key])
-  if (!source || !source.layout.columns.studWall.size || frame?.key !== key) return null
-  return <ResultsSection title="Stud walls"><StudWallResults source={source} row={frame.value.row} /></ResultsSection>
+  return { source, row: frame?.key === key ? frame.value.row : null }
+}
+
+/** The stud walls' and joist floors' result tables at the shown step (or its change over the case), when the model has them. */
+export function ResultsStudWalls() {
+  const { source, row } = useShownFrame()
+  if (!source || !row) return null
+  return <>
+    {source.layout.columns.studWall.size > 0 && <ResultsSection title="Stud walls"><StudWallResults source={source} row={row} /></ResultsSection>}
+    {source.layout.columns.joistFloor.size > 0 && <ResultsSection title="Joist floors"><JoistFloorResults source={source} row={row} /></ResultsSection>}
+  </>
 }

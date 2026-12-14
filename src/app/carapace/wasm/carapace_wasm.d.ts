@@ -145,6 +145,18 @@ export interface JointOffsetRow {
 }
 
 /**
+ * A chain's stations (`s` along the joist, `xy` in plan; `bears`: the `supports` lines it bears on there, `standing`: the
+ * `standing` node there) and each segment's downward load per unit pressure `q` (force per length).
+ */
+export interface JoistChainFramingSpec {
+    s: number[];
+    xy: [number, number][];
+    bears: number[][];
+    standing: (number | undefined)[];
+    q: number[];
+}
+
+/**
  * A floor load in span-aligned coordinates, positive down (`building::FloorLoadSpec` without the building's
  * load slot: the pattern of the `floorLoads` row says which pattern it belongs to).
  */
@@ -174,12 +186,61 @@ export interface HostElementSpec {
 }
 
 /**
+ * A joist floor to check before a run (`JoistFloorSpec::check`): the row, with `supports` and `standing` indexing `coords`.
+ */
+export interface JoistFloorCheck {
+    floor: JoistFloorSpec;
+    coords: [number, number, number][];
+}
+
+/**
+ * A joist line of a floor (`joist_lines`): its offset `t` across the joists and its pieces' end points in plan.
+ */
+export interface JoistLineSpec {
+    t: number;
+    pieces: [[number, number], [number, number]][];
+}
+
+/**
+ * A joist piece: its line `t`, extent `[s0, s1]` along the joists and its chains (split at hinges, each sharing its end station with
+ * the next).
+ */
+export interface JoistPieceFramingSpec {
+    t: number;
+    s0: number;
+    s1: number;
+    chains: JoistChainFramingSpec[];
+}
+
+/**
  * A member divided where nodes lie on it and where other such members cross it (`atIntersections`, a node made
  * at each crossing), then into equal parts no longer than `maxLength` (0: no limit).
  */
 export interface MemberSplit {
     atIntersections?: boolean;
     maxLength?: number;
+}
+
+/**
+ * A one-way joist floor (`core::JoistFloor`, 3D): a plan outline framed by joists at `angle` (degrees from the first plan
+ * axis) and `spacing`, bearing on `supports` (each a list of node rows in order along a straight line at `level`) and, with
+ * `joists: elements`, carrying the `standing` nodes (each on a joist line). `up` is the vertical axis (0, 1, 2); the plan
+ * axes are the next two, cyclically. Loads: `floorPressure` element loads (force per area, downward positive).
+ */
+export interface JoistFloorSpec {
+    up: number;
+    outline: [number, number][];
+    level: number;
+    angle: number;
+    spacing: number;
+    /**
+     * Joist EI per joist; required for `elements`, optional (deflections only) for `static`.
+     */
+    ei: number;
+    continuity: FloorContinuitySpec;
+    joists: FloorJoistsSpec;
+    supports: number[][];
+    standing?: number[];
 }
 
 /**
@@ -304,7 +365,7 @@ export interface ShellModifiersSpec {
  * Every element formulation, 2D and 3D. A kind that does not belong to the
  * model's `ndm` is `DecodeError::ElementKindNotInProfile`.
  */
-export type ElementKind = "truss" | "elasticBeamColumn2d" | "elasticBeamColumn3d" | "dispBeamColumn2d" | "dispBeamColumn3d" | "forceBeamColumn2d" | "forceBeamColumn3d" | "zeroLength" | "zeroLengthSection" | "tri3" | "quad4" | "shell3" | "shellT3" | "shell4" | "embeddedBar" | "studWall" | "diaphragm";
+export type ElementKind = "truss" | "elasticBeamColumn2d" | "elasticBeamColumn3d" | "dispBeamColumn2d" | "dispBeamColumn3d" | "forceBeamColumn2d" | "forceBeamColumn3d" | "zeroLength" | "zeroLengthSection" | "tri3" | "quad4" | "shell3" | "shellT3" | "shell4" | "embeddedBar" | "studWall" | "diaphragm" | "joistFloor";
 
 /**
  * Everything a finished `Modal` stage computed.
@@ -966,6 +1027,7 @@ export interface CarapaceInputV1 {
     shell4s?: Shell4Table;
     studWalls?: StudWallSpec[];
     diaphragms?: DiaphragmSpec[];
+    joistFloors?: JoistFloorSpec[];
     floorLoads?: FloorTransferSpec[];
     rigidDiaphragms?: RigidDiaphragmTable;
     rigidLinks?: RigidLinkTable;
@@ -1070,7 +1132,7 @@ export interface ShearRow {
  * `embeddedBars`, one value per segment); `axialForce` and `ruptured` are
  * [`EmbeddedBarQuantity`]'s and belong to `embeddedBars` only.
  */
-export type BulkQuantity = "strain" | "stress" | "principalStrain" | "principalStress" | "kc2" | "axialForce" | "ruptured" | "displacement" | "reaction" | "deformation" | "force" | "velocity" | "acceleration" | "endForce" | "load" | "memberForce";
+export type BulkQuantity = "strain" | "stress" | "principalStrain" | "principalStress" | "kc2" | "axialForce" | "ruptured" | "displacement" | "reaction" | "deformation" | "force" | "velocity" | "acceleration" | "endForce" | "load" | "memberForce" | "joists";
 
 /**
  * What a [`RecorderSpec::EmbeddedBar`] reads.
@@ -1175,6 +1237,20 @@ export interface MaterialLimitSpec {
 export type Pinching4DmgCycSpec = "energyBased" | "cycleBased";
 
 /**
+ * [`JoistFloorCheck::framing`] for the wasm boundary: the joist pieces in the order the element reports them.
+ */
+export interface JoistFraming {
+    pieces: JoistPieceFramingSpec[];
+}
+
+/**
+ * [`JoistFloorCheck::takedown`] for the wasm boundary: per support line, per node.
+ */
+export interface JoistTakedown {
+    lines: number[][];
+}
+
+/**
  * `AnalysisError`'s fields, restated so `advance`'s result doesn't need to
  * name `carapace_core`'s error type directly — kept in the same tagged-
  * variant style.
@@ -1186,6 +1262,13 @@ export type AnalysisErrorDetail = { kind: "failedToConverge"; step: number } | {
  * geometry doesn't exist in `core` yet (`GeomTransf3`'s own doc comment).
  */
 export type TransformSpec3 = { kind: "linear3"; vecXz: [number, number, number] } | { kind: "pDelta3"; vecXz: [number, number, number] };
+
+/**
+ * `JoistFloorSpec::joist_lines`' result as one object (for wasm).
+ */
+export interface JoistLinesSpec {
+    lines: JoistLineSpec[];
+}
 
 /**
  * `Serialize`, not `Deserialize` — a `DecodeError` only ever flows *out*
@@ -2046,13 +2129,15 @@ export type ConvergenceSpec = { kind: "normUnbalance"; tol: number; maxIter: num
 
 export type DiaphragmKind = "rigid" | "flexible";
 
-export type ElementLoadSpec = { kind: "uniform"; wx: number; wy: number; wz?: number } | { kind: "trapezoid"; wxI: number; wyI: number; wxJ: number; wyJ: number } | { kind: "body"; bx: number; by: number } | { kind: "edgeTraction"; edge: number; tx: number; ty: number } | { kind: "edgePressure"; edge: number; pressure: number } | { kind: "shellPressure"; pressure: number } | { kind: "shellBody"; bx: number; by: number; bz: number } | { kind: "wallLoad"; load: WallLoadSpec };
+export type ElementLoadSpec = { kind: "uniform"; wx: number; wy: number; wz?: number } | { kind: "trapezoid"; wxI: number; wyI: number; wxJ: number; wyJ: number } | { kind: "body"; bx: number; by: number } | { kind: "edgeTraction"; edge: number; tx: number; ty: number } | { kind: "edgePressure"; edge: number; pressure: number } | { kind: "shellPressure"; pressure: number } | { kind: "shellBody"; bx: number; by: number; bz: number } | { kind: "wallLoad"; load: WallLoadSpec } | { kind: "floorPressure"; pressure: number };
 
 export type EmbeddedBarHostsSpec = AllHosts | HostElementSpec[];
 
 export type Factoring = { kind: "groups"; factors: number[] } | { kind: "aci"; barGroup: number; phiTension: number; phiCompression: number; epsY: number; epsTl?: number };
 
 export type FloorContinuitySpec = "simple" | "continuous";
+
+export type FloorJoistsSpec = "static" | "elements";
 
 export type FloorLoadSpec = { kind: "area"; slot: number; w: number; region: [number, number, number, number] | undefined } | { kind: "line"; slot: number; w: number; s: number; t0: number; t1: number } | { kind: "lineAlong"; slot: number; w: number; t: number; s0: number; s1: number } | { kind: "point"; slot: number; p: number; s: number; t: number };
 
@@ -2224,6 +2309,11 @@ export class WasmSession {
     modelOutput(): ModelOutput;
 }
 
+/**
+ * Checks a joist floor as decoding would (see `JoistFloorCheck::check`): `undefined` when it builds, else the reason.
+ */
+export function checkJoistFloor(input: JoistFloorCheck): string | undefined;
+
 export function createMaterialProbe(config: MaterialProbeConfig): WasmMaterialProbe;
 
 export function createSectionProbe(config: SectionProbeConfig): WasmSectionProbe;
@@ -2246,6 +2336,24 @@ export function decodeInput(value: CarapaceInputV1): WasmSession;
 export function expandBuilding(spec: BuildingSpec, up: UpAxis): Expansion;
 
 /**
+ * A joist floor's joists as the element frames them (see `JoistFloorCheck::framing`): per piece, its chains' stations, what each
+ * bears on and each segment's load per unit pressure, for writing the joists out as beams. Errors as `checkJoistFloor` reports them.
+ */
+export function joistFloorFraming(input: JoistFloorCheck): JoistFraming;
+
+/**
+ * A joist floor's load on rigid supports per unit pressure, by support line and node (see `JoistFloorCheck::takedown`); the floor's
+ * `standing` and `joists` are ignored. Errors as `checkJoistFloor` reports them.
+ */
+export function joistFloorTakedown(input: JoistFloorCheck): JoistTakedown;
+
+/**
+ * A joist floor's joist lines (see `JoistFloorSpec::joist_lines`), for placing walls that stand on it; an invalid floor
+ * throws `{ kind: "invalidJoistFloor", reason }`.
+ */
+export function joistLines(spec: JoistFloorSpec): JoistLinesSpec;
+
+/**
  * Meshes area objects into shells and divides members (see `carapace_areamesh::mesh_areas`). Problems with single
  * areas come back in `problems`; input that cannot be read (a bad index or number) throws
  * `{ kind: "invalidAreaMesh", reason }`.
@@ -2265,10 +2373,14 @@ export interface InitOutput {
     readonly __wbg_wasmmaterialprobe_free: (a: number, b: number) => void;
     readonly __wbg_wasmsectionprobe_free: (a: number, b: number) => void;
     readonly __wbg_wasmsession_free: (a: number, b: number) => void;
+    readonly checkJoistFloor: (a: any) => [number, number, number, number];
     readonly createMaterialProbe: (a: any) => [number, number, number];
     readonly createSectionProbe: (a: any) => [number, number, number];
     readonly decodeInput: (a: any) => [number, number, number];
     readonly expandBuilding: (a: any, b: any) => [number, number, number];
+    readonly joistFloorFraming: (a: any) => [number, number, number];
+    readonly joistFloorTakedown: (a: any) => [number, number, number];
+    readonly joistLines: (a: any) => [number, number, number];
     readonly meshAreas: (a: any) => [number, number, number];
     readonly subdivideShells: (a: any) => [number, number, number];
     readonly triangulate: (a: any, b: any) => [number, number, number];

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useFrame, useThree } from '@react-three/fiber'
 import { BufferAttribute, BufferGeometry, Color, ShaderMaterial, Vector3 } from 'three'
 import type { Intersection, Points, Raycaster } from 'three'
@@ -15,8 +16,6 @@ const NODE_SELECTED_PX = 11
 /** How close (screen pixels) a click must land to pick a node. */
 export const NODE_HIT_RADIUS_PX = 8
 
-const COLOR_DEFAULT = new Color('#334155')
-const COLOR_SELECTED = new Color('#2563eb')
 
 // A ✕ in each point sprite: the two diagonals of the point's square, about 1.5 px wide at any size.
 const VERTEX = `
@@ -68,16 +67,18 @@ function NodePoints({
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => material.dispose(), [material])
 
+  const style = useSceneStyle()
   useEffect(() => {
     const colors = geometry.getAttribute('color') as BufferAttribute, sizes = geometry.getAttribute('size') as BufferAttribute
+    const [off, on_] = [new Color(style.colors.node), new Color(style.colors.selection)]
     for (let i = 0; i < count; i++) {
       const on = selected.has(index.nodeIds[i])
-      ;(on ? COLOR_SELECTED : COLOR_DEFAULT).toArray(colors.array, i * 3)
-      sizes.array[i] = on ? NODE_SELECTED_PX : NODE_PX
+      ;(on ? on_ : off).toArray(colors.array, i * 3)
+      sizes.array[i] = (on ? NODE_SELECTED_PX : NODE_PX) * style.symbolScale
     }
     colors.needsUpdate = true; sizes.needsUpdate = true
     invalidate()
-  }, [geometry, index, count, selected, invalidate])
+  }, [geometry, index, count, selected, invalidate, style])
 
   const seen = useRef(-1)
   useFrame(() => {
@@ -98,7 +99,7 @@ function NodePoints({
     const { width, height } = gl.domElement.getBoundingClientRect()
     const pointer = tmpNdc.copy(raycaster.ray.origin).add(raycaster.ray.direction).project(camera)
     const px = (pointer.x + 1) * 0.5 * width, py = (1 - pointer.y) * 0.5 * height
-    let best = -1, bestDist = NODE_HIT_RADIUS_PX
+    let best = -1, bestDist = NODE_HIT_RADIUS_PX * Math.max(1, style.symbolScale)
     const positions = buffers.nodePositions
     for (let i = 0; i < count; i++) {
       const v = tmpPos.fromArray(positions, i * 3).project(camera)
@@ -110,7 +111,7 @@ function NodePoints({
     const point = new Vector3().fromArray(positions, best * 3)
     // Slightly in front of its true distance, so a node wins over the member it sits on.
     intersects.push({ distance: raycaster.ray.origin.distanceTo(point) * 0.999, point, index: best, object: this })
-  }, [gl, buffers, count])
+  }, [gl, buffers, count, style.symbolScale])
 
   return (
     <points

@@ -1,8 +1,17 @@
 import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
+import { DEFAULT_SCENE_STYLE, rgbOf } from '@/app/lib/sceneStyle'
 import type { DiagramLabel, DiagramResult } from './displayBuffers'
 import { memberSpan, wallPoint, type SceneIndex, type WallChords } from './sceneIndex'
 import { readWallHeaders, readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
 import { wallPierForces, type WallResultsMode } from '@/app/lib/studWallPierForces'
+import { joistBearings, joistDiagrams, readJoists, segmentMoment, type JoistPiece } from '@/app/lib/joistFloors'
+
+/** A joist floor's joist lines at its level (`withJoistFloors`), for drawing its recorded joists. */
+export interface JoistFloorLines { id: number; z: number; spacing: number; joists: JoistPiece[] }
+/** Pieces each joist segment's diagram is drawn in (the moment is a parabola under load). */
+export const JOIST_SEGMENT_STEPS = 8
+/** Fill bars a set of joist floors needs in the My and Vz views (an Overall diagram can have up to twice as many segments as its joists). */
+export const joistDiagramBars = (floors: Pick<JoistFloorLines, 'joists'>[]) => 2 * (JOIST_SEGMENT_STEPS + 1) * floors.reduce((n, f) => n + f.joists.reduce((k, p) => k + p.segs.length, 0), 0)
 
 /** In 2D `shear` and `moment` are V and M in the plane; in 3D they are Vy and Mz (bending in the local x–y plane), with `shearZ`/`momentY` the x–z plane and `torsion` T. */
 export type DiagramKind = 'axial' | 'shear' | 'shearZ' | 'torsion' | 'moment' | 'momentY'
@@ -13,8 +22,9 @@ export interface DiagramArrays {
   lines: Float32Array
 }
 
-const POSITIVE_RGB = [0.145, 0.388, 0.922] // #2563eb
-const NEGATIVE_RGB = [0.863, 0.149, 0.149] // #dc2626
+/** Diagram fill colours (`lib/sceneStyle.ts` positive / negative), as 0–1 RGB. */
+export interface DiagramColors { positive: number[]; negative: number[] }
+const DEFAULT_COLORS: DiagramColors = { positive: rgbOf(DEFAULT_SCENE_STYLE.colors.positive), negative: rgbOf(DEFAULT_SCENE_STYLE.colors.negative) }
 
 /** Uniform load on a member, force/length in its local axes: `wx` along the member, `wy` (and in 3D `wz`) transverse. */
 export interface MemberLoad { wx: number; wy: number }
@@ -47,7 +57,8 @@ const FORCE_LABELS = {
  * A loaded member's recorded load (`wx`/`wy`/`wz` columns, see `elementLoadLabels`) shapes the diagram between the ends,
  * and a moment diagram also labels its interior extremum (where shear crosses zero).
  */
-export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Array, kind: DiagramKind, scale: number, out: DiagramArrays, walls: WallResultsMode = 'wall'): DiagramResult {
+export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Array, kind: DiagramKind, scale: number, out: DiagramArrays, walls: WallResultsMode = 'wall', floors: JoistFloorLines[] = [], colors: DiagramColors = DEFAULT_COLORS): DiagramResult {
+  const POSITIVE_RGB = colors.positive, NEGATIVE_RGB = colors.negative
   const n = index.segmentsPerSpan
   const c = index.nodeCoords
   const names = FORCE_LABELS[index.ndm]
@@ -228,6 +239,98 @@ export function fillDiagram(index: SceneIndex, layout: RunLayout, row: Float64Ar
       const [b, t] = kind === 'axial' ? p.p : kind === 'shear' ? [p.v, p.v] : p.m
       wallBar(w.chords, p.xc / w.length, 0, w.framing, b, t, 1, false, 'both')
     }
+  }
+
+  const shown = floors.length ? new Set(index.elementIds) : null
+  if (kind === 'momentY' || kind === 'shearZ') for (const f of floors) {
+    // Joists bend under gravity like level beams (their Vz and My): each segment's moment `m + v·x − q x²/2` (a parabola, drawn in
+    // steps through its peak) or shear `v − q x` along it, sagging moment below the floor and hogging above, shear up positive. Members
+    // draws every joist, Segments one diagram per distinct joist framing, Overall the whole floor (`joistDiagrams`); the last two per unit
+    // width, drawn spacing times as deep so they match a joist's size.
+    const entry = layout.columns.joistFloor.get(f.id)
+    if (!entry || !shown!.has(f.id)) continue
+    const js = readJoists(f.joists, entry.labels, (k) => row[entry.offset + k])
+    const value = kind === 'momentY' ? segmentMoment : (g: { v: number; q: number }, x: number) => g.v - g.q * x
+    const peak = Math.max(0, ...js.map((j) => (kind === 'momentY' ? Math.max(Math.abs(j.maxMoment), Math.abs(j.minMoment)) : j.maxShear)))
+    // Values under 1e-6 of the floor's largest are round-off (a simple span's support moment), drawn as zero.
+    const perWidth = walls !== 'members', tidy = (v: number) => (Math.abs(v) > (1e-6 * peak) / (perWidth ? f.spacing : 1) ? v : 0), flip = (kind === 'momentY' ? -1 : 1) * (perWidth ? f.spacing : 1)
+    // Members label the floor's governing values once; Segments and Overall each diagram's.
+    let hi: { v: number; p: number[] } | null = null, lo: { v: number; p: number[] } | null = null
+    const label = () => { for (const x of [hi, lo]) if (x) labels.push({ position: x.p as [number, number, number], value: x.v, ...(perWidth ? { perLength: true } : {}) }); hi = lo = null }
+    for (const segs of joistDiagrams(js, walls === 'members' ? 'members' : walls === 'piers' ? 'segments' : 'overall')) {
+      for (const g of segs) {
+        if (!(g.len > 0)) continue
+        const xs = Array.from({ length: JOIST_SEGMENT_STEPS + 1 }, (_, k) => (g.len * k) / JOIST_SEGMENT_STEPS)
+        const top = (x: number) => { const r = x / g.len, v = tidy(value(g, x)); return { v, base: [g.a[0] + (g.b[0] - g.a[0]) * r, g.a[1] + (g.b[1] - g.a[1]) * r, f.z], tip: [g.a[0] + (g.b[0] - g.a[0]) * r, g.a[1] + (g.b[1] - g.a[1]) * r, f.z + flip * v * scale] } }
+        // The moment's peak inside the segment (zero shear) is a station, so the curve and the label pass through it.
+        const x0 = g.q !== 0 ? g.v / g.q : NaN
+        if (kind === 'momentY' && x0 > 0 && x0 < g.len) xs.splice(xs.findIndex((x) => x > x0), 0, x0)
+        const pts = xs.map(top)
+        for (const pt of pts) {
+          if (pt.v > 0 && (!hi || pt.v > hi.v)) hi = { v: pt.v, p: pt.tip }
+          if (pt.v < 0 && (!lo || pt.v < lo.v)) lo = { v: pt.v, p: pt.tip }
+        }
+        if (pts.every((pt) => pt.v === 0)) continue
+        segment(pts[0].base, pts[0].tip); segment(pts[pts.length - 1].tip, pts[pts.length - 1].base)
+        for (let k = 0; k + 1 < pts.length; k++) {
+          if (fv + 18 > out.fill.length || lv + 6 > out.lines.length) break
+          const [p, q] = [pts[k], pts[k + 1]], col = p.v + q.v >= 0 ? POSITIVE_RGB : NEGATIVE_RGB
+          vertex(p.base, col); vertex(p.tip, col); vertex(q.base, col)
+          vertex(p.tip, col); vertex(q.tip, col); vertex(q.base, col)
+          segment(p.tip, q.tip)
+        }
+      }
+      if (perWidth) label()
+    }
+    label()
+  }
+
+  if (kind === 'axial') for (const f of floors) {
+    // What each joist floor delivers to its supports (compression, drawn up from the floor): Members a bar per joist bearing, its reaction,
+    // labelled once per floor; Segments and Overall each support line's load per length along it (each joist's reaction over its width),
+    // labelled once per line. Joists meeting at a support (two spans, a hinge) add up.
+    const entry = layout.columns.joistFloor.get(f.id)
+    if (!entry || !shown!.has(f.id)) continue
+    const js = readJoists(f.joists, entry.labels, (k) => row[entry.offset + k])
+    const byLine = new Map<number, { at: number[]; r: number; w: number }[]>()
+    for (const b of joistBearings(f.joists, js)) {
+      const pts = byLine.get(b.line) ?? [], same = pts.find((p) => Math.hypot(p.at[0] - b.at[0], p.at[1] - b.at[1]) <= 1e-6 * f.spacing)
+      if (same) { same.r += b.r; same.w = Math.max(same.w, b.w) } else pts.push({ at: [b.at[0], b.at[1]], r: b.r, w: b.w })
+      byLine.set(b.line, pts)
+    }
+    const perWidth = walls !== 'members', up = perWidth ? f.spacing : 1
+    let lo: { v: number; p: number[] } | null = null
+    const label = () => { if (lo) labels.push({ position: lo.p as [number, number, number], value: lo.v, ...(perWidth ? { perLength: true } : {}) }); lo = null }
+    for (const pts of byLine.values()) {
+      // Along the line: from its first bearing towards the farthest.
+      const o = pts[0].at, far = pts.reduce((a, p) => (Math.hypot(p.at[0] - o[0], p.at[1] - o[1]) > Math.hypot(a.at[0] - o[0], a.at[1] - o[1]) ? p : a), pts[0])
+      const len = Math.hypot(far.at[0] - o[0], far.at[1] - o[1]), d = len > 0 ? [(far.at[0] - o[0]) / len, (far.at[1] - o[1]) / len] : [1, 0]
+      pts.sort((p, q) => (p.at[0] - o[0]) * d[0] + (p.at[1] - o[1]) * d[1] - ((q.at[0] - o[0]) * d[0] + (q.at[1] - o[1]) * d[1]))
+      const val = (p: (typeof pts)[number]) => -(perWidth ? p.r / p.w : p.r)
+      const point = (at: number[], v: number) => ({ v, base: [at[0], at[1], f.z], tip: [at[0], at[1], f.z - v * up * scale] })
+      const quad = (p: ReturnType<typeof point>, q: ReturnType<typeof point>) => {
+        if (fv + 18 > out.fill.length || lv + 6 > out.lines.length) return
+        const col = p.v + q.v >= 0 ? POSITIVE_RGB : NEGATIVE_RGB
+        vertex(p.base, col); vertex(p.tip, col); vertex(q.base, col); vertex(p.tip, col); vertex(q.tip, col); vertex(q.base, col)
+        segment(p.tip, q.tip)
+      }
+      const track = (v: number, tip: number[]) => { if (v < 0 && (!lo || v < lo.v)) lo = { v, p: tip } }
+      if (perWidth) {
+        const ps = pts.map((p) => point(p.at, val(p)))
+        if (ps.every((p) => p.v === 0)) continue
+        ps.forEach((p) => track(p.v, p.tip))
+        segment(ps[0].base, ps[0].tip); segment(ps[ps.length - 1].tip, ps[ps.length - 1].base)
+        for (let k = 0; k + 1 < ps.length; k++) quad(ps[k], ps[k + 1])
+        label()
+      } else for (const p of pts) {
+        // A bar a quarter of the joist's width each side of its bearing.
+        const v = val(p), h = p.w / 4, a = point([p.at[0] - d[0] * h, p.at[1] - d[1] * h], v), b = point([p.at[0] + d[0] * h, p.at[1] + d[1] * h], v)
+        if (v === 0) continue
+        track(v, point(p.at, v).tip)
+        segment(a.base, a.tip); segment(b.tip, b.base); quad(a, b)
+      }
+    }
+    label()
   }
 
   return { fillVertices: fv / 3, lineSegments: lv / 6, labels }

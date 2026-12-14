@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useFrame } from '@react-three/fiber'
 import type { ElementEntity, Model } from '@/app/types/model'
 import { isArea } from '@/app/lib/areas'
@@ -54,8 +55,9 @@ export function AnalysisMeshLayer({ model, elements }: { model: Model; elements:
     }
     return { segments: out, springs }
   }, [model, elements])
-  const lines = useSegmentLines(segments.length / 6, '#64748b', 1, true)
-  const soil = useSegmentLines(springs.length / 6, '#a16207', 1.5)
+  const { colors } = useSceneStyle()
+  const lines = useSegmentLines(segments.length / 6, colors.analysisMesh, 1, true)
+  const soil = useSegmentLines(springs.length / 6, colors.soilSpring, 1.5)
   const seen = useRef<{ lines: object; soil: object; segments: number[] } | null>(null)
   useFrame(() => {
     if (seen.current?.lines === lines.lines && seen.current.soil === soil.lines && seen.current.segments === segments) return

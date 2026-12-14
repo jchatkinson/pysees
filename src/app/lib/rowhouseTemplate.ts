@@ -11,7 +11,7 @@ import { assignDiaphragms } from '@/app/lib/editor/edit'
 import { drawStudWall, studWallArgs, type DrawnOpening, type StudWallTemplate } from '@/app/lib/studWalls'
 import type { FloorAreaLoadArgs, JoistFloorArgs } from '@/app/lib/floors'
 import { gradeE, lumberScale, sizeOf, type WallFraming } from '@/app/lib/lumber'
-import { joistLineOffsets } from '@/app/lib/joistElements'
+import { carapaceWasmSync } from '@/app/lib/carapace/wasm'
 
 /**
  * BC Rowhouse (CMHC Housing Design Catalogue, BC prototypical design; sheets A101–A103, A200–A300, S101–S103): two 2-storey units, each
@@ -143,8 +143,8 @@ export function rowhouseTemplate(): RowhouseTemplate {
   const beams = units(BEAMS_U1, (x) => ({ ...x, a: mirror(x.a), b: mirror(x.b) }))
   const zones = units(ZONES_U1.map((z) => ({ ...z, unit: 1 })), (z) => ({ ...z, unit: 2, pts: z.pts.map(mirror).reverse() }))
 
-  // The cantilever zones' joist lines (x across the zone, angle 270: from its west edge every 400, as `withJoistElements` lays them).
-  const joistXs = zones.filter((z) => z.elements).flatMap((z) => { const xs = z.pts.map((p) => p[0]); return joistLineOffsets(Math.min(...xs), Math.max(...xs), 400) })
+  // The cantilever zones' joist lines (x across the zone, angle 270, every 400), as Carapace lays them out.
+  const joistXs = zones.filter((z) => z.elements).flatMap((z) => carapaceWasmSync().joistLines({ up: 2, outline: z.pts, level: FLOOR, angle: 270, spacing: 400, ei: 0, continuity: 'continuous', joists: 'static', supports: [] }).lines.map((l) => l.pieces[0][0][0]))
 
   // Main floor walls, with studs wherever something lands on them (a pier end above, a beam, a joist, a floor corner).
   const landing: P[] = [...S2.flatMap(pierPoints), ...beams.flatMap((m) => [m.a, m.b]), ...joistXs.map((x): P => [x, Y.D]), ...joistXs.map((x): P => [x, Y.C]), ...zones.flatMap((z) => z.pts)]
@@ -158,6 +158,13 @@ export function rowhouseTemplate(): RowhouseTemplate {
       const n0 = b.node([pts[i][0], pts[i][1], FLOOR]), n1 = b.node([pts[i + 1][0], pts[i + 1][1], FLOOR])
       const transfTag = b.transform([pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], 0], 'Linear')
       b.writeRaw({ kind: 'element', entity: { id: b.model.nextIds.element, eleType: 'ElasticBeamColumn', nodes: [n0, n1], args: { ...member, transfTag } } })
+    }
+    // The beam bears on wall corners (pins on its axis) and the joists push through its axis, so nothing resists its twist: hold the
+    // rotation about its own axis at both bearing ends, as blocking and hangers do (otherwise the stiffness is singular).
+    const [p0, p1] = [pts[0], pts[pts.length - 1]], dof = Math.abs(p1[0] - p0[0]) >= Math.abs(p1[1] - p0[1]) ? 4 : 5
+    for (const p of [p0, p1]) {
+      const n = b.node([p[0], p[1], FLOOR]), dofs = [...new Set([...(b.model.fixes.get(n)?.dofs ?? []), dof])].sort()
+      b.writeRaw({ kind: 'fix', entity: { nodeId: n, dofs } })
     }
   }
   for (const m of beams) {

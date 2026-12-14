@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
+import { rgbOf } from '@/app/lib/sceneStyle'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useModalResults } from '@/app/lib/resultsStorage/useModalResults'
@@ -10,7 +12,9 @@ import { rowExtents } from '@/app/lib/combos'
 import type { RunExtents } from '@/app/types/resultsStorage'
 import type { DisplayBuffers } from './displayBuffers'
 import { createNodeDisplacements, displaceNodes, fillDeformedSegments, nodeValueLabels, readNodeDisplacements } from './displaced'
-import { fillDiagram } from './diagrams'
+import { fillDiagram, type JoistFloorLines } from './diagrams'
+import { withJoistFloors } from '@/app/lib/joistFloors'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
 import { fillContourColors, shellNodalValues } from '@/app/lib/shellContour'
 import type { SceneIndex } from './sceneIndex'
@@ -44,7 +48,11 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
   const labelDigits = useAppStore((s) => s.numberFormat.labelDigits)
   const units = useUnits()
   const walls = useAppStore((s) => s.resultsView.wallResults)
+  const { colors, contourMap } = useSceneStyle()
+  const diagramColors = useMemo(() => ({ positive: rgbOf(colors.positive), negative: rgbOf(colors.negative) }), [colors.positive, colors.negative])
   const model = useAppStore((s) => s.model)
+  // Each joist floor's joist pieces, for drawing its recorded joists (derived as the compiler does; cached per model).
+  const floorLines = useMemo((): JoistFloorLines[] => withJoistFloors(withAnalysisModel(model).model).floors.map((f) => ({ id: f.floor, z: f.spec.level, spacing: f.spec.spacing, joists: f.joists })), [model])
   const source = useResultsSource(runId)
   const modal = useModalResults(type === 'mode' ? runId : null)
   const { current, series } = useCurrentCase()
@@ -93,9 +101,11 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
         fillDeformedSegments(index, nodeDisplacements, scale, buffers.deformedSegments)
         // The contour colours the shells by the chosen resultant, extrapolated from their Gauss points and averaged at shared nodes.
         const range = type === 'contour' ? shellNodalValues(index, source.layout, row, contour, contourValues.values, contourValues.counts) : null
-        if (range) fillContourColors(contourValues.values, range, buffers.contourColors)
+        if (range) { fillContourColors(contourValues.values, range, buffers.contourColors, contourMap); buffers.contourValues.set(contourValues.values) }
+        buffers.contourRange = range
         setContourRange(range)
-        buffers.publish(showValues ? nodeValueLabels(index, source.layout, row, buffers.nodePositions, (v, name) => {
+        // In a contour, Values shows the value under the pointer (`ShellSurfaces`) instead of each node's displacements.
+        buffers.publish(showValues && type !== 'contour' ? nodeValueLabels(index, source.layout, row, buffers.nodePositions, (v, name) => {
           // Translations convert to the displayed length; rotations stay in radians.
           if (name.startsWith('r')) return formatResult(v, labelDigits, 1e-12, false)
           return withUnit(formatResult(units.toDisplay('length', v), labelDigits, 1e-12, false), units.active ? units.symbol('length') : '')
@@ -104,7 +114,7 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
       } else {
         // Diagrams sit on the undeformed shape.
         buffers.reset()
-        buffers.publishDiagram(fillDiagram(index, source.layout, row, type, scale, diagramArrays, walls))
+        buffers.publishDiagram(fillDiagram(index, source.layout, row, type, scale, diagramArrays, walls, floorLines, diagramColors))
       }
       // For timing tools (scripts/perf-e2e.mjs): a step's result is drawn.
       performance.mark('pysees:result-drawn')
@@ -114,7 +124,7 @@ export function ResultsDriver({ index, buffers }: { index: SceneIndex; buffers: 
         : null)
     }).catch(() => { if (live) { buffers.reset(); buffers.resetDiagram(); buffers.publishWallMembers(null) } })
     return () => { live = false }
-  }, [index, buffers, source, type, step, stepFrac, stepTo, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, extents, contour, contourDeformed, contourValues, setContourRange, walls, query])
+  }, [index, buffers, source, type, step, stepFrac, stepTo, blendedRow, manualScale, showValues, labelDigits, units, metrics, nodeDisplacements, diagramArrays, extents, contour, contourDeformed, contourValues, setContourRange, walls, query, floorLines, diagramColors, contourMap])
 
   // Mode shapes: the stored shape scaled by cos(phase), through the same deformed-shape drawing as a step's displacements.
   useEffect(() => {

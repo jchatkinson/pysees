@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useFrame } from '@react-three/fiber'
 import type { MPConstraintEntity } from '@/app/types/model'
 import type { DisplayBuffers } from './displayBuffers'
@@ -17,7 +18,8 @@ export function ConstraintsLayer({ constraints, index, buffers }: { constraints:
     }
     return out
   }, [constraints, index])
-  const { lines, write } = useSegmentLines(pairs.length, '#ddd6fe', 1)
+  const { colors } = useSceneStyle()
+  const { lines, write } = useSegmentLines(pairs.length, colors.constraint, 1)
   const seen = useRef<{ lines: object; buffers: object; version: number; pairs: object } | null>(null)
   useFrame(() => {
     if (seen.current?.lines === lines && seen.current.buffers === buffers && seen.current.version === buffers.version && seen.current.pairs === pairs) return

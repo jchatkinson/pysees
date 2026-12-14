@@ -6,6 +6,11 @@ import { modelFromWrites } from '@/app/lib/commands/testkit'
 import { runCarapace } from '@/app/lib/commands/carapaceRunner'
 import { loadPathTemplate, LOADPATH, LOADPATH_STOREY, LOADPATH_UNITS, LOADPATH_WALL } from '@/app/lib/studWallTestTemplate'
 import { readWallMembers, type WallMemberForce } from '@/app/lib/studBuilding'
+import { joistBearings, joistFloorBearing, readJoists, segmentMoment, withJoistFloors } from '@/app/lib/joistFloors'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
+import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
+import { fillDiagram, joistDiagramBars, JOIST_SEGMENT_STEPS } from '@/app/components/r3f/diagrams'
+import type { RunLayout } from '@/app/lib/resultsStorage/stepFrames'
 import { memberName, wallLineTakedown } from '@/app/lib/studWallTakedown'
 import { wallPierForces } from '@/app/lib/studWallPierForces'
 import { drawStudWall, studWallArgs } from '@/app/lib/studWalls'
@@ -233,17 +238,91 @@ describe('stud-wall load paths T17–T21', () => {
   })
 })
 
-describe('joist elements bearing between studs (T22 attach points)', () => {
-  // Joists at 300 from x = 0 on studs at 400: each joist puts w·width·span/2 on each wall (width 300, 150 at the ends) at its x, and the
-  // top plate (hinged at the studs) passes it to the studs either side by the lever rule.
-  it('adds a top station per joist between studs, with no nearest-stud warning, and the studs take the lever rule', () => {
-    const s = LOADPATH.attach
+describe('joists bearing between studs (T22)', () => {
+  // Joists at 300 from x = 0 on studs at 400: Carapace's joist floor spreads each joist over its own width on the wall (line-averaged
+  // bearing), so the joists together put the uniform line load q = w·span/2 on each wall wherever they fall, and each stud takes q × 400
+  // (q × 200 at the ends): the result does not depend on how the joists line up with the studs.
+  it('loads each wall uniformly, so every stud takes its tributary share', () => {
+    const s = LOADPATH.attach, q = s.dead * s.span / 2
     noDiagnostics(22)
-    const joists = Array.from({ length: s.L / s.spacing + 1 }, (_, k) => [k * s.spacing, s.dead * (k === 0 || k === s.L / s.spacing ? s.spacing / 2 : s.spacing) * s.span / 2] as [number, number])
-    const stud = (x: number) => joists.reduce((t, [xj, f]) => t + f * Math.max(0, 1 - Math.abs(xj - x) / 400), 0)
     for (const label of ['T22 S1 attach A', 'T22 S1 attach B']) {
       near(baseOf(label), s.dead * s.L * s.span / 2, `${label} total`)
-      for (const x of [400, 2000, 2400]) near(downAt(label, x), stud(x), `${label} stud at ${x}`)
+      for (const x of [400, 2000, 2400]) near(downAt(label, x), q * 400, `${label} stud at ${x}`)
+    }
+  })
+  // The floor card's takedown, from Carapace before a run: each wall half the floor per unit pressure.
+  it('takes the floor down to its walls before a run', () => {
+    const s = LOADPATH.attach, floor = [...model.elements.values()].find((e) => e.args.label === 'T22 floor')!
+    const b = joistFloorBearing(model, floor.id)
+    expect(b.problems).toEqual([])
+    expect(b.joists).toBe(17)
+    expect([...b.takedown.keys()].sort()).toEqual(['T22 S1 attach A', 'T22 S1 attach B'].map((l) => wall(l).id).sort())
+    for (const v of b.takedown.values()) near(v, (s.L * s.span) / 2, 'wall share')
+  })
+  // Carapace records every joist: 17 at 300 across 4800, simple spans of 4000 under the dead load.
+  it('records each joist: wL²/8 and wL/2 on its own width', () => {
+    const s = LOADPATH.attach, floor = [...model.elements.values()].find((e) => e.args.label === 'T22 floor')!
+    const p = run.compile.recorderPlans.find((q) => q.kind === 'joistFloor' && q.targetTag === floor.id)!
+    const pieces = withJoistFloors(withAnalysisModel(model).model).floors.find((f) => f.floor === floor.id)!.joists
+    const js = readJoists(pieces, p.componentLayout, (k) => run.columns[p.columnOffset + k][ends[0]])
+    expect(js.length).toBe(17)
+    for (const [j, b] of [[js[8], s.spacing], [js[0], s.spacing / 2]] as const) {
+      const w = s.dead * b
+      near(j.maxMoment, (w * s.span ** 2) / 8, `M at t=${j.t}`)
+      near(j.maxShear, (w * s.span) / 2, `V at t=${j.t}`)
+      expect(Math.abs(j.minMoment)).toBeLessThan(1e-6 * j.maxMoment)
+      expect(j.maxDeflection).toBeGreaterThan(0)
+      // Along the joist: zero moment at the supports, wL²/8 at midspan, shear ±wL/2 at the ends (one segment, the whole span).
+      expect(j.segs).toHaveLength(1)
+      const g = j.segs[0]
+      expect(g.len).toBeCloseTo(s.span, 6)
+      expect(Math.abs(segmentMoment(g, 0))).toBeLessThan(1e-6 * j.maxMoment)
+      expect(Math.abs(segmentMoment(g, g.len))).toBeLessThan(1e-6 * j.maxMoment)
+      near(segmentMoment(g, g.len / 2), (w * s.span ** 2) / 8, `M at midspan, t=${j.t}`)
+      near(g.v, (w * s.span) / 2, 'V at the start')
+      near(g.v - g.q * g.len, -(w * s.span) / 2, 'V at the end')
+    }
+    // The My view draws one sagging band per joist below the floor, labelled once with the floor's largest moment.
+    const derived = withJoistFloors(withAnalysisModel(model).model), m = derived.model
+    const index = buildSceneIndex(new Map([...m.nodes]), new Map([[floor.id, m.elements.get(floor.id)!]]), m.geomTransfs, 3)
+    const row = Float64Array.from(run.columns.map((col) => col[ends[0]]))
+    const layout = { columns: { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map(), joistFloor: new Map([[floor.id, { offset: p.columnOffset, labels: p.componentLayout }]]) } } as unknown as RunLayout
+    const fl = [{ id: floor.id, z: derived.floors.find((f) => f.floor === floor.id)!.spec.level, spacing: s.spacing, joists: pieces }]
+    const n = (index.segmentCount + 3 * joistDiagramBars(fl)) * 18, out = { fill: new Float32Array(n), fillColor: new Float32Array(n), lines: new Float32Array(n) }
+    const d = fillDiagram(index, layout, row, 'momentY', 1e-6, out, 'members', fl)
+    expect(d.fillVertices).toBe(6 * (JOIST_SEGMENT_STEPS + 1) * 17) // a parabola in steps per joist, plus its peak
+    expect(d.labels.map((l) => l.value)).toEqual([expect.closeTo(js[8].maxMoment, 6)])
+    // The curve: zero at the support, deepest (sagging, below the floor) at midspan.
+    const zAt = (k: number) => out.fill[3 * k + 2]
+    expect(zAt(0)).toBeCloseTo(fl[0].z, 6); expect(zAt(1)).toBeCloseTo(fl[0].z, 6)
+    expect(zAt(6 * JOIST_SEGMENT_STEPS + 4)).toBeCloseTo(fl[0].z, 6) // the first joist's last tip: back to zero at the far support
+    const deepest = Math.min(...Array.from({ length: d.fillVertices }, (_, k) => zAt(k)))
+    expect((fl[0].z - deepest) / (js[8].maxMoment * 1e-6)).toBeCloseTo(1, 3) // float32 vertices at z ≈ 2700
+    expect(fillDiagram(index, layout, row, 'momentY', 1e-6, out, 'members', []).fillVertices).toBe(0)
+    // Bearings: each joist delivers wL/2 to each wall, and each wall takes half the floor; the axial view draws it (compression).
+    const bearings = joistBearings(pieces, js), frow = derived.floors.find((f) => f.floor === floor.id)!
+    expect(bearings).toHaveLength(34)
+    const lines = [...new Set(bearings.map((b) => b.line))]
+    expect(lines.map((l) => frow.bearers[l]).sort()).toEqual(['T22 S1 attach A', 'T22 S1 attach B'].map((l) => wall(l).id).sort())
+    for (const b of bearings) near(b.r, (s.dead * b.w * s.span) / 2, 'joist reaction')
+    for (const line of lines) near(bearings.filter((b) => b.line === line).reduce((a, b) => a + b.r, 0), (s.dead * s.L * s.span) / 2, `line ${line} (${frow.bearers[line]})`)
+    const members = fillDiagram(index, layout, row, 'axial', 1e-3, out, 'members', fl)
+    expect(members.fillVertices).toBe(6 * 34)
+    expect(members.labels.map((l) => l.value)).toEqual([expect.closeTo(-(s.dead * s.spacing * s.span) / 2, 6)])
+    for (const mode of ['piers', 'wall'] as const) {
+      const a = fillDiagram(index, layout, row, 'axial', 1e-3, out, mode, fl)
+      expect(a.fillVertices).toBe(6 * 2 * 16) // a band along each wall, between its 17 bearings
+      expect(a.labels).toEqual([0, 1].map(() => expect.objectContaining({ value: expect.closeTo(-(s.dead * s.span) / 2, 6), perLength: true })))
+    }
+    // Segments and Overall: one diagram (every joist frames alike), per unit width: the pressure's wL²/8 and wL/2, the edge joists'
+    // half widths included, drawn spacing times as deep.
+    for (const mode of ['piers', 'wall'] as const) {
+      const m = fillDiagram(index, layout, row, 'momentY', 1e-6, out, mode, fl)
+      expect(m.fillVertices).toBe(6 * (JOIST_SEGMENT_STEPS + 1))
+      expect(m.labels).toEqual([expect.objectContaining({ value: expect.closeTo((s.dead * s.span ** 2) / 8, 6), perLength: true })])
+      expect((fl[0].z - Math.min(...Array.from({ length: m.fillVertices }, (_, k) => zAt(k)))) / ((s.dead * s.span ** 2) / 8 * s.spacing * 1e-6)).toBeCloseTo(1, 3)
+      const v = fillDiagram(index, layout, row, 'shearZ', 1, out, mode, fl)
+      expect(v.labels.map((l) => l.value).sort((a, b) => a - b)).toEqual([expect.closeTo(-(s.dead * s.span) / 2, 6), expect.closeTo((s.dead * s.span) / 2, 6)])
     }
   })
 })

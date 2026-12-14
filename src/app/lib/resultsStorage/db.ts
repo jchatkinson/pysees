@@ -378,7 +378,7 @@ export async function queryBlock(runId: string, sample: number): Promise<ResultB
 /** Max |value| per recorder kind and component label across every step of a run, or of just the steps in `range` (inclusive), for
  * the recorders of `kinds` (default all; the other kinds come back empty). Reads only the blocks overlapping `range`. */
 export async function queryRunExtents(runId: string, range?: { first: number; last: number }, kinds?: RecorderKind[]): Promise<RunExtents> {
-  const extents: RunExtents = { disp: {}, vel: {}, accel: {}, reaction: {}, force: {}, shell: {}, studWall: {} }
+  const extents: RunExtents = { disp: {}, vel: {}, accel: {}, reaction: {}, force: {}, shell: {}, studWall: {}, joistFloor: {} }
   const { run, recorders: all } = await getRunLayout(runId)
   if (!run) return extents
   const recorders = kinds ? all.filter((r) => kinds.includes(r.kind ?? 'disp')) : all

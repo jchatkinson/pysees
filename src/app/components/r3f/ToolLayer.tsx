@@ -1,3 +1,4 @@
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useThree } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
@@ -19,6 +20,7 @@ const PICK_SHEET = '#db2777'
 
 /** Picks so far for the underlay tool: sheet points in magenta, align targets in blue with a dashed line from their sheet point, a crop rectangle. */
 function UnderlayPickPreview({ hover, z }: { hover: P3 | null; z: number }) {
+  const preview = useSceneStyle().colors.toolPreview
   const pick = useAppStore((s) => s.underlayPick)
   if (!pick) return null
   const noRaycast = () => null
@@ -33,7 +35,7 @@ function UnderlayPickPreview({ hover, z }: { hover: P3 | null; z: number }) {
     <>
       {lines.map((l, i) => <Line key={i} points={l} color={PICK_SHEET} lineWidth={2} dashed={pick.kind === 'align'} dashSize={6} gapSize={4} raycast={noRaycast} />)}
       {pts.map((p, i) => (
-        <ScreenSize key={i} position={p}><mesh raycast={noRaycast}><boxGeometry args={[7, 7, 7]} /><meshBasicMaterial color={isTarget(i) ? PREVIEW : PICK_SHEET} /></mesh></ScreenSize>
+        <ScreenSize key={i} position={p}><mesh raycast={noRaycast}><boxGeometry args={[7, 7, 7]} /><meshBasicMaterial color={isTarget(i) ? preview : PICK_SHEET} /></mesh></ScreenSize>
       ))}
     </>
   )
@@ -42,7 +44,6 @@ function UnderlayPickPreview({ hover, z }: { hover: P3 | null; z: number }) {
 const SNAP_PX = 12
 type Hover = { point: P3 | null; snap: SnapPoint | null; bay: [P3, P3] | null; cell?: P3[] | null }
 const NO_HOVER: Hover = { point: null, snap: null, bay: null }
-const PREVIEW = '#2563eb'
 const SNAP_COLOR: Record<SnapPoint['kind'], string> = { node: '#16a34a', grid: '#2563eb', mid: '#d97706' }
 
 /** Round a point on the work plane to `step`, only along global axes lying in the plane (a skewed elevation keeps its x/y). */
@@ -70,6 +71,7 @@ function workPlane(mode: ViewMode, ndm: 2 | 3, levels: ReturnType<typeof useAppS
  * the bay under the cursor; support fixes the node under the cursor with the chosen preset.
  */
 export function ToolLayer({ mode, nodes, elements, ndm }: { mode: ViewMode; nodes: Map<number, NodeEntity>; elements: Map<number, ElementEntity>; ndm: 2 | 3 }) {
+  const PREVIEW = useSceneStyle().colors.toolPreview
   const tool = useAppStore((s) => s.activeTool)
   const template = useAppStore((s) => s.drawTemplate)
   const preset = useAppStore((s) => s.supportPreset)

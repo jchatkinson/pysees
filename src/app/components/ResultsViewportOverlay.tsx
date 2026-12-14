@@ -18,7 +18,7 @@ export function ResultsViewportOverlay() {
   const modeIndex = useAppStore((s) => s.resultsView.mode)
   const set = useAppStore((s) => s.setResultsView)
   const digits = useAppStore((s) => s.numberFormat.digits)
-  const { current, series } = useCurrentCase()
+  const { cases, current, series } = useCurrentCase()
   usePlayback(series?.first ?? 0, series ? series.first + series.count - 1 : 0)
   useModeAnimation()
   const modal = useModalResults(runId)
@@ -27,12 +27,21 @@ export function ResultsViewportOverlay() {
 
   // A load combination is drawn from static cases whatever case is selected: never modes.
   const combo = useAppStore((s) => resolveComboPick(s.resultsView.combo, s.comboSet) !== null)
+  // Picking a case sets its type (the ribbon's case list does too), so a type that doesn't fit the case was asked for in the Show group:
+  // Modes on a static case or a combination goes to the run's first modal case (or back to Deformed when it has none), another result on
+  // a modal case to the run's last case with steps (or back to Modes when it has none).
   useEffect(() => {
     if (!current) return
-    if (combo) { if (type === 'mode') set({ type: 'deformed' }); return }
-    if (current.kind === 'modal' && type !== 'mode' && type !== 'none') set({ type: 'mode' })
-    else if (current.kind !== 'modal' && type === 'mode') set({ type: 'deformed' })
-  }, [current, type, set, combo])
+    if (type === 'mode' && (combo || current.kind !== 'modal')) {
+      const modalCase = cases?.find((c) => c.kind === 'modal')
+      if (modalCase) set({ combo: null, caseStage: modalCase.stageIndex, mode: 0, phase: 0, playing: false })
+      else set({ type: 'deformed' })
+    } else if (!combo && current.kind === 'modal' && type !== 'mode' && type !== 'none') {
+      const stepped = cases?.filter((c) => c.kind !== 'modal' && c.count > 0).at(-1)
+      if (stepped) set({ caseStage: stepped.stageIndex, step: stepped.first + stepped.count - 1, stepFrac: 0, playing: false })
+      else set({ type: 'mode' })
+    }
+  }, [cases, current, type, set, combo])
 
   if (type !== 'mode' || !mode || !stage) return null
   return (

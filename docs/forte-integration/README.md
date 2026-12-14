@@ -110,7 +110,7 @@ member as a Forte problem **with the loads PySees worked out**, and bring the ch
 
 | PySees | Forte problem | Spans / supports | Loads |
 |---|---|---|---|
-| Joist floor (`joistFloor`, `lib/floors.ts`) | Joist, one per distinct strip (group identical ones) | bearings the strip's centre line crosses (`floorTransferRows` / `bearings`), continuous or simple | the floor's `floorLoad` area loads by load type, trib = spacing |
+| Joist floor (`joistFloor`, `lib/floors.ts`) | Joist, one per distinct strip (group identical ones) | bearings the strip's centre line crosses (Carapace's `joistFloorFraming` / `bearings`), continuous or simple | the floor's `floorLoad` area loads by load type, trib = spacing |
 | Stud wall header (`framing.openings[i]`, `lib/lumber.ts`) | Header | opening width, jacks as supports | wall-top line loads over the opening (`FloorTransfer.wallLines`) and point loads from members above, per case |
 | Beam-column a floor bears on (`isFloorBeam`) | Drop / flush beam | its supports | floor reactions on it (`FloorTransfer.nodal`) per case |
 

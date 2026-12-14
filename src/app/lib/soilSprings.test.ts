@@ -70,7 +70,7 @@ describe('soil springs on an area', () => {
   it('contours the bearing pressure: q at every node under a uniform pressure', () => {
     for (const [q, want] of [[-10, 10]] as const) {
       const m = slab('compression', q), run = runCarapace(m, history), analysis = withAnalysisModel(m).model
-      const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map() }
+      const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map(), joistFloor: new Map() }
       for (const p of run.compile.recorderPlans) columns[p.kind as keyof RunLayout['columns']]?.set(p.targetTag, { offset: 1 + p.columnOffset, labels: p.componentLayout })
       const row = Float64Array.from([0, ...run.columns.map((c) => c.at(-1)!)])
       const index = buildSceneIndex(analysis.nodes, analysis.elements, analysis.geomTransfs, 3)

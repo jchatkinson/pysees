@@ -48,6 +48,10 @@ export interface ResultsView {
   /** Arrows and values of the support reactions at the current step (any result type). */
   showReactions: boolean
   fillDiagrams: boolean
+  /** Shell and area edges on the displaced shape (grey; members stay blue). */
+  showEdges: boolean
+  /** Contour lines over the contour colouring, at a round interval (`contourLevels`). */
+  contourLines: boolean
   /** Stud walls in the axial view: pier resultants (chord forces), or every framing member's force (studs, posts, jacks, cripples). */
   wallResults: WallResultsMode
 }
@@ -75,5 +79,7 @@ export const DEFAULT_RESULTS_VIEW: ResultsView = {
   showValues: false,
   showReactions: false,
   fillDiagrams: true,
+  showEdges: true,
+  contourLines: false,
   wallResults: 'wall',
 }
