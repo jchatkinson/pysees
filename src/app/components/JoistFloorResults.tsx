@@ -28,7 +28,7 @@ export function JoistFloorResults({ source, row }: { source: StepFrameSource; ro
   const sym = (cat: Category) => (u.symbol(cat) ? ` ${u.symbol(cat)}` : '')
   const floors = withJoistFloors(withAnalysisModel(model).model).floors.flatMap((f) => {
     const c = columns.get(f.floor)
-    return c ? [{ id: f.floor, label: joistFloorArgs(model.elements.get(f.floor)?.args ?? {}).label ?? `Floor ${f.floor}`, joists: readJoists(f.lines, c.labels, (k) => row[c.offset + k]) }] : []
+    return c ? [{ id: f.floor, label: joistFloorArgs(model.elements.get(f.floor)?.args ?? {}).label ?? `Floor ${f.floor}`, joists: readJoists(f.joists, c.labels, (k) => row[c.offset + k]) }] : []
   })
   const focus = floors.find((f) => selected.includes(f.id))
   const cells = (j: JoistResult | undefined, f: (j: JoistResult) => number, cat: Category) => (j ? fmt(d(cat, f(j))) : '—')

@@ -1,4 +1,6 @@
 import { useMemo, useRef } from 'react'
+import { useAppStore } from '@/app/store/useAppStore'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useFrame } from '@react-three/fiber'
 import { Vector3 } from 'three'
 import type { FixEntity, NodeEntity } from '@/app/types/model'
@@ -23,20 +25,24 @@ export function SupportsLayer({ fixes, nodeMap, maxSize = Infinity }: { fixes: F
     }
     return out
   }, [fixes, nodeMap])
-  const { lines, write } = useSegmentLines(segs.length, '#dc2626', 2)
+  const { colors } = useSceneStyle()
+  const { lines, write } = useSegmentLines(segs.length, colors.support, 2)
   const changed = useCameraChange()
   const filled = useRef<object | null>(null)
   const seenSegs = useRef<typeof segs | null>(null)
   const seenMax = useRef(maxSize)
+  const sym = useAppStore((s) => s.sceneStyle.symbolScale ?? 1)
+  const seenSym = useRef(sym)
   useFrame((state) => {
-    const fresh = filled.current !== lines || seenSegs.current !== segs || seenMax.current !== maxSize
+    const fresh = filled.current !== lines || seenSegs.current !== segs || seenMax.current !== maxSize || seenSym.current !== sym
     if (!changed(state, fresh)) return
     filled.current = lines
     seenSegs.current = segs
     seenMax.current = maxSize
+    seenSym.current = sym
     const tmp = new Vector3()
     write((buf) => segs.forEach(({ at, axis }, i) => {
-      const t = Math.min(maxSize, worldUnitsPerPixel(state.camera, tmp.set(...at), state.size.height) * FIX_GLYPH_SIZE)
+      const t = Math.min(maxSize, worldUnitsPerPixel(state.camera, tmp.set(...at), state.size.height) * FIX_GLYPH_SIZE * sym)
       for (let k = 0; k < 3; k++) { buf[i * 6 + k] = at[k] - axis[k] * t; buf[i * 6 + 3 + k] = at[k] + axis[k] * t }
     }))
   })

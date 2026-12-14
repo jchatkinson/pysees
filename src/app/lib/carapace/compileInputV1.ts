@@ -12,7 +12,7 @@ import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { pathSeries } from '@/app/lib/groundMotion'
 import { eleLoadKind, wallLoadSpec } from '@/app/lib/shells'
 import { diaphragmArgs, isDiaphragm } from '@/app/lib/diaphragms'
-import { floorLoadRows, isFloorAreaLoad, isJoistFloor } from '@/app/lib/floors'
+import { isFloorAreaLoad, isJoistFloor } from '@/app/lib/floors'
 import { isShell } from '@/app/lib/commands/tables'
 import { studWallMemberLabels, studWallRecorders } from '@/app/lib/studBuilding'
 import { isStudWall, studWallArgs, studWallFrame, studWallLayoutProblems, unanchoredPierEnds, wallBaseNodes } from '@/app/lib/studWalls'
@@ -562,41 +562,18 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
       }
     }
   }
-  // Floor loads: a pattern-owned one-way floor whose reactions load its support walls (Carapace expands it at decode time).
-  const floorLoads: W.FloorTransferSpec[] = []
+  // Floor loads: a joist floor's area load, one floor pressure on its element (Carapace lays out the joists and loads the supports).
   for (const id of patternIds) {
     for (const child of model.patterns.get(id)!.children) {
       if (child.kind !== 'floorLoad') continue
-      // A joist floor's area load: one floor pressure on its element (Carapace lays out the joists and loads the supports).
-      if (isFloorAreaLoad(child) && isJoistFloor(model.elements.get(Number(child.args.floor))?.eleType ?? '')) {
-        const ref = elementRefs.get(Number(child.args.floor))
-        if (ref?.kind !== 'joistFloor') continue // the floor's own problem is already reported
-        const pressure = (child.args.loads as { w: number }[]).reduce((sum, l) => sum + l.w, 0)
-        elementLoads.pattern.push(patternIndex.get(id)!); elementLoads.elementKind.push('joistFloor'); elementLoads.elementIndex.push(ref.index)
-        elementLoads.load.push({ kind: 'floorPressure', pressure }); elementLoads.stage.push(claimedStage.get(id) ?? firstStaticWire)
-        continue
+      if (!isFloorAreaLoad(child) || !isJoistFloor(model.elements.get(Number(child.args.floor))?.eleType ?? '')) {
+        diagnostics.push({ severity: 'error', message: `Floor load in pattern ${id}: it must name a joist floor`, commandIndex: -1 }); continue
       }
-      const { rows, problems, wallLines, nodal } = floorLoadRows(model, child)
-      for (const p of problems) diagnostics.push({ severity: p.severity, message: `Floor load in pattern ${id}: ${p.message}`, commandIndex: -1 })
-      // Strips that bear on a beam are solved in PySees: their wall shares as top-line wall loads, their beam shares as nodal loads.
-      const pIdx = patternIndex.get(id)!, stage = claimedStage.get(id) ?? firstStaticWire
-      for (const l of wallLines) {
-        const ref = elementRefs.get(l.wall)
-        if (ref?.kind !== 'studWall') { diagnostics.push({ severity: 'error', message: `Floor load in pattern ${id}: support ${l.wall} is not a stud wall`, commandIndex: -1 }); continue }
-        elementLoads.pattern.push(pIdx); elementLoads.elementKind.push('studWall'); elementLoads.elementIndex.push(ref.index); elementLoads.stage.push(stage)
-        elementLoads.load.push({ kind: 'wallLoad', load: { kind: 'topLine', x0: l.x0, x1: l.x1, wx0: 0, wx1: 0, wy0: -l.q, wy1: -l.q } })
-      }
-      for (const n of nodal) {
-        nodalLoads.pattern.push(pIdx); nodalLoads.node.push(resolveNode(n.node, `Floor load in pattern ${id}`)); nodalLoads.dof.push(ndm - 1); nodalLoads.value.push(-n.fz); nodalLoads.stage.push(stage)
-      }
-      for (const a of rows) {
-        const supports = a.supports.map((sup) => {
-          const ref = elementRefs.get(sup.wall)
-          if (ref?.kind !== 'studWall') diagnostics.push({ severity: 'error', message: `Floor load in pattern ${id}: support ${sup.wall} is not a stud wall`, commandIndex: -1 })
-          return { ...sup, wall: { kind: 'studWall' as const, index: ref?.index ?? NO_INDEX } }
-        })
-        floorLoads.push({ bounds: a.bounds, continuity: a.continuity, loads: a.loads as W.FloorTransferLoadSpec[], pattern: patternIndex.get(id)!, supports })
-      }
+      const ref = elementRefs.get(Number(child.args.floor))
+      if (ref?.kind !== 'joistFloor') continue // the floor's own problem is already reported
+      const pressure = (child.args.loads as { w: number }[]).reduce((sum, l) => sum + l.w, 0)
+      elementLoads.pattern.push(patternIndex.get(id)!); elementLoads.elementKind.push('joistFloor'); elementLoads.elementIndex.push(ref.index)
+      elementLoads.load.push({ kind: 'floorPressure', pressure }); elementLoads.stage.push(claimedStage.get(id) ?? firstStaticWire)
     }
   }
   // Carapace replaces a nodal load given twice for one pattern, node and DOF (OpenSees adds them): sum the rows first.
@@ -610,7 +587,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     })
     Object.assign(nodalLoads, merged)
   }
-  if ((nodalLoads.node.length || elementLoads.pattern.length || floorLoads.length) && sequence.stages.length === 0) {
+  if ((nodalLoads.node.length || elementLoads.pattern.length) && sequence.stages.length === 0) {
     diagnostics.push({ severity: 'error', message: 'Model has loads but the analysis sequence has no stages', commandIndex: -1 })
   }
 
@@ -743,7 +720,6 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     ...(studWalls.length ? { studWalls } : {}),
     ...(diaphragms.length ? { diaphragms } : {}),
     ...(joistFloors.length ? { joistFloors } : {}),
-    ...(floorLoads.length ? { floorLoads } : {}),
     sequence: { stages, recorders },
   }
   return { input, diagnostics, recordedNodeTags, dofsPerNode, recorderPlans, nodeTags: nodeIds, rowLayout: rowLayout(width, columns) }

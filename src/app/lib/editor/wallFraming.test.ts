@@ -22,18 +22,26 @@ describe('wallFraming', () => {
     expect(of(boxes, 'sheathing')[0].z0).toBe(70)
   })
 
+  // x0..x1 is the rough opening: jacks just outside it, kings outside them, so adding jacks never narrows it.
   it('frames openings: jacks, header, cripples, sill, a cut bottom plate for a door, and holes in the sheathing', () => {
     const studs = [0, 400, 1000, 1200, 1400, 2000, 2400, 3000, 3200, 3600].map((x) => ({ x, ea }))
     const boxes = wallFraming(layout({ studs, openings: [{ x0: 1000, x1: 1400, headHeight: 2000, headerEi: 1, jackEa: ea, door: true }, { x0: 2400, x1: 3200, headHeight: 2000, headerEi: 1, jackEa: 2 * ea, door: false }] }), 3600, 2400, 'mm')
-    expect(of(boxes, 'header')).toEqual([expect.objectContaining({ x0: 1019, x1: 1381, y0: 2000, y1: 2235 }), expect.objectContaining({ x0: 2419, x1: 3181 })])
+    expect(of(boxes, 'header')).toEqual([expect.objectContaining({ x0: 1000 - 38, x1: 1400 + 38, y0: 2000, y1: 2235 }), expect.objectContaining({ x0: 2400 - 76, x1: 3200 + 76 })])
     const bottom = of(boxes, 'plate').filter((b) => b.y0 === 0)
-    expect(bottom.map((b) => [b.x0, b.x1])).toEqual([[0, 1057], [1343, 3600]])
-    expect(of(boxes, 'plate').some((b) => b.y1 === 800 && b.x0 === 2419 + 76)).toBe(true) // window sill between double jacks
+    expect(bottom.map((b) => [b.x0, b.x1])).toEqual([[0, 1000], [1400, 3600]])
+    expect(of(boxes, 'plate').some((b) => b.y1 === 800 && b.x0 === 2400 && b.x1 === 3200)).toBe(true) // window sill across the opening
+    const studs2 = of(boxes, 'stud').filter((b) => b.y0 === 38 && b.y1 === 2000) // double jacks outside the window, kings outside them
+    expect(studs2.filter((b) => b.x0 >= 2000).map((b) => [b.x0, b.x1])).toEqual([[2324, 2400], [3200, 3276]])
+    expect(of(boxes, 'stud').filter((b) => b.member?.kind === 'stud' && (b.member.x === 2400 || b.member.x === 3200)).map((b) => [b.x0, b.x1])).toEqual([[2286, 2324], [3276, 3314]])
     const cripples = of(boxes, 'stud').filter((b) => b.x0 === 1200 - 19 || b.x0 === 3000 - 19)
     expect(cripples.map((b) => [b.y0, b.y1])).toEqual([[2235, 2324], [2235, 2324], [38, 762]]) // door: above only; window: above and below
     const skin = of(boxes, 'sheathing')
-    expect(skin.some((b) => b.x0 >= 1057 && b.x1 <= 1343 && b.y0 < 2000)).toBe(false)
-    expect(skin.some((b) => b.x0 >= 2495 && b.x1 <= 3105 && b.y0 < 800 && b.y1 > 800)).toBe(false)
+    expect(skin.some((b) => b.x0 >= 1000 && b.x1 <= 1400 && b.y0 < 2000)).toBe(false)
+    expect(skin.some((b) => b.x0 >= 2400 && b.x1 <= 3200 && b.y0 < 800 && b.y1 > 800)).toBe(false)
+    // More jacks: the same opening, wider framing around it.
+    const triple = wallFraming(layout({ studs, openings: [{ x0: 2400, x1: 3200, headHeight: 2000, headerEi: 1, jackEa: 3 * ea, door: false }] }), 3600, 2400, 'mm')
+    expect(of(triple, 'plate').find((b) => b.y1 === 800)).toMatchObject({ x0: 2400, x1: 3200 })
+    expect(of(triple, 'header')[0]).toMatchObject({ x0: 2400 - 114, x1: 3200 + 114 })
   })
 
   it('adds a rim board and subfloor in the floor zone, and sizes lumber in the model unit', () => {

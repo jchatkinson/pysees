@@ -17,7 +17,7 @@ export interface FixEntity { nodeId: number; dofs: number[] }
 export interface MPConstraintEntity { id: number; kind: 'equalDOF' | 'equalDOF_Mixed' | 'rigidDiaphragm' | 'rigidLink'; args: Record<string, unknown> }
 export interface RegionEntity { id: number; args: Record<string, unknown> }
 export interface TimeSeriesEntity { id: number; tsType: string; args: Record<string, unknown> }
-/** `floorLoad` is Carapace-only: a one-way floor whose reactions load its support stud walls (`FloorLoadArgs` in `lib/studWalls.ts`). */
+/** `floorLoad` is Carapace-only: an area load on a joist floor (`FloorAreaLoadArgs` in `lib/floors.ts`). */
 export interface LoadAssignment { kind: 'load' | 'eleLoad' | 'sp' | 'floorLoad'; args: Record<string, unknown> }
 /** `name` is a UI-only alias for the OpenSees pattern tag (`id`); it never reaches the generated script except as a comment. */
 export interface PatternEntity { id: number; name?: string; patternType: string; args: Record<string, unknown>; children: LoadAssignment[] }

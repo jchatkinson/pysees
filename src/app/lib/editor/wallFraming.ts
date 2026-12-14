@@ -41,6 +41,9 @@ export function wallFraming(layout: WallLayoutSpec, L: number, H: number, unit: 
     return [Math.max(a, 0), Math.min(a + w, L)]
   }
   const L0 = 1e-9 * L
+  // An opening's x0..x1 is its rough opening: jacks stand just outside it, king studs (the layout studs at x0 and x1) outside the jacks,
+  // and the header bears on the jacks. Carapace frames the jack and king on the one line at x0 (x1); a jack's width off it is ignored.
+  const kingOf = (x: number) => openings.find((o) => Math.abs(x - o.x0) <= L0 || Math.abs(x - o.x1) <= L0)
   const inside = (x: number) => openings.find((o) => x > o.x0 + 1e-9 && x < o.x1 - 1e-9)
   const jacks = (o: Op) => (o.f?.jackPlies ?? plies(o.jackEa, single)) * b
   const sill = (o: Op) => o.door ? 0 : Math.max(base + b, o.f?.sill ?? Math.min(layout.height / 3, o.headHeight / 2))
@@ -49,11 +52,17 @@ export function wallFraming(layout: WallLayoutSpec, L: number, H: number, unit: 
 
   // Plates: bottom (cut across doors between the jacks) and top, as many plies as the framing has.
   let from = 0
-  for (const o of openings) if (o.door) { box('plate', from, o.x0 + b / 2 + jacks(o), 0, base); from = o.x1 - b / 2 - jacks(o) }
+  for (const o of openings) if (o.door) { box('plate', from, o.x0, 0, base); from = o.x1 }
   box('plate', from, L, 0, base)
   for (let y = plateTop; y < Hf - 1e-9; y += b) box('plate', 0, L, y, Math.min(y + b, Hf))
 
   for (const s of layout.studs) {
+    const king = kingOf(s.x)
+    if (king) {
+      const w = posts(s.x, s.ea) * b, j = jacks(king), left = Math.abs(s.x - king.x0) <= L0
+      box('stud', left ? Math.max(king.x0 - j - w, 0) : king.x1 + j, left ? king.x0 - j : Math.min(king.x1 + j + w, L), base, plateTop, -t, t, { kind: 'stud', x: s.x })
+      continue
+    }
     const o = inside(s.x)
     if (!o) { const [a, c] = span(s.x, posts(s.x, s.ea) * b); box('stud', a, c, base, plateTop, -t, t, { kind: 'stud', x: s.x }); continue }
     const [a, c] = span(s.x, b) // cripples above the header (recorded) and below the sill (not modelled in Carapace)
@@ -61,10 +70,10 @@ export function wallFraming(layout: WallLayoutSpec, L: number, H: number, unit: 
     if (!o.door) box('stud', a, c, base, sill(o) - b)
   }
   for (const o of openings) {
-    const j = jacks(o), a = o.x0 + b / 2, c = o.x1 - b / 2
-    box('stud', a, a + j, base, o.headHeight, -t, t, { kind: 'jack', x: o.x0 }); box('stud', c - j, c, base, o.headHeight, -t, t, { kind: 'jack', x: o.x1 })
-    box('header', a, c, o.headHeight, header(o))
-    if (!o.door) box('plate', a + j, c - j, sill(o) - b, sill(o))
+    const j = jacks(o)
+    box('stud', Math.max(o.x0 - j, 0), o.x0, base, o.headHeight, -t, t, { kind: 'jack', x: o.x0 }); box('stud', o.x1, Math.min(o.x1 + j, L), base, o.headHeight, -t, t, { kind: 'jack', x: o.x1 })
+    box('header', Math.max(o.x0 - j, 0), Math.min(o.x1 + j, L), o.headHeight, header(o))
+    if (!o.door) box('plate', o.x0, o.x1, sill(o) - b, sill(o))
   }
 
   // Floor zone: a rim board flush with the sheathed face, under the subfloor.
@@ -78,12 +87,12 @@ export function wallFraming(layout: WallLayoutSpec, L: number, H: number, unit: 
   if (layout.sheathing) {
     const panel = 1220 * k, xs = new Set([0, L])
     for (let x = panel; x < L - 1e-9; x += panel) xs.add(x)
-    for (const o of openings) { xs.add(o.x0 + b / 2 + jacks(o)); xs.add(o.x1 - b / 2 - jacks(o)) }
+    for (const o of openings) { xs.add(o.x0); xs.add(o.x1) }
     const cuts = [...xs].filter((x) => x >= 0 && x <= L).sort((p, q) => p - q)
     const seam = (x: number) => x > 1e-9 && x < L - 1e-9 && Math.abs(x / panel - Math.round(x / panel)) < 1e-6 ? gap / 2 : 0
     for (let i = 0; i + 1 < cuts.length; i++) {
       const x0 = cuts[i] + seam(cuts[i]), x1 = cuts[i + 1] - seam(cuts[i + 1]), mid = (cuts[i] + cuts[i + 1]) / 2
-      const o = openings.find((p) => mid > p.x0 + b / 2 + jacks(p) && mid < p.x1 - b / 2 - jacks(p))
+      const o = openings.find((p) => mid > p.x0 && mid < p.x1)
       if (!o) { box('sheathing', x0, x1, 0, Hf, t, t + 11 * k); continue }
       box('sheathing', x0, x1, 0, sill(o), t, t + 11 * k)
       box('sheathing', x0, x1, o.headHeight, Hf, t, t + 11 * k)

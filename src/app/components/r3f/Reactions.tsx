@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { Line } from '@react-three/drei'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
@@ -10,7 +11,6 @@ import type { SceneIndex } from './sceneIndex'
 import { ScreenSize } from './ScreenSize'
 import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
 
-const COLOR = '#16a34a'
 /** Arrow length and head size, in screen pixels. */
 const LEN = 42
 const HEAD = 8
@@ -23,8 +23,10 @@ interface Reaction { nodeId: number; position: [number, number, number]; forces:
 
 /** One force arrow per non-zero global component, pointing the way the support pushes on the structure, ending at the node. */
 function ReactionGlyph({ r, tol }: { r: Reaction; tol: number }) {
+  const COLOR = useSceneStyle().colors.reaction
+  const sym = useAppStore((s) => s.sceneStyle.symbolScale ?? 1)
   return (
-    <ScreenSize position={r.position}>
+    <ScreenSize position={r.position} px={sym}>
       {r.forces.map((f, k) => {
         if (Math.abs(f) < tol) return null
         const d = [0, 0, 0]; d[k] = Math.sign(f)

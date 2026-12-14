@@ -9,7 +9,7 @@ import { useResultFormat } from '@/app/lib/useResultFormat'
 import { hoverTable, useHoverable, useResultHover } from './resultHover'
 
 const TOOLTIP_STYLE: React.CSSProperties = {
-  fontSize: 11, lineHeight: '15px', color: '#0f172a', background: 'rgba(255,255,255,0.96)', border: '1px solid #cbd5e1', borderRadius: 3,
+  fontSize: 11, lineHeight: '15px', color: 'var(--popover-foreground)', background: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 3,
   padding: '4px 6px', pointerEvents: 'none', userSelect: 'none', transform: 'translate(12px, -50%)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums',
 }
 
@@ -41,9 +41,9 @@ export function ResultHoverTooltip() {
       <div style={{ fontWeight: 600, marginBottom: 2 }}>{t.title}</div>
       {t.sections.map((s, i) => (
         <table key={i} style={{ borderCollapse: 'collapse', marginTop: i ? 4 : 0 }}>
-          <thead><tr>{s.head.map((h, k) => <th key={k} style={{ fontWeight: 500, color: '#64748b', textAlign: k ? 'right' : 'left', padding: '0 4px', borderBottom: '1px solid #e2e8f0' }}>{h}</th>)}</tr></thead>
-          <tbody>{s.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} style={{ textAlign: k && k < r.length - 1 ? 'right' : 'left', padding: '0 4px', color: k === r.length - 1 ? '#64748b' : undefined }}>{c}</td>)}</tr>)}</tbody>
-          {s.note && <tfoot><tr><td colSpan={s.head.length} style={{ color: '#94a3b8', padding: '1px 4px 0' }}>{s.note}</td></tr></tfoot>}
+          <thead><tr>{s.head.map((h, k) => <th key={k} style={{ fontWeight: 500, color: 'var(--muted-foreground)', textAlign: k ? 'right' : 'left', padding: '0 4px', borderBottom: '1px solid var(--border)' }}>{h}</th>)}</tr></thead>
+          <tbody>{s.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} style={{ textAlign: k && k < r.length - 1 ? 'right' : 'left', padding: '0 4px', color: k === r.length - 1 ? 'var(--muted-foreground)' : undefined }}>{c}</td>)}</tr>)}</tbody>
+          {s.note && <tfoot><tr><td colSpan={s.head.length} style={{ color: 'var(--muted-foreground)', padding: '1px 4px 0' }}>{s.note}</td></tr></tfoot>}
         </table>
       ))}
     </Html>

@@ -10,6 +10,8 @@ export interface NodeLabel {
 export interface DiagramLabel {
   position: [number, number, number]
   value: number
+  /** Per unit length (a joist floor's per-width moment or shear): labelled in the result's unit per length. */
+  perLength?: boolean
 }
 
 /** What `fillDiagram` produced: counts of the compacted data written into the diagram buffers, and the value labels. */
@@ -36,6 +38,9 @@ export class DisplayBuffers {
 
   /** Shell contour: per-node rgb (`3 * nodeCount`), live while `contourActive`. */
   readonly contourColors: Float32Array
+  /** Shell contour: per-node value (NaN off the shells) and the range they span, for contour lines and the hover readout. */
+  readonly contourValues: Float32Array
+  contourRange: { min: number; max: number } | null = null
   contourActive = false
 
   /** Diagram fill triangles (xyz per vertex) and their per-vertex rgb; first `diagramFillVertices` vertices are live. */
@@ -57,11 +62,12 @@ export class DisplayBuffers {
   /** Called after every change, so an on-demand canvas draws the new contents. */
   onChange: (() => void) | null = null
 
-  /** `extraBars`: room for bars beyond the members' and walls' own (two per joist piece of the joist floors shown). */
+  /** `extraBars`: room for bars beyond the members' and walls' own (the joist floors' diagrams, `joistDiagramBars`). */
   constructor(index: SceneIndex, extraBars = 0) {
     this.undeformed = index.nodeCoords
     this.nodePositions = new Float32Array(index.nodeCoords)
     this.contourColors = new Float32Array(index.nodeIds.length * 3)
+    this.contourValues = new Float32Array(index.nodeIds.length)
     this.deformedSegments = new Float32Array(index.segmentCount * 6)
     // Stud walls add bars of their own (a pier's or every member's): room for 64 per wall beyond the line segments.
     const extra = 64 * index.studWalls.length + extraBars

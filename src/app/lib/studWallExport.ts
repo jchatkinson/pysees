@@ -1,14 +1,14 @@
 import type { ElementEntity, LoadAssignment, Model } from '@/app/types/model'
 import type { Call } from '@/app/lib/commands/tokens'
-import { isStudWall, studWallArgs, wallBaseNodes, type FloorLoadArgs } from '@/app/lib/studWalls'
+import { isStudWall, studWallArgs, wallBaseNodes } from '@/app/lib/studWalls'
 import { wallLoadSpec } from '@/app/lib/shells'
 import { diaphragmArgs, isDiaphragm } from '@/app/lib/diaphragms'
-import { floorLoadRows, isFloorAreaLoad, isJoistFloor } from '@/app/lib/floors'
+import { isJoistFloor } from '@/app/lib/floors'
 
-// Stud walls and floor loads are Carapace-only. OpenSees export approximates them (docs/editor-plan.md, section 5):
+// Stud walls are Carapace-only. OpenSees export approximates them (docs/editor-plan.md, section 5):
 // - each wall is a mesh of ShellMITC4s with an ElasticMembranePlateSection whose shear stiffness matches the sheathing
 //   (G t = Ga, or Bv for the O86 law's initial tangent), so lateral stiffness is close; axial stiffness is not the studs';
-// - a floor load becomes nodal loads on its support walls' top nodes (one-way spans, lever rule);
+// - joist floors are written as their joists (`lib/joistElements.ts`), a floor load as uniform loads on them;
 // - DOFs that nothing stiffens once the walls are shells (link ground nodes' rotations, diaphragm masters' out-of-plane DOFs) are fixed.
 
 const NU = 0.25
@@ -186,72 +186,4 @@ export function wallLoadNodal(model: Model, child: LoadAssignment): Call[] {
   const calls: Call[] = [...forces].sort(([p], [q]) => p - q).map(([node, v]) => ({ fn: 'load', args: [node, ...Array.from({ length: ndf }, (_, i) => (i < Math.min(3, ndf) ? round(v[i]) : 0))] }))
   if (calls.length) calls[0].comment = `WARNING: Carapace-only wall load (${w.kind === 'topPoint' ? 'top point' : 'top line'}) on wall${(a.eleTags ?? []).length > 1 ? 's' : ''} ${(a.eleTags ?? []).join(', ')} written as nodal loads on the top nodes.`
   return calls
-}
-
-/** A floor load's reactions as nodal loads on its support walls' top nodes, in the floor's pattern. One-way spans between the supports
- * sorted by `s` (simple spans, lever rule; load beyond the outer supports goes to the nearest one). `continuous` is treated as simple. */
-export function floorLoadNodal(model: Model, child: LoadAssignment): Call[] {
-  const ndf = model.config?.ndf ?? 6
-  const forces = new Map<number, V3>()
-  const add = (node: number, v: V3) => { const f = forces.get(node) ?? [0, 0, 0]; forces.set(node, [f[0] + v[0], f[1] + v[1], f[2] + v[2]]) }
-  const { rows, wallLines, nodal } = floorLoadRows(model, child)
-  for (const a of rows) floorRowNodal(model, a, add)
-  // Strips on beams, already solved: wall shares onto the wall's top nodes, beam shares on the beam's nodes.
-  for (const l of wallLines) { const e = model.elements.get(l.wall); if (e) spreadOnTop(model, e, add, l.x0, l.x1, [0, -l.q], [0, -l.q]) }
-  for (const n of nodal) add(n.node, [0, 0, -n.fz])
-  const calls: Call[] = [...forces].sort(([p], [q]) => p - q).map(([node, v]) => ({ fn: 'load', args: [node, ...Array.from({ length: ndf }, (_, i) => (i < 3 ? round(v[i]) : 0))] }))
-  if (calls.length) calls[0].comment = `WARNING: Carapace-only floor load (${rows[0]?.continuity ?? 'simple'} one-way spans${isFloorAreaLoad(child) ? `, joist floor ${child.args.floor}` : ''}) written as its reactions on the support walls' top nodes (and beam nodes).`
-  return calls
-}
-
-/** One transfer row's reactions, added onto its support walls' top nodes. */
-function floorRowNodal(model: Model, a: FloorLoadArgs, add: (node: number, v: V3) => void) {
-  const supports = [...a.supports].sort((p, q) => p.s - q.s)
-  if (!supports.length) return
-  const levels = [...new Set(supports.map((s) => s.s))]
-  // Share of a load at `s` taken by each support level (lever rule within its span).
-  const share = (s: number): [number, number][] => {
-    if (s <= levels[0]) return [[levels[0], 1]]
-    if (s >= levels[levels.length - 1]) return [[levels[levels.length - 1], 1]]
-    const i = levels.findIndex((l, k) => s >= l && s <= levels[k + 1])
-    const r = (s - levels[i]) / (levels[i + 1] - levels[i])
-    return [[levels[i], 1 - r], [levels[i + 1], r]]
-  }
-  // Force per unit t on each support level from an area load `w` over s ∈ [c, d] (exact over each span).
-  const areaShare = (w: number, c: number, d: number): Map<number, number> => {
-    const out = new Map<number, number>()
-    const put = (l: number, v: number) => out.set(l, (out.get(l) ?? 0) + v)
-    const cuts = [...new Set([c, d, ...levels.filter((l) => l > c && l < d)])].sort((p, q) => p - q)
-    for (let k = 0; k + 1 < cuts.length; k++) {
-      const p = cuts[k], q = cuts[k + 1], mid = (p + q) / 2
-      const sh = share(mid)
-      if (sh.length === 1) { put(sh[0][0], w * (q - p)); continue }
-      const [lo, hi] = [sh[0][0], sh[1][0]], span = hi - lo
-      const toHi = w * ((q - lo) ** 2 - (p - lo) ** 2) / (2 * span)
-      put(hi, toHi); put(lo, w * (q - p) - toHi)
-    }
-    return out
-  }
-  // A load along a support's line (per unit t over [t0, t1], or a point at t) onto that wall's top nodes.
-  const onWall = (sup: FloorLoadArgs['supports'][number], q: number, t0: number, t1: number, point = false) => {
-    const e = model.elements.get(sup.wall)
-    if (!e) return
-    const lo = Math.max(t0, sup.t0), hi = Math.min(t1, sup.t1)
-    if (point ? t0 < sup.t0 || t0 > sup.t1 : hi <= lo) return
-    const toX = (t: number) => sup.xAtT0 + (sup.reversed ? -1 : 1) * (t - sup.t0)
-    spreadOnTop(model, e, add, toX(lo), point ? null : toX(hi), [0, -q], [0, -q])
-  }
-  const [b0, b1, b2, b3] = a.bounds
-  for (const load of a.loads) {
-    if (load.kind === 'area') {
-      const [s0, s1, t0, t1] = load.region ?? [b0, b1, b2, b3]
-      for (const [level, q] of areaShare(load.w, s0, s1)) for (const sup of supports) if (sup.s === level) onWall(sup, q, t0, t1)
-    } else if (load.kind === 'line') {
-      for (const [level, r] of share(load.s)) for (const sup of supports) if (sup.s === level) onWall(sup, load.w * r, load.t0, load.t1)
-    } else if (load.kind === 'lineAlong') {
-      for (const [level, q] of areaShare(load.w, load.s0, load.s1)) for (const sup of supports) if (sup.s === level) onWall(sup, q, load.t, load.t, true)
-    } else {
-      for (const [level, r] of share(load.s)) for (const sup of supports) if (sup.s === level) onWall(sup, load.p * r, load.t, load.t, true)
-    }
-  }
 }

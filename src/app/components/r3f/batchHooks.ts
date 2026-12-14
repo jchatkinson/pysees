@@ -25,7 +25,10 @@ export function useCameraChange() {
  * so a coincident outline or diaphragm line always wins instead of flickering against them. */
 export function useSegmentLines(capacity: number, color: string, widthPx: number, behind = false) {
   const size = useThree((s) => s.size)
-  const material = useMemo(() => new LineMaterial({ color: color as never, linewidth: widthPx, depthWrite: !behind }), [color, widthPx, behind])
+  const invalidate = useThree((s) => s.invalidate)
+  // The colour is applied to the material, not built into it, so a style change recolours without a new buffer.
+  const material = useMemo(() => new LineMaterial({ linewidth: widthPx, depthWrite: !behind }), [widthPx, behind])
+  useEffect(() => { material.color.set(color); invalidate() }, [material, color, invalidate])
   const { lines, positions } = useMemo(() => {
     const positions = new Float32Array(Math.max(1, capacity) * 6)
     const geometry = new LineSegmentsGeometry()

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { Link } from 'react-router-dom'
 import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Diff, House, ListFilter, Palette, Pause, Play } from 'lucide-react'
 import { Button, buttonVariants } from '@/app/components/ui/button'
@@ -13,6 +14,9 @@ import { patternColor } from '@/app/components/r3f/utils'
 import { opContext, useAppStore } from '@/app/store/useAppStore'
 import { useHotkeyDispatcher } from '@/app/lib/hotkeys'
 import { useCurrentCase } from '@/app/lib/resultsStorage/useCases'
+import { useModalResults } from '@/app/lib/resultsStorage/useModalResults'
+import { useResultFormat } from '@/app/lib/useResultFormat'
+import { modePeriod } from '@/app/lib/modal'
 import { comboCases } from '@/app/lib/combos'
 import { resolveComboPick } from '@/app/types/combos'
 import type { CaseInfo } from '@/app/lib/resultsStorage/stepFrames'
@@ -22,6 +26,7 @@ import { chordMap, hotkeysOf, KEY_TIPS, type UserKeymap } from './keymap'
 import { KeyTipBadge, TabKeyTip } from './KeyTips'
 import { KeyTipContext, RibbonTabContext, useKeyTipAction, useKeyTips } from './keyTipsState'
 import { RibbonAction, Tip } from './parts'
+import { RibbonScroller } from './RibbonScroller'
 
 const COLLAPSED_KEY = 'pysees.ribbon.collapsed'
 const TAB_KEY = 'pysees.ribbon.tab'
@@ -79,6 +84,7 @@ function LoadPatternsControl({ compact }: { compact: boolean }) {
   const toggle = useAppStore((s) => s.toggleLoadPatternVisible)
   const sorted = useMemo(() => [...patterns.values()].sort((a, b) => a.id - b.id), [patterns])
   const ids = sorted.map((p) => p.id)
+  const { colors } = useSceneStyle()
   const [open, setOpen] = useState(false)
   useKeyTipAction('loadPatterns.pick', () => { if (sorted.length) setOpen(true) })
   return (
@@ -95,7 +101,7 @@ function LoadPatternsControl({ compact }: { compact: boolean }) {
       <DropdownMenuContent>
         {sorted.map((p) => (
           <DropdownMenuCheckboxItem key={p.id} checked={!hidden.includes(p.id)} onCheckedChange={() => toggle(p.id)}>
-            <span className="inline-block size-2 rounded-full" style={{ background: patternColor(ids, p.id) }} />
+            <span className="inline-block size-2 rounded-full" style={{ background: patternColor(ids, p.id, colors) }} />
             {p.name ?? `Pattern ${p.id}`}
           </DropdownMenuCheckboxItem>
         ))}
@@ -105,17 +111,20 @@ function LoadPatternsControl({ compact }: { compact: boolean }) {
   )
 }
 
-/** Step through the current case: first / previous / play / next / last. */
+/** Step through the current case: first / previous / play / next / last; a modal case steps through its modes, picked from a list. */
 function PlaybackControl({ compact }: { compact: boolean }) {
   const rv = useAppStore((s) => s.resultsView)
   const set = useAppStore((s) => s.setResultsView)
   const { current, series } = useCurrentCase()
-  const first = series?.first ?? 0
-  const last = series ? series.first + series.count - 1 : 0
+  const modalResults = useModalResults(rv.runId)
+  const rf = useResultFormat()
   const modal = current?.kind === 'modal'
+  const modes = (modal && modalResults?.stages.find((st) => st.stageIndex === current.stageIndex)?.modes) || []
   const combo = useAppStore((s) => resolveComboPick(s.resultsView.combo, s.comboSet) !== null)
-  const disabled = !rv.runId || !series || combo
-  const goto = (step: number) => set({ step: Math.min(last, Math.max(first, step)), stepFrac: 0, playing: false })
+  const disabled = !rv.runId || combo || (modal ? !modes.length : !series)
+  // In a modal case the position is the mode shown, else the step.
+  const [first, last, at] = modal ? [0, Math.max(0, modes.length - 1), Math.min(rv.mode, Math.max(0, modes.length - 1))] : [series?.first ?? 0, series ? series.first + series.count - 1 : 0, rv.step]
+  const goto = (k: number) => { const v = Math.min(last, Math.max(first, k)); set(modal ? { mode: v, phase: 0 } : { step: v, stepFrac: 0, playing: false }) }
   const btn = (label: string, icon: React.ReactNode, onClick: () => void, off = false, part = '') => (
     <span className="relative inline-flex">
       <Tip text={label} keyTip={part || undefined}><Button variant="ghost" aria-label={label} disabled={disabled || off} onClick={onClick} className="size-7 p-0 rounded-none">{icon}</Button></Tip>
@@ -123,21 +132,33 @@ function PlaybackControl({ compact }: { compact: boolean }) {
     </span>
   )
   const when = (ok: boolean, fn: () => void) => () => { if (!disabled && ok) fn() }
-  useKeyTipAction('playback.first', when(!modal && rv.step > first, () => goto(first)))
-  useKeyTipAction('playback.prev', when(!modal && rv.step > first, () => goto(rv.step - 1)))
+  const [pickOpen, setPickOpen] = useState(false)
+  useKeyTipAction('playback.first', when(at > first, () => goto(first)))
+  useKeyTipAction('playback.prev', when(at > first, () => goto(at - 1)))
   useKeyTipAction('playback.play', when(true, () => set({ playing: !rv.playing })))
-  useKeyTipAction('playback.next', when(!modal && rv.step < last, () => goto(rv.step + 1)))
-  useKeyTipAction('playback.last', when(!modal && rv.step < last, () => goto(last)))
+  useKeyTipAction('playback.next', when(at < last, () => goto(at + 1)))
+  useKeyTipAction('playback.last', when(at < last, () => goto(last)))
+  useKeyTipAction('playback.mode', when(modal, () => setPickOpen(true)))
+  const what = modal ? 'mode' : 'step'
+  const items = modes.map((m, i) => ({ value: String(i), label: `Mode ${i + 1} · T = ${rf.value(modePeriod(m.frequency), 0, false)} s` }))
   return (
     <div className={cn('flex items-center gap-0.5', !compact && 'h-11')}>
-      {!modal && btn('First step', <ChevronsLeft className="size-4" />, () => goto(first), rv.step <= first, 'playback.first')}
-      {!modal && btn('Previous step', <ChevronLeft className="size-4" />, () => goto(rv.step - 1), rv.step <= first, 'playback.prev')}
+      {btn(`First ${what}`, <ChevronsLeft className="size-4" />, () => goto(first), at <= first, 'playback.first')}
+      {btn(`Previous ${what}`, <ChevronLeft className="size-4" />, () => goto(at - 1), at <= first, 'playback.prev')}
       {btn(rv.playing ? 'Pause' : modal ? 'Animate mode' : 'Play', rv.playing ? <Pause className="size-4" /> : <Play className="size-4" />, () => set({ playing: !rv.playing }), false, 'playback.play')}
-      {!modal && btn('Next step', <ChevronRight className="size-4" />, () => goto(rv.step + 1), rv.step >= last, 'playback.next')}
-      {!modal && btn('Last step', <ChevronsRight className="size-4" />, () => goto(last), rv.step >= last, 'playback.last')}
-      <span className="px-1 text-[10px] tabular-nums text-muted-foreground w-14 text-center">
-        {combo ? 'combo' : disabled ? '—' : modal ? `mode ${rv.mode + 1}` : series?.kind === 'responseSpectrum' ? `mode ${rv.step - first + 1}` : `${rv.step - first} / ${last - first}`}
-      </span>
+      {btn(`Next ${what}`, <ChevronRight className="size-4" />, () => goto(at + 1), at >= last, 'playback.next')}
+      {btn(`Last ${what}`, <ChevronsRight className="size-4" />, () => goto(last), at >= last, 'playback.last')}
+      {modal && !combo
+        ? <Tip text="Mode shown" keyTip="playback.mode"><span className="relative inline-flex">
+            <Select items={items} value={String(at)} onValueChange={(v) => { if (v !== null) goto(Number(v)) }} disabled={disabled} open={pickOpen} onOpenChange={setPickOpen}>
+              <SelectTrigger size="sm" className="h-7 w-40 rounded-none text-xs"><SelectValue placeholder="—" /></SelectTrigger>
+              <SelectContent>{items.map((it) => <SelectItem key={it.value} value={it.value}>{it.label}</SelectItem>)}</SelectContent>
+            </Select>
+            <KeyTipBadge id="playback.mode" />
+          </span></Tip>
+        : <span className="px-1 text-[10px] tabular-nums text-muted-foreground w-14 text-center">
+            {combo ? 'combo' : disabled ? '—' : series?.kind === 'responseSpectrum' ? `mode ${rv.step - first + 1}` : `${rv.step - first} / ${last - first}`}
+          </span>}
     </div>
   )
 }
@@ -245,7 +266,7 @@ const CUSTOM: Record<NonNullable<RibbonGroupDef['custom']>, React.ComponentType<
 
 function RibbonGroup({ group, compact, first }: { group: RibbonGroupDef; compact: boolean; first: boolean }) {
   const Custom = group.custom ? CUSTOM[group.custom] : null
-  // A group whose every command is hidden (Stud walls in a model without walls) goes with them.
+  // A group whose every command is hidden (Wood frame in a model without walls or floors) goes with them.
   const shown = useAppStore((s) => !!Custom || (group.commands ?? []).some((id) => (COMMANDS[id] as RibbonCommand).visible?.(s) ?? true))
   if (!shown) return null
   return (<>
@@ -314,9 +335,9 @@ export function Ribbon() {
           <a href="/docs" target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'h-6 px-2 text-xs' })}><BookOpen />Docs</a>
         </div>
       </div>
-      <div className="flex items-stretch px-1 overflow-x-auto">
+      <RibbonScroller>
         {current.groups.map((g, i) => <RibbonGroup key={g.label} group={g} compact={collapsed} first={i === 0} />)}
-      </div>
+      </RibbonScroller>
     </header>
     </RibbonTabContext.Provider></KeyTipContext.Provider>
   )

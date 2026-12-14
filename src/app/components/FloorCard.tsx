@@ -174,7 +174,7 @@ function FloorEditor({ element }: { element: ElementEntity }) {
         <Button size="sm" className="h-6 flex-1 text-xs" disabled={!dirty || errors.length > 0} onClick={apply}>Apply</Button>
         <Button size="sm" variant="outline" className="h-6 text-xs" disabled={!dirty} onClick={() => setText(init)}>Reset</Button>
       </div>
-      <p className="text-[10px] text-muted-foreground">Carapace-only. {elements ? 'OpenSees export writes its joists as elastic beam-columns tied to their supports (a saved project writes the static reactions).' : "OpenSees export writes its loads as the reactions on the walls' top nodes."}</p>
+      <p className="text-[10px] text-muted-foreground">Carapace-only. OpenSees export writes its joists as elastic beam-columns tied to their supports{elements ? '' : ' (so supports settle there, unlike Static)'}.</p>
     </div>
   )
 }

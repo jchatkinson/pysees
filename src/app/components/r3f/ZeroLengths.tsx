@@ -1,4 +1,6 @@
 import { useMemo, useRef } from 'react'
+import { useAppStore } from '@/app/store/useAppStore'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useFrame } from '@react-three/fiber'
 import { Vector3 } from 'three'
 import type { ElementEntity } from '@/app/types/model'
@@ -8,7 +10,6 @@ import { worldUnitsPerPixel } from './screenScale'
 import { useCameraChange, useSegmentLines } from './batchHooks'
 import { buildGlyph, coupledDofs, isZeroLengthType, orientFrame } from './zeroLengthGlyph'
 
-const GLYPH_COLOR = '#4b5563'
 const RING_RADIUS_PX = 10
 /** Extra radius per additional zero-length element sharing the same node, so stacked rings stay distinct. */
 const RING_STACK_STEP_PX = 4
@@ -67,14 +68,16 @@ export function ZeroLengthsLayer({
     return { spec, ring: pairs(glyph.ring), lines: glyph.lines.flatMap(pairs) }
   }), [specs])
   const counts = useMemo(() => ({ thin: geo.reduce((n, g) => n + g.lines.length + (g.spec.section ? 0 : g.ring.length), 0), thick: geo.reduce((n, g) => n + (g.spec.section ? g.ring.length : 0), 0) }), [geo])
-  const thin = useSegmentLines(counts.thin, GLYPH_COLOR, 1.5)
-  const thick = useSegmentLines(counts.thick, GLYPH_COLOR, 2.5)
+  const { colors } = useSceneStyle()
+  const thin = useSegmentLines(counts.thin, colors.springGlyph, 1.5)
+  const thick = useSegmentLines(counts.thick, colors.springGlyph, 2.5)
   const changed = useCameraChange()
-  const seen = useRef<{ lines: object; version: number } | null>(null)
+  const seen = useRef<{ lines: object; version: number; sym: number } | null>(null)
+  const sym = useAppStore((s) => s.sceneStyle.symbolScale ?? 1)
   useFrame((state) => {
-    const fresh = seen.current?.lines !== thin.lines || seen.current?.version !== buffers.version
+    const fresh = seen.current?.lines !== thin.lines || seen.current?.version !== buffers.version || seen.current?.sym !== sym
     if (!changed(state, fresh)) return
-    seen.current = { lines: thin.lines, version: buffers.version }
+    seen.current = { lines: thin.lines, version: buffers.version, sym }
     const q = state.camera.quaternion, tmp = new Vector3(), v = new Vector3()
     const put = (buf: Float32Array, o: number, at: Vector3, scale: number, p: number[], billboard: boolean) => {
       v.set(p[0], p[1], p[2])
@@ -86,7 +89,7 @@ export function ZeroLengthsLayer({
     thin.write((tb) => thick.write((kb) => {
       for (const { spec, ring, lines } of geo) {
         tmp.fromArray(buffers.nodePositions, spec.nodeRow * 3)
-        const scale = worldUnitsPerPixel(state.camera, tmp, state.size.height)
+        const scale = worldUnitsPerPixel(state.camera, tmp, state.size.height) * sym
         for (const [a, b] of ring) {
           const buf = spec.section ? kb : tb, o = (spec.section ? ki++ : ti++) * 6
           put(buf, o, tmp, scale, a, true); put(buf, o + 3, tmp, scale, b, true)

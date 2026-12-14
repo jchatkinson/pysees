@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
 import { LineMaterial, LineSegments2, LineSegmentsGeometry } from 'three-stdlib'
@@ -7,17 +8,17 @@ import { BufferLines } from './BufferLines'
 import type { DisplayBuffers } from './displayBuffers'
 import { fillSegmentPositions, isClosed, withPieces, type SceneIndex } from './sceneIndex'
 import { ShellSurfaces } from './Shells'
+import { ContourLinesLayer } from './ContourLines'
 import { LABEL_LIMIT } from './utils'
 import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
 import { menuHandler } from './sceneMenu'
 import { hoverHandlers, useHoverable } from './resultHover'
 
-const ELEMENT_COLOR = 0x4b5563
+// Colours: `lib/sceneStyle.ts` (element, undeformed, deformed, shellEdges, selection).
 const ELEMENT_LINE_WIDTH_PX = 2
-const GHOST_COLOR = 0x9ca3af
 const GHOST_LINE_WIDTH_PX = 1
-const DEFORMED_COLOR = 0x2563eb
-const SELECTED_COLOR = '#2563eb'
+/** Shell and area edges on a displaced shape: thin, so contours read through them. */
+const EDGE_LINE_WIDTH_PX = 1
 const SELECTED_LINE_WIDTH_PX = 4
 
 /** Every element as one batched fat-line draw call; `ghost` draws the thin undeformed reference under a displaced shape. */
@@ -25,8 +26,10 @@ function ElementLines({ index, ghost }: { index: SceneIndex; ghost: boolean }) {
   const size = useThree((s) => s.size)
   const selectElementFromScene = useAppStore((s) => s.selectElementFromScene)
   const hoverable = useHoverable() && !ghost
+  const { colors } = useSceneStyle(), invalidate = useThree((s) => s.invalidate)
 
-  const material = useMemo(() => new LineMaterial({ color: ghost ? GHOST_COLOR : ELEMENT_COLOR, linewidth: ghost ? GHOST_LINE_WIDTH_PX : ELEMENT_LINE_WIDTH_PX }), [ghost])
+  const material = useMemo(() => new LineMaterial({ linewidth: ghost ? GHOST_LINE_WIDTH_PX : ELEMENT_LINE_WIDTH_PX }), [ghost])
+  useEffect(() => { material.color.set(ghost ? colors.undeformed : colors.element); invalidate() }, [material, ghost, colors, invalidate])
   const { lines, geometry } = useMemo(() => {
     const positions = new Float32Array(index.segmentCount * 6)
     fillSegmentPositions(index, index.nodeCoords, positions)
@@ -80,8 +83,9 @@ function SelectedElements({ index }: { index: SceneIndex }) {
     }
     return out
   }, [ids, index])
+  const { colors } = useSceneStyle()
   if (points.length === 0) return null
-  return <Line points={points} segments color={SELECTED_COLOR} lineWidth={SELECTED_LINE_WIDTH_PX} />
+  return <Line points={points} segments color={colors.selection} lineWidth={SELECTED_LINE_WIDTH_PX} />
 }
 
 const ID_STYLE: SceneLabelStyle = { size: 9, color: '#334155', anchor: 'center', box: { fill: '#ffffff', stroke: '#cbd5e1', padX: 3, height: 14, radius: 2 }, lift: 32 }
@@ -113,12 +117,22 @@ export function ElementsLayer({
 }) {
   const deformedMode = useAppStore((s) => (s.resultsView.type === 'deformed' || s.resultsView.type === 'mode' || (s.resultsView.type === 'contour' && s.resultsView.contourDeformed)) && s.resultsView.runId !== null)
   const showUndeformed = useAppStore((s) => s.resultsView.showUndeformed)
+  const showEdges = useAppStore((s) => s.resultsView.showEdges)
+  const { colors } = useSceneStyle()
   const hasSegments = index.segmentCount > 0
+  // The displaced shape's segments split into members (blue) and shell / area edges (grey, optional).
+  const [memberSegs, edgeSegs] = useMemo(() => {
+    const m: number[] = [], e: number[] = []
+    index.elementKind.forEach((kind, i) => { const to = kind === 'shell' || kind === 'area' ? e : m; for (let s = index.elementSegmentStart[i]; s < index.elementSegmentStart[i + 1]; s++) to.push(s) })
+    return [Uint32Array.from(m), Uint32Array.from(e)]
+  }, [index])
   return (
     <>
       {showElements && (!extruded || deformedMode) && <ShellSurfaces index={index} buffers={buffers} />}
+      {showElements && <ContourLinesLayer index={index} buffers={buffers} />}
       {showElements && hasSegments && (!extruded || deformedMode) && (!deformedMode || showUndeformed) && <ElementLines index={index} ghost={deformedMode} />}
-      {deformedMode && hasSegments && <BufferLines positions={buffers.deformedSegments} color={DEFORMED_COLOR} widthPx={ELEMENT_LINE_WIDTH_PX} isActive={() => buffers.active} getVersion={() => buffers.version} />}
+      {deformedMode && memberSegs.length > 0 && <BufferLines positions={buffers.deformedSegments} segments={memberSegs} color={colors.deformed} widthPx={ELEMENT_LINE_WIDTH_PX} isActive={() => buffers.active} getVersion={() => buffers.version} />}
+      {deformedMode && showEdges && edgeSegs.length > 0 && <BufferLines positions={buffers.deformedSegments} segments={edgeSegs} color={colors.shellEdges} widthPx={EDGE_LINE_WIDTH_PX} isActive={() => buffers.active} getVersion={() => buffers.version} />}
       {showElements && !deformedMode && !extruded && <SelectedElements index={index} />}
       {showElementIds && index.elementIds.length <= LABEL_LIMIT && <ElementLabels index={index} />}
     </>

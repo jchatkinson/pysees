@@ -17,6 +17,37 @@ type ChangelogItem = {
 
 const CHANGELOG_ITEMS: ChangelogItem[] = [
   {
+    version: 'v0.11.0',
+    date: 'December 14, 2026',
+    title: 'Themes, Contours and a Tidier Studio',
+    subtitle: 'Dark and light presets, contour lines with a readout, and the viewport styled your way.',
+    content: (
+      <>
+        <p>View › Appearance gathers every colour, opacity and size the viewport draws with in one dialog. Pick a preset, Light, Dark, One Dark, Solarized Light or Solarized Dark, to set the interface and the scene together, then adjust any colour, the text size of labels or the size of symbols such as supports, nodes and reaction arrows. Your choices are kept in your browser and don't change the model.</p>
+        <p>Shell contours default to the classic FEM rainbow, with turbo, viridis, a diverging blue–red map and others in Appearance. Turn on Contour lines to draw iso-lines at a round interval, such as every 2.5 kN·m/m, chosen in the units you're viewing. With Values on, pointing at a shell shows the value under the cursor.</p>
+      </>
+    ),
+    new: [
+      'View › Appearance: theme presets, interface theme, scene colours and opacities, text size and symbol size',
+      'Contour colour maps: classic FEM rainbow (default), soft rainbow, turbo, viridis, blue–red and greyscale',
+      'Contour lines at a round interval, shown in the contour legend',
+      'Contour value under the pointer when Values is on',
+      'Results › Display › Edges hides shell and area edges on the displaced shape',
+      'Mode shapes: step through modes with the playback buttons, or pick one from a list with its period',
+      'Wood frame results (Overall, Segments, Members) now cover joist floors as well as stud walls, including what each floor puts on its supports',
+    ],
+    updates: [
+      'Shell and area edges on the displaced shape are a thin grey, so contours read through them; members stay blue',
+      'Joist moment and shear are drawn along each joist (parabolic moment, linear shear) instead of as a constant',
+      'The toolbar scrolls without a scrollbar: hover or click the arrows at its edges, or use the mouse wheel',
+      'The contour legend shows its range in display units',
+    ],
+    bugs: [
+      'Results › Modes and Deformed switch to the right case instead of snapping back',
+      'Window and door openings keep their width when jack studs are added',
+    ],
+  },
+  {
     version: 'v0.10.0',
     date: 'December 12, 2026',
     title: 'Free Meshing and Shear-Deformable Triangles',

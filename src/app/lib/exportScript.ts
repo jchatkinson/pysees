@@ -60,12 +60,14 @@ export function scriptCalls(model: Model, analysisHistory: AnalysisHistory, anno
   // The analysis model: areas meshed into shells, members split where they meet them, soil springs (a project keeps the objects).
   model = withAnalysisModel(model).model
   if (earthquake) model = withLumpedBeamMass(model)
-  // Joist floors in elements mode run as their joists (a plain export); a saved project keeps the floor and writes its static reactions.
-  if (!annotate) model = withJoistElements(model).model
+  // Joist floors as their joists (OpenSees has no joist floor element); a project keeps the floor and its loads in generated blocks.
+  const joists = withJoistElements(model)
+  model = joists.model
   const ctx: SchemaContext = { ndm: model.config?.ndm ?? 3, ndf: model.config?.ndf ?? 6 }
   const deferred = new Set(claimingCommand(analysisHistory).keys())
   if (earthquake) for (const p of model.patterns.values()) if (p.patternType === 'UniformExcitation') deferred.add(p.id)
-  return [{ fn: 'wipe', args: [] }, ...encodeModel(model, deferred, annotate ? { authored } : undefined), ...encodeAnalysis(analysisHistory, model, ctx, annotate, authored)]
+  const notes: Call[] = joists.problems.map((p) => ({ fn: '#', args: [`${p.severity === 'error' ? 'ERROR' : 'WARNING'}: ${p.message}`] }))
+  return [{ fn: 'wipe', args: [] }, ...notes, ...encodeModel(model, deferred, annotate ? { authored } : undefined), ...encodeAnalysis(analysisHistory, model, ctx, annotate, authored)]
 }
 
 /** Renders the full Model + Analysis state as an executable OpenSeesPy (default) or OpenSees Tcl script. Saved projects (`lib/project`) add annotations to the same output. */

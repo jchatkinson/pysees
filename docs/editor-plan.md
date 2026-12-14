@@ -192,8 +192,8 @@ done. PySees status:
 - **Joist floors (F1 done):** `joistFloor` elements (any plan polygon; joist angle, spacing, lumber, simple/continuous spans, subfloor), area
   loads per pattern in `FloorCard`, Floor draw tool (polygon in plans), template floors converted (same takedown as the explicit rows).
   F2 done: extruded joists (at spacing, size, plies), rims on edges no wall carries (axis-aligned edges), see-through subfloor; joist
-  lines in the line view; floor loads in the area-load contour; takedown table in `FloorCard` (`floorTakedown`: simple by statics,
-  continuous by three moments; equals Carapace's wall axial). Next: F3 floor depth ↔ wall floor zone check, "diaphragm from floors";
+  lines in the line view; floor loads in the area-load contour; takedown table in `FloorCard` (Carapace's `joistFloorTakedown`;
+  equals Carapace's wall axial). Next: F3 floor depth ↔ wall floor zone check, "diaphragm from floors";
   rims on skew edges.
 - **Wall results (done):** Piers / Members switch in the axial view. Members: Carapace's `memberForce` bulk recorder (per wall: studs bottom/top,
   jacks, cripples), bars per member, framing heat-coloured in the extruded view, member table, extrema and member-spacing auto scale.

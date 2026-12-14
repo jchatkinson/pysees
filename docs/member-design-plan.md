@@ -52,8 +52,9 @@ row, not a silent skip.
 Combinations dialog uses). Patterns of type `-` are reported and left out. A pattern in no static stage is reported.
 
 **Joists** (no analysis needed):
-- From `floorTransferRows(model, floor, loads)`: each strip piece has its bearing lines; spans are the distinct bearing levels
-  (`stripReactions` already sorts them), overhangs from the strip bounds.
+- From Carapace's framing of the floor (wasm `joistFloorFraming`, as `lib/joistElements.ts` reads it): each joist piece's stations,
+  which are supports (`bears`) and its load per unit pressure per segment; spans are between supports, overhangs past the end ones.
+  (PySees' own strip statics, `floorTransferRows` / `stripReactions`, are gone.)
 - Group strips with the same span pattern (within a tolerance, e.g. 10 mm) into one design beam: the governing strip of a group is the
   longest. The card shows how many strips each group covers.
 - Loads: each `floorLoad` child's area loads × spacing, as uniform line loads by type; `trib = spacing` for the 4TE area load.
@@ -83,7 +84,7 @@ member: V, M, deflection, and each support's reaction. Superposition gives any c
 - **Pattern live loading:** NBC 2020 4.1.5.3.(1) requires the uniformly distributed live load over the whole area *or on any portions of
   it*, whichever is most critical. For multi-span members, live (and snow) load each span on or off (2ⁿ patterns for n ≤ 6 spans, else
   adjacent pairs and alternates) and envelope.
-- Tested against closed-form cases (simple span, cantilever, two equal spans, point loads) and against `stripReactions`.
+- Tested against closed-form cases (simple span, cantilever, two equal spans, point loads) and against Carapace's joist results.
 
 ## 3. Load combinations (`lib/design/combos.ts`)
 
@@ -188,7 +189,7 @@ Pure functions, `writeForte(beams, settings) → string`, one op `forte.export` 
 
 ## 9. Order of work
 
-1. `beam.ts` statics + tests (closed forms, `stripReactions` agreement).
+1. `beam.ts` statics + tests (closed forms, agreement with Carapace's joist results).
 2. Lumber strength tables (O86 Table 6.4, 6.10, 6.12) and `o86.ts` checks + tests against Wood Design Manual 2020 examples (in the code
    library: `cwc-wood-design-manual-20`).
 3. `members.ts` for joists, design combinations with KD; the design table and card for joists.
