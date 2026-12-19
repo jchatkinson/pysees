@@ -6,6 +6,14 @@ import { frameAxes } from '@/app/lib/perform3d/build'
 import { backbone, fiberAt, parsePerformEcho, wallSection } from '@/app/lib/perform3d/parse'
 import { initProject } from '@/app/lib/ops/project'
 import { runCarapaceModal } from '@/app/lib/commands/carapaceRunner'
+import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
+import { captureProject } from '@/app/lib/project/types'
+import { serializeProject } from '@/app/lib/project/serialize'
+import { parseProject } from '@/app/lib/project/parse'
+import { exportScript } from '@/app/lib/exportScript'
+import { DEFAULT_PLOT_VIEW } from '@/app/types/plotView'
+import { DEFAULT_RESULTS_VIEW } from '@/app/types/resultsView'
 
 const FIX = join(__dirname, '__fixtures__')
 const echo = readFileSync(join(FIX, 'ECHO.txt'), 'utf8')
@@ -50,9 +58,17 @@ describe('Perform-3D import', () => {
     expect(r.language).toBe('perform3d')
     expect(r.units).toEqual({ force: 'kip', length: 'in', time: 's' })
     expect(r.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
-    // Slab and walls as shells in Z-order → ring order (I J L K).
+    // Walls as fiber walls and the slab as a shell, Z-order → ring order (I J L K).
+    const walls = [...model.elements.values()].filter((e) => e.eleType === 'FiberWall')
     const shells = [...model.elements.values()].filter((e) => e.eleType === 'ShellMITC4')
-    expect(shells.map((e) => e.nodes)).toEqual([[1, 2, 4, 3], [4, 6, 7, 8], [5, 10, 7, 6]])
+    expect(walls.map((e) => e.nodes)).toEqual([[1, 2, 4, 3], [5, 10, 7, 6]])
+    expect(shells.map((e) => e.nodes)).toEqual([[4, 6, 7, 8]])
+    // G·t from VM1E and the shear thickness, E·t transverse, the out-of-plane plate; P-delta from the group.
+    expect(walls[0].args).toEqual({ secTag: 1, Gt: 9600, Et: 24000, tb: 12, Eoop: 1000, tt: 12, nu: 0.25, pDelta: true })
+    // Fibers across the panel from its centre; the proportional section (second wall) resolved for its 50-long panel.
+    const fibers = (tag: unknown) => model.sections.get(Number(tag))!.children.map((c) => [c.args.yloc, c.args.A])
+    expect(fibers(walls[0].args.secTag)).toEqual([[-25, 600], [-25, 6], [25, 600], [25, 6]])
+    expect(fibers(walls[1].args.secTag)).toEqual([[-25, 600], [25, 600], [-25, 6], [25, 6]])
     // Column in two pieces; CB in two halves (hinge rigid for now); outrigger in two pieces plus an axial-release connection.
     const beams = [...model.elements.values()].filter((e) => e.eleType === 'ElasticTimoshenkoBeamColumn')
     expect(beams).toHaveLength(6)
@@ -72,6 +88,28 @@ describe('Perform-3D import', () => {
     const patterns = [...model.patterns.values()]
     expect(patterns.map((p) => [p.name, p.args.fact === undefined ? undefined : Number(p.args.fact)])).toEqual([['NL1 Dead', undefined], ['NL2 Live', 0.25]])
     expect(r.analysisCommands?.map((c) => c.type === 'ANALYSIS_BLOCK' && c.blockId)).toEqual(['whole-model-recorder', 'run-gravity-analysis', 'run-eigen-analysis'])
+  })
+  it('compiles fiber walls to Carapace in Perform order, with their sections uncentred', () => {
+    const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })
+    const { input, diagnostics } = compileInputV1(withAnalysisModel(p.model).model, p.analysis)
+    expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    const fw = input!.fiberWalls!
+    // Ring order 1 2 4 3 → Perform I J K L = 1 2 3 4 (as rows of the node table).
+    const rowOf = (id: number) => [...p.model.nodes.keys()].sort((a, b) => a - b).indexOf(id)
+    expect(fw.nodeIds.slice(0, 4)).toEqual([1, 2, 3, 4].map(rowOf))
+    expect(fw.shearStiffness).toEqual([9600, 9600])
+    expect(fw.pDelta).toEqual([true, true])
+    const sec = fw.fiberSection[0], { sectionOffsets, y } = input!.fibers
+    expect(y.slice(sectionOffsets[sec], sectionOffsets[sec + 1])).toEqual([-25, -25, 25, 25])
+  })
+  it('saves and opens fiber walls, and warns in the script that OpenSees lacks them', () => {
+    const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })
+    const doc = captureProject({ model: p.model, analysisHistory: p.analysis, gridlines: [], levels: [], nextGridlineId: 1, nextLevelId: 1, savedPlots: [], nextSavedPlotId: 1, activeSavedPlotId: null, viewSettings: { showGrid: true }, unitPrefs: {}, hiddenLoadPatterns: [], resultsView: DEFAULT_RESULTS_VIEW, plotView: DEFAULT_PLOT_VIEW })
+    const back = parseProject(serializeProject(doc))
+    expect(back.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    const walls = (m: typeof p.model) => [...m.elements.values()].filter((e) => e.eleType === 'FiberWall')
+    expect(walls(back.project!.model)).toEqual(walls(p.model))
+    expect(exportScript(p.model, p.analysis, 'py')).toContain('is Carapace-only and is not written')
   })
   it('runs in Carapace', () => {
     const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })

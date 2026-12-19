@@ -1,3 +1,4 @@
+import { isFiberWall, performOrder, wallSectionTags } from '@/app/lib/fiberWalls'
 import type { Model, MaterialEntity, BeamIntegrationEntity, ElementEntity } from '@/app/types/model'
 import { hasOffsets } from '@/app/lib/editor/draw'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
@@ -197,7 +198,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   // --- fiber sections (zeroLengthSection's own section, or a DispBeamColumn/ForceBeamColumn's
   // beamIntegration-referenced one) — compiled once per `model.sections` entry, up front, so
   // both element loops below can resolve a `secTag` to a `fibers`-table offset by simple lookup. ---
-  const { fibers, sectionIndex } = compileFiberSections(model, ndm, resolveMaterial, diagnostics)
+  const { fibers, sectionIndex } = compileFiberSections(model, ndm, resolveMaterial, diagnostics, wallSectionTags(model))
   const { shellSections, shellSectionIndex } = compileShellSections(model, diagnostics)
 
   // --- elements ---
@@ -207,6 +208,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   const elasticBeamColumns3d: W.ElasticBeamColumn3dTable = { nodeI: [], nodeJ: [], e: [], g: [], a: [], j: [], iy: [], iz: [], transform: [], density: [], releases: [], jointOffsets: [], shear: [] }
   const dispBeamColumns3d: W.FiberBeamColumn3dTable = { nodeI: [], nodeJ: [], g: [], j: [], vecXz: [], fiberSection: [], integration: [], density: [], jointOffsets: [] }
   const zeroLengths: W.ZeroLengthTable = { nodeI: [], nodeJ: [], materials: [], friction: [], orient: [] }
+  const fiberWalls: W.FiberWallTable = { nodeIds: [], fiberSection: [], shearStiffness: [], transverseStiffness: [], outOfPlane: [], pDelta: [] }
   const zeroLengthSections: W.ZeroLengthSectionTable = { nodeI: [], nodeJ: [], fiberSection: [], materials: [], orient: [] }
   const shell3s: W.Shell3Table = { nodeIds: [], section: [] }
   const shellT3s: Required<W.ShellT3Table> = { nodeIds: [], section: [], integration: [], localX: [] }
@@ -404,6 +406,17 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
         diagnostics.push({ severity: 'error', message: `${ctx}: its layout does not match its ${ele.nodes.length} nodes`, commandIndex: -1 }); continue
       }
       elementRefs.set(ele.id, { kind: 'diaphragm', index: diaphragms.push({ nodes: ele.nodes.map((id) => resolveNode(id, ctx)), layout: { u: layout.u, v: layout.v, level: layout.level, bays: layout.bays.map((b) => b ?? undefined), eaU: layout.eaU, eaV: layout.eaV } }) - 1 })
+    } else if (isFiberWall(ele.eleType)) {
+      const ctx = `FiberWall ${ele.id}`
+      if (ndm !== 3) { diagnostics.push({ severity: 'error', message: `${ctx}: fiber walls need a 3D model`, commandIndex: -1 }); continue }
+      const secIdx = resolveSection(Number(ele.args.secTag), ctx)
+      for (const node of performOrder(ele)) fiberWalls.nodeIds.push(resolveNode(node, ctx))
+      fiberWalls.fiberSection.push(secIdx)
+      fiberWalls.shearStiffness.push(Number(ele.args.Gt))
+      fiberWalls.transverseStiffness.push(Number(ele.args.Et))
+      fiberWalls.outOfPlane.push([Number(ele.args.tb), Number(ele.args.Eoop), Number(ele.args.tt), Number(ele.args.nu) || 0])
+      fiberWalls.pDelta!.push(ele.args.pDelta === true)
+      elementRefs.set(ele.id, { kind: 'fiberWall', index: fiberWalls.fiberSection.length - 1 })
     } else if (ele.eleType === 'zeroLengthSection') {
       const secIdx = resolveSection(Number(ele.args.secTag), `ZeroLengthSection ${ele.id}`)
       zeroLengthSections.nodeI.push(resolveNode(ele.nodes[0], `ZeroLengthSection ${ele.id}`))
@@ -720,6 +733,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     ...(studWalls.length ? { studWalls } : {}),
     ...(diaphragms.length ? { diaphragms } : {}),
     ...(joistFloors.length ? { joistFloors } : {}),
+    ...(fiberWalls.nodeIds.length ? { fiberWalls: fiberWalls.pDelta!.some(Boolean) ? fiberWalls : { ...fiberWalls, pDelta: undefined } } : {}),
     sequence: { stages, recorders },
   }
   return { input, diagnostics, recordedNodeTags, dofsPerNode, recorderPlans, nodeTags: nodeIds, rowLayout: rowLayout(width, columns) }
@@ -941,6 +955,8 @@ function compileFiberSections(
   ndm: 2 | 3,
   resolveMaterial: (matTag: number | undefined, context: string) => number,
   diagnostics: CompileDiagnostic[],
+  /** Sections of fiber walls, whose fibers are placed from the panel centre and are not recentred. */
+  uncentred: ReadonlySet<number> = new Set(),
 ): { fibers: W.FiberTable; sectionIndex: Map<number, number> } {
   const sectionIndex = new Map<number, number>()
   const sectionOffsets: number[] = [0]
@@ -975,7 +991,7 @@ function compileFiberSections(
     // engines agreeing for sections that are not symmetric about it (a symmetric one has its centroid at the origin already).
     const start = sectionOffsets[sectionOffsets.length - 1]
     const total = area.slice(start).reduce((a, b) => a + b, 0)
-    if (total > 0) {
+    if (total > 0 && !uncentred.has(secTag)) {
       const yBar = area.slice(start).reduce((q, a, i) => q + a * y[start + i], 0) / total
       for (let i = start; i < y.length; i++) y[i] -= yBar
       if (ndm === 3) {

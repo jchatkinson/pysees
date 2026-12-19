@@ -195,34 +195,43 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
   }
 
   /**
-   * A wall compound as an interim elastic shell (phase 1, until the fiber wall element): E from the fibers' initial moduli over the panel
-   * (Σ E·A / (L t), t the transverse thickness), bending from the out-of-plane properties. In-plane shear follows E and ν, not the wall's G.
+   * A wall compound's fiber section for a panel of the given length (a FiberWall's `secTag`). Fibers lie across the panel, y from its centre
+   * (Perform's own origin); a proportional fiber (negative area) or an auto-sized section depends on the length, so its section is per length.
+   * Phase 2: every fiber is elastic at its material's initial modulus.
    */
-  const wallShellTag = (wc: WallCompound, panelLength: number) => {
+  const wallSectionTag = (wc: WallCompound, panelLength: number) => {
     const c = comp(wc.bending.type, wc.bending.no)
     const ws = c && safe(() => wallSection(c), `${wc.bending.type} ${wc.bending.no}`)
     if (!ws) return undefined
-    const t = wc.transverse.thickness
-    let ea = 0
+    let fibers: { y: number; area: number; e: number }[]
     if (ws.autoSize) {
       const mc = comp(ws.autoSize.matType, ws.autoSize.matNo)
       const e = mc && ws.autoSize.matType === 'EM1A' ? elasticFiberMaterial(mc).compression : undefined
       if (e === undefined) return notes.add('error', `${c!.type} ${c!.no}: material ${ws.autoSize.matType} ${ws.autoSize.matNo} not found.`), undefined
-      ea = e * ws.autoSize.thickness * panelLength
+      const n = AUTO_FIBERS, w = panelLength / n
+      fibers = Array.from({ length: n }, (_, k) => ({ y: -panelLength / 2 + (k + 0.5) * w, area: ws.autoSize!.thickness * w, e }))
     } else {
+      fibers = []
       for (const f of ws.fibers!) {
         const mc = comp(f.matType, f.matNo)
         const e = mc ? safe(() => initialModulus(mc), `${f.matType} ${f.matNo}`) : undefined
         if (e === undefined) return notes.add('error', `${c!.type} ${c!.no}: fiber material ${f.matType} ${f.matNo} not found.`), undefined
-        ea += e * fiberAt(f, panelLength).area
+        fibers.push({ ...fiberAt(f, panelLength), e })
       }
     }
-    const e = ea / (panelLength * t)
+    const perLength = ws.autoSize || ws.fibers!.some((f) => f.area < 0)
+    const key = `SW${c!.type}${c!.no}${perLength ? `:${round(panelLength)}` : ''}`
+    let tag = sectionTags.get(key)
+    if (tag === undefined) {
+      tag = nextSection++; sectionTags.set(key, tag)
+      call('section', ['Fiber', tag], 0, c!.name)
+      for (const f of fibers) call('fiber', [round(f.y), 0, round(f.area), elastic(round(f.e))])
+    }
     const oop = ws.outOfPlane
-    const ep = (oop.e * oop.bendingThickness ** 3) / (e * t ** 3)
-    const g = comp('VM1E', wc.shear.no)
-    if (g) safe(() => shearMaterial(g), `VM1E ${wc.shear.no}`)
-    return section(`W${wc.no}:${round(panelLength)}`, [round(e), oop.nu, t, 0, round(ep)], wc.name)
+    const vm = comp('VM1E', wc.shear.no)
+    const g = vm && safe(() => shearMaterial(vm), `VM1E ${wc.shear.no}`)
+    if (g === undefined) return notes.add('error', `Wall compound ${wc.no}: shear material VM1E ${wc.shear.no} not found.`), undefined
+    return [tag, round(g * wc.shear.thickness), round(wc.transverse.modulus * wc.transverse.thickness), oop.bendingThickness, oop.e, oop.torsionThickness, oop.nu]
   }
 
   // ---- elements ---------------------------------------------------------------------------------------------------------------------------
@@ -238,10 +247,10 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
       if (!wc) { notes.add('error', `Wall compound ${w.compound} not found.`, w.line); continue }
       if (w.axis !== '2=IK') { notes.add('error', `Wall elements with axis ${w.axis} are not supported (only 2=IK).`, w.line); continue }
       const [i, j] = [coords.get(w.nodes[0])!, coords.get(w.nodes[1])!]
-      const tag = wallShellTag(wc, len(sub(j, i)))
-      if (tag === undefined) continue
-      element(g.no, w.no, ['ShellMITC4', w.nodes[0], w.nodes[1], w.nodes[3], w.nodes[2], tag], w.line)
-      notes.add('warning', 'Shear-wall elements are imported as elastic ShellMITC4 shells (E from the fibers\' initial moduli, bending from the out-of-plane properties) until PySees has a fiber wall element; in-plane shear follows E and ν, not the wall\'s shear material.')
+      const args = wallSectionTag(wc, len(sub(j, i)))
+      if (args === undefined) continue
+      element(g.no, w.no, ['FiberWall', w.nodes[0], w.nodes[1], w.nodes[3], w.nodes[2], ...args, ...(g.pDelta ? ['-pDelta'] : [])], w.line)
+      notes.add('info', 'Shear-wall fibers are elastic at their materials\' initial moduli (inelastic fiber materials come with phase 3).')
     }
     for (const f of g.frames) frame(g.no, g.pDelta, f)
   }
@@ -374,6 +383,9 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
 }
 
 /** Initial modulus of a fiber material. */
+/** Fibers across an auto-sized (SWEL) wall section. */
+const AUTO_FIBERS = 8
+
 function initialModulus(c: P3dComponent): number {
   if (c.type === 'EM1A') return elasticFiberMaterial(c).compression
   const v = c.lines.slice(c.lines.findIndex((l) => /RELATIONSHIP/.test(l)) + 1).map((l) => l.trim()).find((l) => /^[-\d.]/.test(l))

@@ -12,6 +12,7 @@ import { isStudWall } from '@/app/lib/studWalls'
 import { studWallExport, wallLoadNodal } from '@/app/lib/studWallExport'
 import { floorJoistLoads } from '@/app/lib/joistElements'
 import { isDiaphragm } from '@/app/lib/diaphragms'
+import { isFiberWall } from '@/app/lib/fiberWalls'
 import { isJoistFloor } from '@/app/lib/floors'
 import { isArea } from '@/app/lib/areas'
 import { isMeshPiece, meshOwner } from '@/app/lib/autoMesh'
@@ -246,6 +247,12 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
   const studWalls = studWallExport(model)
   const derivedOwners = new Set([...model.elements.values()].filter(isMeshPiece).map(meshOwner))
   for (const e of byId(model.elements)) {
+    if (isFiberWall(e.eleType)) {
+      // No OpenSees counterpart yet (MVLEM_3D is planned, `docs/perform3d-import-plan.md` §7): a project keeps the panel in a generated block.
+      const note: Call = { fn: '#', args: [`WARNING: fiber wall ${e.id} (nodes ${e.nodes.join(' ')}) is Carapace-only and is not written; this script lacks it.`] }
+      calls.push(...(annotate ? generated({ kind: 'carapaceOnly', writes: [{ kind: 'element', entity: annotate.authored.elements.get(e.id) ?? e }] }, [note]) : [note]))
+      continue
+    }
     if (isStudWall(e.eleType) || isDiaphragm(e.eleType) || isJoistFloor(e.eleType)) {
       // A joist floor has no OpenSees counterpart (it is written as its joists); a project keeps it, as authored, in a generated block.
       const shells = studWalls?.walls.get(e.id) ?? []

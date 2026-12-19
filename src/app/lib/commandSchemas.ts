@@ -100,7 +100,7 @@ function massArgs(): ArgDef[] {
 
 function elementArgsFromGenerated(): ArgDef[] {
   return [
-    { kind: 'choice', name: 'eleType', label: 'Element Type', options: ['Truss', 'ElasticBeamColumn', 'ElasticTimoshenkoBeamColumn', 'DispBeamColumn', 'ShellMITC4', 'ShellDKGT', 'ASDShellT3', 'zeroLength', 'zeroLengthSection'], defaultValue: 'Truss', yields: {
+    { kind: 'choice', name: 'eleType', label: 'Element Type', options: ['Truss', 'ElasticBeamColumn', 'ElasticTimoshenkoBeamColumn', 'DispBeamColumn', 'ShellMITC4', 'ShellDKGT', 'ASDShellT3', 'zeroLength', 'zeroLengthSection', 'FiberWall'], defaultValue: 'Truss', yields: {
       Truss: [
         { kind: 'vec', name: 'nodes', label: 'Node IDs', length: 2, defaultValue: [1, 2], nodeSync: true },
         { kind: 'float', name: 'A', label: 'Area (A)', defaultValue: 1, required: true },
@@ -171,6 +171,18 @@ function elementArgsFromGenerated(): ArgDef[] {
           { kind: 'vec', name: 'orient', label: '2D: x1 x2 x3 — 3D: x1 x2 x3 yp1 yp2 yp3', length: 'dynamic', defaultValue: [1, 0, 0] },
         ] },
       ],
+      // Carapace-only (`lib/fiberWalls.ts`): a Perform-3D style shear-wall panel.
+      FiberWall: [
+        { kind: 'vec', name: 'nodes', label: 'Node IDs (bottom left, bottom right, top right, top left)', length: 4, defaultValue: [1, 2, 3, 4], nodeSync: true },
+        { kind: 'int', name: 'secTag', label: 'Section Tag', required: true, description: 'A Fiber section across the panel: y from its centre toward the second node, z 0. Fiber walls need a 3D model and are Carapace-only.' },
+        { kind: 'float', name: 'Gt', label: 'Shear modulus × shear thickness', required: true },
+        { kind: 'float', name: 'Et', label: 'Horizontal modulus × transverse thickness', required: true },
+        { kind: 'float', name: 'tb', label: 'Out-of-plane bending thickness', required: true },
+        { kind: 'float', name: 'Eoop', label: 'Out-of-plane modulus', required: true },
+        { kind: 'float', name: 'tt', label: 'Out-of-plane torsion thickness', required: true },
+        { kind: 'float', name: 'nu', label: 'Out-of-plane Poisson ratio', defaultValue: 0.2 },
+        { kind: 'flag', flag: '-pDelta', label: 'P-delta (-pDelta)', defaultValue: false, description: 'The panel\'s axial force on the sway of its top edge (leaning-column form).', args: [] },
+      ],
     } },
   ]
 }
@@ -234,6 +246,7 @@ const V1_MODEL_SCHEMAS: CommandSchema[] = [
         if (values['-mass'] && Number.isFinite(Number(values.mass)) && values.mass !== '') args.mass = Number(values.mass)
         if (values['-geomNonlinear'] === true) args.geomNonlinear = true
       }
+      if (eleType === 'FiberWall' && values['-pDelta'] === true) args.pDelta = true
       if (eleType === 'ASDShellT3') {
         if (values['-reducedIntegration'] === true) args.reducedIntegration = true
         if (values['-local']) args.local = nums(values.local)
@@ -723,6 +736,12 @@ export function validateSchemaResult(result: SchemaResult, model: Model, ctx: Sc
       if (new Set(dirs).size !== dirs.length) return 'Each direction can have only one material.'
     }
     if (write.entity.eleType === 'DispBeamColumn' && !model.beamIntegrations.has(Number(write.entity.args.integrationTag))) return 'Beam integration does not exist.'
+    if (write.entity.eleType === 'FiberWall') {
+      if (ctx.ndm !== 3) return 'Fiber walls need a 3D model.'
+      const section = model.sections.get(Number(write.entity.args.secTag))
+      if (!section || section.secType !== 'Fiber') return 'A fiber wall takes a Fiber section.'
+      if (['Gt', 'Et', 'tb', 'Eoop', 'tt'].some((k) => !(Number(write.entity.args[k]) > 0))) return 'A fiber wall needs positive Gt, Et, tb, Eoop and tt.'
+    }
   }
   if (write.kind === 'geomTransf' && ctx.ndm === 3 && !(Array.isArray(write.entity.args.vecxz) && write.entity.args.vecxz.length === 3)) return '3D transformations need a vecxz (3 numbers).'
   if (write.kind === 'fix' && write.entity.dofs.length === 0) return 'Select at least one constrained DOF.'

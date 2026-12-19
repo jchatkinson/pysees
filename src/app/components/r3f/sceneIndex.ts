@@ -1,3 +1,4 @@
+import { isFiberWall } from '@/app/lib/fiberWalls'
 import { flexibleEnds, memberEndsOf, type MemberEnds } from '@/app/lib/memberEnds'
 import type { ElementEntity, GeomTransfEntity, NodeEntity } from '@/app/types/model'
 import { memberFrame } from '@/app/lib/memberFrame'
@@ -187,8 +188,10 @@ export function buildSceneIndex(
     const loops = area ? areaLoops(el) : null
     const outline = chords ? [...chords.bottom, ...chords.top.slice().reverse()].map((c) => c.id) : diaphragm ? diaphragmOutline(el.nodes, diaphragmArgs(el.args).layout) : floor ? floorOutline(el.nodes, nodes, carriers) : loops ? loops.flatMap((l) => [...l, l[0]]) : el.nodes
     const rows = outline.map((id) => nodeIndex.get(id)).filter((r): r is number => r !== undefined)
-    if (rows.length < 2 || ((wall || diaphragm || floor || area || isShell(el.eleType)) && (rows.length !== outline.length || rows.length < 3))) continue
-    const kind: ElementKind = wall ? 'wall' : diaphragm ? 'diaphragm' : floor ? 'floor' : area ? 'area' : isShell(el.eleType) ? 'shell' : /BeamColumn$/i.test(el.eleType) ? 'beam' : /^truss$/i.test(el.eleType) ? 'truss' : 'other'
+    // A fiber wall panel is drawn, picked and displaced like a shell.
+    const panel = isShell(el.eleType) || isFiberWall(el.eleType)
+    if (rows.length < 2 || ((wall || diaphragm || floor || area || panel) && (rows.length !== outline.length || rows.length < 3))) continue
+    const kind: ElementKind = wall ? 'wall' : diaphragm ? 'diaphragm' : floor ? 'floor' : area ? 'area' : panel ? 'shell' : /BeamColumn$/i.test(el.eleType) ? 'beam' : /^truss$/i.test(el.eleType) ? 'truss' : 'other'
     const gaps = new Set<number>()
     if (loops) {
       let at = 0
