@@ -90,8 +90,8 @@ describe('shell form validation', () => {
   })
 })
 
-/** OpenSeesPy 3.7.1.2 (the pinned one) reports ASDShellT3 resultants in local axes turned 90° from 3.8.0.0's (and, with `-local`, the shear
- * in yet another frame); the displacements are the same. Carapace matches 3.8.0.0. */
+/** OpenSeesPy 3.7.1.2 reported ASDShellT3 resultants in local axes turned 90° from 3.8.0.0's (and, with `-local`, the shear in yet another
+ * frame); the displacements are the same. Carapace matches 3.8.0.0, the pinned version; these tests skip on an older one. */
 const openSees38 = opensesAvailable && (() => {
   const v = execFileSync(join(process.cwd(), '.venv/bin/python'), ['-c', "import importlib.metadata as m; print(m.version('openseespy'))"], { encoding: 'utf8' }).trim().split('.').map(Number)
   return v[0] > 3 || (v[0] === 3 && v[1] >= 8)
