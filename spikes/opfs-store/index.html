@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OPFS results-store spike</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 1.5rem; max-width: 70rem }
+  label { margin-right: 1rem }
+  input { width: 6rem }
+  button { margin: 0.5rem 0.5rem 0.5rem 0 }
+  pre { background: #f4f4f4; padding: 0.75rem; overflow: auto; max-height: 60vh }
+  #status { font-weight: 600 }
+</style>
+</head>
+<body>
+<h1>OPFS results-store spike</h1>
+<p>Compares the planned results store (OPFS, sync access handles, row chunks + column tiles + summaries, f32) with today's IndexedDB
+path (f64 rows in ~1 MB blocks through a storage worker), and probes what another worker can do while a writer holds its files.
+See <code>docs/opfs-spike.md</code>.</p>
+<div>
+  <label>Columns <input id="columns" type="number" value="20000"></label>
+  <label>Steps <input id="steps" type="number" value="2000"></label>
+  <label>Tile buffer (MB) <input id="budget" type="number" value="64"></label>
+</div>
+<button id="run">Run all</button>
+<button id="persist">Request persistent storage</button>
+<button id="copy">Copy results</button>
+<button id="clean">Delete spike data</button>
+<p id="status">Idle.</p>
+<pre id="out"></pre>
+<script>
+const $ = (id) => document.getElementById(id)
+const results = (window.spikeResults = {})
+const show = () => { $('out').textContent = JSON.stringify(results, null, 2) }
+const status = (s) => { $('status').textContent = s }
+
+let nextId = 0
+function rpc(worker, cmd, args = {}, transfer = []) {
+  return new Promise((resolve, reject) => {
+    const id = nextId++
+    const on = (e) => { if (e.data.id !== id) return; worker.removeEventListener('message', on); e.data.ok ? resolve(e.data.result) : reject(new Error(e.data.error)) }
+    worker.addEventListener('message', on)
+    worker.postMessage({ id, cmd, args }, transfer)
+  })
+}
+const waitEvent = (worker, event) => new Promise((resolve) => { const on = (e) => { if (e.data.event === event) { worker.removeEventListener('message', on); resolve(e.data) } }; worker.addEventListener('message', on) })
+const spawn = () => new Worker('worker.js')
+async function attempt(key, fn) { try { results[key] = await fn() } catch (e) { results[key] = { error: String(e) } } show() }
+
+async function runAll() {
+  $('run').disabled = true
+  const cfg = { columns: +$('columns').value, steps: +$('steps').value, budgetMB: +$('budget').value }
+  for (const k of Object.keys(results)) delete results[k]
+  results.env = { userAgent: navigator.userAgent, secureContext: isSecureContext, crossOriginIsolated, hardwareConcurrency: navigator.hardwareConcurrency, deviceMemoryGB: navigator.deviceMemory ?? null, config: cfg }
+  results.env.persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : null
+  show()
+  const a = spawn(), b = spawn()
+  try {
+    status('Features…')
+    await attempt('features', () => rpc(a, 'features'))
+    await rpc(a, 'cleanup').catch(() => {}); await rpc(a, 'idbCleanup').catch(() => {})
+
+    // Live reads: a small run paused halfway, once with a default writer handle and once with readwrite-unsafe.
+    for (const writerMode of [undefined, 'readwrite-unsafe']) {
+      const key = 'liveRead_writer_' + (writerMode ?? 'default')
+      status('Live read with writer mode ' + (writerMode ?? 'default') + '…')
+      await attempt(key, async () => {
+        const name = 'live-' + (writerMode ?? 'default')
+        const paused = waitEvent(a, 'paused')
+        const write = rpc(a, 'opfsWrite', { name, columns: 1000, steps: 400, budgetMB: 1, writerMode, pauseAt: 300 })
+        const first = await Promise.race([paused, write.then(() => null, (e) => { throw e })])
+        if (!first) return { note: 'writer finished without pausing' }
+        const live = await rpc(b, 'liveRead', { name })
+        a.postMessage({ cmd: 'resume' })
+        await write
+        return live
+      })
+    }
+
+    status('OPFS write…')
+    await attempt('opfsWrite', () => rpc(a, 'opfsWrite', { name: 'bench', ...cfg }))
+    await attempt('estimateAfterOpfs', () => navigator.storage.estimate())
+    status('OPFS read…')
+    await attempt('opfsRead', () => rpc(b, 'opfsRead', { name: 'bench' }))
+
+    status('IndexedDB write (today\'s path)…')
+    await attempt('idbWrite', async () => {
+      const ch = new MessageChannel()
+      await rpc(b, 'idbServe', { columns: cfg.columns }, [ch.port2]).catch(async () => {})
+      return rpc(a, 'idbWrite', { columns: cfg.columns, steps: cfg.steps }, [ch.port1])
+    })
+    await attempt('estimateAfterIdb', () => navigator.storage.estimate())
+    status('IndexedDB read…')
+    await attempt('idbRead', () => rpc(b, 'idbRead', { columns: cfg.columns, steps: cfg.steps }))
+
+    status('Cleaning up…')
+    await rpc(b, 'idbCleanup').catch(() => {})
+    await attempt('estimateAfterCleanup', () => rpc(a, 'cleanup'))
+    status('Done. Use "Copy results" and paste them back.')
+  } catch (e) {
+    status('Failed: ' + e)
+  } finally {
+    a.terminate(); b.terminate(); $('run').disabled = false; results.done = true; show()
+  }
+}
+
+// idbServe passes the port through the transfer list; the worker picks it up from e.ports.
+$('run').onclick = runAll
+$('persist').onclick = async () => { results.persistRequest = await navigator.storage.persist(); show() }
+$('copy').onclick = () => navigator.clipboard.writeText(JSON.stringify(results, null, 2))
+$('clean').onclick = async () => { const w = spawn(); await rpc(w, 'cleanup').catch(() => {}); await rpc(w, 'idbCleanup').catch(() => {}); w.terminate(); status('Deleted.') }
+const q = new URLSearchParams(location.search)
+for (const k of ['columns', 'steps', 'budget']) if (q.has(k)) $(k).value = q.get(k)
+if (q.has('auto')) runAll()
+</script>
+</body>
+</html>

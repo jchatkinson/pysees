@@ -189,6 +189,9 @@ documentation.
 
 ### B. Paired MCP bridge (`pysees-mcp`)
 
+> The pairing and transport below are shared with native runs: `docs/native-run-and-bridge-plan.md` (the companion, role `agent`
+> here and `runner` there) is now the plan of record for them.
+
 A small Node program (§3 B, Implementation), installed into Claude Desktop as a `.mcpb` bundle or run with `npx`, that is an ordinary **stdio MCP server** to the client and a **localhost websocket server** to the Studio tab. The client never sees
 the websocket; any client that runs a local stdio server works.
 
