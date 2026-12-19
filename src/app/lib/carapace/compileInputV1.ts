@@ -1097,6 +1097,18 @@ export function compileMaterial(mat: MaterialEntity, diagnostics: CompileDiagnos
       const [n1f, n1d] = pair(a.n1), [n2f, n2d] = pair(a.n2), [n3f, n3d] = pair(a.n3, [n2f, n2d])
       return { kind: 'hysteretic', mom1p: p1f, rot1p: p1d, mom2p: p2f, rot2p: p2d, mom3p: p3f, rot3p: p3d, mom1n: n1f, rot1n: n1d, mom2n: n2f, rot2n: n2d, mom3n: n3f, rot3n: n3d, pinchX: num(a.pinchX), pinchY: num(a.pinchY), damfc1: num(a.damage1), damfc2: num(a.damage2), beta: num(a.beta) }
     }
+    case 'HystereticSM': {
+      const side = (v: unknown, name: string): [number, number][] => {
+        const xs = Array.isArray(v) ? v.map(Number) : []
+        if (xs.length % 2 || xs.length < 4 || xs.length > 14 || xs.some((x) => !Number.isFinite(x))) error(`${name} must be 2 to 7 (stress, strain) pairs`)
+        return Array.from({ length: xs.length >> 1 }, (_, i) => [xs[2 * i], xs[2 * i + 1]])
+      }
+      const opt = (x: unknown, y: unknown, d: number): [number, number] => [blank(x) ? d : num(x), blank(y) ? d : num(y)]
+      return {
+        kind: 'hystereticSm', posEnv: side(a.posEnv, '-posEnv'), negEnv: Array.isArray(a.negEnv) && a.negEnv.length ? side(a.negEnv, '-negEnv') : [],
+        pinch: opt(a.pinchX, a.pinchY, 1), damage: opt(a.damage1, a.damage2, 0), beta: blank(a.beta) ? 0 : num(a.beta), degEnv: opt(a.degEnvP, a.degEnvN, 0), rotY: opt(a.rotYP, a.rotYN, 0),
+      }
+    }
     case 'Pinching4': {
       const g = (p: string): [number, number, number, number] => [num(a[`${p}1`]), num(a[`${p}2`]), num(a[`${p}3`]), num(a[`${p}4`])]
       const dmg = String(a.dmgType ?? '').replace(/['"]/g, '').trim().toLowerCase()

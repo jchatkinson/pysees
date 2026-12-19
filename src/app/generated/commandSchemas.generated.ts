@@ -14781,6 +14781,7 @@ export const GENERATED_COMMAND_SCHEMAS: GeneratedCommandSchema[] = [
           "Hardening",
           "HyperbolicGapMaterial",
           "Hysteretic",
+          "HystereticSM",
           "ImpactMaterial",
           "InitStrainMaterial",
           "InitStressMaterial",
@@ -17306,6 +17307,116 @@ export const GENERATED_COMMAND_SCHEMAS: GeneratedCommandSchema[] = [
               description: "power used to determine the degraded unloading stiffness based on ductility, mu-beta (optional, default=0.0)",
               kind: "float",
               name: "beta",
+              required: false
+            }
+          ],
+          HystereticSM: [
+            {
+              description: "integer tag identifying material",
+              kind: "int",
+              name: "matTag",
+              required: true
+            },
+            {
+              kind: "str",
+              literal: "-posEnv",
+              name: "literal"
+            },
+            {
+              description: "positive backbone: 2 to 7 (stress, strain) pairs, strain increasing from a positive first point",
+              kind: "vec",
+              length: "dynamic",
+              name: "posEnv",
+              required: true
+            },
+            {
+              kind: "str",
+              literal: "-negEnv",
+              name: "literal"
+            },
+            {
+              description: "negative backbone: 2 to 7 (stress, strain) pairs, strain decreasing from a negative first point (absent: the positive backbone mirrored)",
+              kind: "vec",
+              length: "dynamic",
+              name: "negEnv"
+            },
+            {
+              kind: "str",
+              literal: "-pinch",
+              name: "literal"
+            },
+            {
+              description: "pinching factor for strain (deformation) during reloading",
+              kind: "float",
+              name: "pinchX",
+              required: false
+            },
+            {
+              description: "pinching factor for stress (force) during reloading",
+              kind: "float",
+              name: "pinchY",
+              required: false
+            },
+            {
+              kind: "str",
+              literal: "-damage",
+              name: "literal"
+            },
+            {
+              description: "damage due to ductility, D1(mu-1); negative counts ductility on both sides",
+              kind: "float",
+              name: "damage1",
+              required: false
+            },
+            {
+              description: "damage due to energy, D2(Eii/Eult)",
+              kind: "float",
+              name: "damage2",
+              required: false
+            },
+            {
+              kind: "str",
+              literal: "-beta",
+              name: "literal"
+            },
+            {
+              description: "power used to determine the degraded unloading stiffness based on ductility, mu^(-beta)",
+              kind: "float",
+              name: "beta",
+              required: false
+            },
+            {
+              kind: "str",
+              literal: "-degEnv",
+              name: "literal"
+            },
+            {
+              description: "envelope degradation factor, positive side (negative: stress only)",
+              kind: "float",
+              name: "degEnvP",
+              required: false
+            },
+            {
+              description: "envelope degradation factor, negative side",
+              kind: "float",
+              name: "degEnvN",
+              required: false
+            },
+            {
+              kind: "str",
+              literal: "-rotY",
+              name: "literal"
+            },
+            {
+              description: "elastic strain (deformation) added to the yield point for ductility, positive side",
+              kind: "float",
+              name: "rotYP",
+              required: false
+            },
+            {
+              description: "the same, negative side",
+              kind: "float",
+              name: "rotYN",
               required: false
             }
           ],

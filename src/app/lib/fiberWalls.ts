@@ -15,13 +15,14 @@ export const performOrder = (e: ElementEntity): [number, number, number, number]
 /** Section tags the walls use: their fibers are placed from the panel centre, never recentred on the section's centroid. */
 export const wallSectionTags = (model: Model) => new Set([...model.elements.values()].filter((e) => isFiberWall(e.eleType)).map((e) => Number(e.args.secTag)))
 
-/** A material's initial modulus, where PySees can read it (Elastic, Hysteretic, Steel01/02, Concrete01/02). */
+/** A material's initial modulus, where PySees can read it (Elastic, Hysteretic(SM), Steel01/02, Concrete01/02). */
 function initialModulus(m: MaterialEntity | undefined): number | undefined {
   if (!m) return undefined
   const a = m.args, pair = (v: unknown) => (Array.isArray(v) && Number(v[1]) ? Number(v[0]) / Number(v[1]) : undefined)
   switch (m.matType) {
     case 'Elastic': return Number(a.e) || undefined
     case 'Hysteretic': return pair(a.n1) ?? pair(a.p1)
+    case 'HystereticSM': return pair(a.negEnv) ?? pair(a.posEnv)
     case 'Steel01': case 'Steel02': return Number(a.e0) || undefined
     case 'Concrete01': case 'Concrete02': return Number(a.epsc0) ? Math.abs((2 * Number(a.fpc)) / Number(a.epsc0)) : undefined
     default: return undefined
