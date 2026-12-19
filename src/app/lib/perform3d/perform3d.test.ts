@@ -1,0 +1,104 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { importPerform } from '@/app/lib/perform3d'
+import { frameAxes } from '@/app/lib/perform3d/build'
+import { backbone, fiberAt, parsePerformEcho, wallSection } from '@/app/lib/perform3d/parse'
+import { initProject } from '@/app/lib/ops/project'
+import { runCarapaceModal } from '@/app/lib/commands/carapaceRunner'
+
+const FIX = join(__dirname, '__fixtures__')
+const echo = readFileSync(join(FIX, 'ECHO.txt'), 'utf8')
+const analysis = readFileSync(join(FIX, 'ECHO001.txt'), 'utf8')
+
+describe('Perform-3D echo parser', () => {
+  const m = parsePerformEcho(echo, [analysis])
+  it('reads the tables', () => {
+    expect(m.units).toEqual({ force: 'kip', length: 'in', g: 386.4 })
+    expect(m.nodes.size).toBe(11)
+    expect(m.restraints.map((r) => r.node)).toEqual([1, 2, 5, 10, 11, 9])
+    expect(m.constraints).toHaveLength(15)
+    expect(m.framCompounds.get(100)?.parts.map((p) => p.type)).toEqual(['MH1A', 'BEAM', 'BEAM', 'MH1A', 'EC3D'])
+    expect(m.wallCompounds.get(1)).toMatchObject({ bending: { type: 'SWIN', no: 1 }, shear: { no: 1, thickness: 12 }, transverse: { thickness: 12, modulus: 2000 } })
+    expect(m.groups.map((g) => [g.type, g.walls.length + g.frames.length + g.slabs.length])).toEqual([['WALL', 1], ['FRAM', 1], ['FRAM', 2], ['SLAB', 1], ['WALL', 1]])
+    expect(m.groups[2].frames[1]).toMatchObject({ nodes: [6, 11], compNo: 100, refAxis: 3 })
+    expect(m.masses.get(8)).toEqual([0.1, 0.1, 0, 0, 0, 1])
+    expect(m.sections[0].cuts).toEqual([{ group: 1, elem: 1, end: 'I' }, { group: 1, elem: 1, end: 'J' }])
+    expect(m.patterns.map((p) => [p.name, p.description, p.loads.length])).toEqual([['NL1', 'Dead', 2], ['NL2', 'Live', 1]])
+    expect(m.gravity).toEqual([{ name: '1.0D+0.25L', factors: [{ pattern: 'NL1', factor: 1 }, { pattern: 'NL2', factor: 0.25 }] }])
+    expect(m.removed).toEqual([{ group: 3, elem: 2 }])
+    expect(m.diagnostics.filter((d) => d.severity !== 'info')).toEqual([])
+  })
+  it('reads wall sections, in both fiber forms', () => {
+    const fixed = wallSection(m.components.get('SWIN')!.get(1)!)
+    expect(fixed.fibers).toHaveLength(4)
+    expect(fixed.outOfPlane).toEqual({ bendingThickness: 12, e: 1000, torsionThickness: 12, nu: 0.25 })
+    const prop = wallSection(m.components.get('SWIN')!.get(2)!)
+    expect(fiberAt(prop.fibers![0], 100)).toEqual({ y: -25, area: 600 })
+  })
+  it('reads YULRX backbones', () => {
+    expect(backbone(m.components.get('CM1A')!.get(1)!)).toEqual({ initial: 4000, pos: { y: 8, dx: 0.005, dl: 0.003, dr: 0.004, ru: 0.01 }, noTension: true })
+    expect(backbone(m.components.get('VH1A')!.get(1)!)).toEqual({ initial: 0, pos: { y: 100, u: 150, du: 0.5, dx: 5, dl: 2, dr: 3, ru: 0.3 }, energy: [0.5, 0.45, 0.4, 0.35, 0.35] })
+    expect(backbone(m.components.get('MH1A')!.get(1)!).neg).toEqual({ y: 4000, dx: 0.15, dl: 0.05, dr: 0.1, ru: 0.5 })
+  })
+})
+
+describe('Perform-3D import', () => {
+  const r = importPerform(echo, [analysis])
+  const model = r.model
+  it('builds the model', () => {
+    expect(r.language).toBe('perform3d')
+    expect(r.units).toEqual({ force: 'kip', length: 'in', time: 's' })
+    expect(r.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    // Slab and walls as shells in Z-order → ring order (I J L K).
+    const shells = [...model.elements.values()].filter((e) => e.eleType === 'ShellMITC4')
+    expect(shells.map((e) => e.nodes)).toEqual([[1, 2, 4, 3], [4, 6, 7, 8], [5, 10, 7, 6]])
+    // Column in two pieces; CB in two halves (hinge rigid for now); outrigger in two pieces plus an axial-release connection.
+    const beams = [...model.elements.values()].filter((e) => e.eleType === 'ElasticTimoshenkoBeamColumn')
+    expect(beams).toHaveLength(6)
+    expect(beams.every((e) => e.args.Avy !== undefined)).toBe(true)
+  })
+  it('moves the diaphragm parent to the centre of mass and lumps the floor mass there', () => {
+    // Slaves 3 (0,0) 4 (100,0) 6 (300,0) 7 (300,100) 8 (100,100) with 0.1, 0.1, 0.2, 0.1, 0.1 in H1 and H2.
+    const x = (0 + 10 + 60 + 30 + 10) / 0.6, y = (0 + 0 + 0 + 10 + 10) / 0.6
+    expect(model.nodes.get(9)!.coords).toEqual([expect.closeTo(x, 6), expect.closeTo(y, 6), 120])
+    const pts: [number, number, number][] = [[0, 0, 0.1], [100, 0, 0.1], [300, 0, 0.2], [300, 100, 0.1], [100, 100, 0.1]]
+    const rz = pts.reduce((s, [px, py, mm]) => s + mm * ((px - x) ** 2 + (py - y) ** 2), 0) + 1
+    const pm = model.masses.get(9)!.values
+    expect(pm[0]).toBeCloseTo(0.6, 9); expect(pm[1]).toBeCloseTo(0.6, 9); expect(pm[5]).toBeCloseTo(rz, 4)
+    expect(model.masses.get(3)).toBeUndefined()
+  })
+  it('scales gravity patterns by their factors and adds gravity and eigen blocks', () => {
+    const patterns = [...model.patterns.values()]
+    expect(patterns.map((p) => [p.name, p.args.fact === undefined ? undefined : Number(p.args.fact)])).toEqual([['NL1 Dead', undefined], ['NL2 Live', 0.25]])
+    expect(r.analysisCommands?.map((c) => c.type === 'ANALYSIS_BLOCK' && c.blockId)).toEqual(['whole-model-recorder', 'run-gravity-analysis', 'run-eigen-analysis'])
+  })
+  it('runs in Carapace', () => {
+    const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })
+    const out = runCarapaceModal(p.model, p.analysis)
+    expect(out.error).toBeNull()
+    expect(out.stages[0].modes.length).toBeGreaterThan(0)
+  })
+})
+
+describe('frame axes', () => {
+  it('puts axis 2 along +H1 for columns and up for beams', () => {
+    expect(frameAxes([0, 0, 0], [0, 0, 10], 0).y).toEqual([1, 0, 0])
+    const b = frameAxes([0, 0, 0], [10, 0, 0], 0)
+    expect(b.y).toEqual([0, 0, 1]); expect(b.z).toEqual([0, -1, 0])
+  })
+})
+
+// The full sample model (a client project, not in the repo): PERFORM_ECHO=<dir with ECHO.txt and ECHO001.txt>.
+const SAMPLE = process.env.PERFORM_ECHO
+describe.runIf(SAMPLE && existsSync(join(SAMPLE, 'ECHO.txt')))('Perform-3D sample model', () => {
+  it('imports and runs', () => {
+    const r = importPerform(readFileSync(join(SAMPLE!, 'ECHO.txt'), 'utf8'), [readFileSync(join(SAMPLE!, 'ECHO001.txt'), 'utf8')], { modes: 3 })
+    expect(r.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })
+    const out = runCarapaceModal(p.model, p.analysis)
+    expect(out.error).toBeNull()
+    const periods = out.stages[0].modes.map((md: { frequency: number }) => (2 * Math.PI) / md.frequency)
+    console.log('periods', periods)
+  }, 600_000)
+})

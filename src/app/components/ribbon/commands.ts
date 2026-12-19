@@ -140,7 +140,7 @@ const COMMAND_TABLE = {
   fileNew: { id: 'fileNew', label: 'New', icon: FilePlus, tip: 'New model', hotkey: ['mod+alt+n'], op: 'project.new', run: (s) => { if (s.model.config) s.setNewModelConfirmOpen(true); else s.runOp('project.new') } },
   fileOpen: { id: 'fileOpen', label: 'Open', icon: FolderOpen, tip: 'Open a saved project (.py)', hotkey: ['mod+o'], run: () => { void openScriptFile('.py,.txt') } },
   fileSave: { id: 'fileSave', label: 'Save', icon: Save, tip: 'Save the project (.py)', hotkey: ['mod+s'], op: 'project.save', enabled: hasModel, run: () => saveProject() },
-  fileImport: { id: 'fileImport', label: 'Import', icon: FileInput, tip: 'Import an OpenSees .tcl / .py script', hotkey: ['mod+i'], run: () => { void openScriptFile('.tcl,.py,.txt') } },
+  fileImport: { id: 'fileImport', label: 'Import', icon: FileInput, tip: 'Import an OpenSees .tcl / .py script, or a Perform-3D model from its ECHO.txt (select ECHO001.txt too for loads)', hotkey: ['mod+i'], run: () => { void openScriptFile('.tcl,.py,.txt') } },
   fileExportTcl: { id: 'fileExportTcl', label: 'Export .tcl', icon: FileOutput, tip: 'Export an OpenSees .tcl script', hotkey: ['mod+e'], op: 'project.export', enabled: hasModel, run: () => exportScriptFile('tcl') },
   fileExportPy: { id: 'fileExportPy', label: 'Export .py', icon: FileCode, tip: 'Export a plain OpenSeesPy script (no PySees annotations)', hotkey: ['mod+shift+e'], op: 'project.export', enabled: hasModel, run: () => exportScriptFile('py') },
 

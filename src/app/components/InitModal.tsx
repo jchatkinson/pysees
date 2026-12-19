@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/too
 import { ArrowLeft, ChevronRight, FilePlus, FolderOpen } from 'lucide-react'
 import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { UNIT_PRESETS } from '@/app/lib/units/units'
-import { canImport, readScriptFile } from '@/app/lib/project/open'
+import { canImport, initParamsOf, readImportFiles } from '@/app/lib/project/open'
 import { ImportPreviewBody, type ImportPreview } from '@/app/components/ImportScriptDialog'
 import {
   PRECAST_WALL_DEFAULTS,
@@ -136,10 +136,11 @@ export function InitModal() {
 function InitDialog() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
-  const pickFile = async (file: File | undefined) => {
-    if (!file) return
-    if (file.size > 5_000_000) return window.alert(`${file.name} is too large to open (limit 5 MB).`)
-    setPreview({ fileName: file.name, result: readScriptFile(await file.text(), file.name) })
+  const pickFile = async (files: File[]) => {
+    if (!files.length) return
+    const read = await readImportFiles(files)
+    if ('error' in read) return window.alert(read.error)
+    setPreview(read)
     select('load')
   }
 
@@ -292,7 +293,7 @@ function InitDialog() {
     const r = preview?.result
     if (!r) return
     if (r.project) runOp('project.open', { doc: r.project, fileName: preview.fileName })
-    else runOp('project.init', { ndm: r.ndm, ndf: r.ndf, writes: r.writes })
+    else runOp('project.init', initParamsOf(r))
   }
 
   const step2Title: Record<Choice, string> = {
@@ -866,7 +867,7 @@ function InitDialog() {
           </>
         )}
       </DialogContent>
-      <input ref={fileInput} type="file" accept=".py,.tcl,.txt" className="hidden" onChange={(e) => { void pickFile(e.target.files?.[0]); e.target.value = '' }} />
+      <input ref={fileInput} type="file" accept=".py,.tcl,.txt" multiple className="hidden" onChange={(e) => { void pickFile([...(e.target.files ?? [])]); e.target.value = '' }} />
     </Dialog>
   )
 }

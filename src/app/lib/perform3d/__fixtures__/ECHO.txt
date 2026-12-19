@@ -1,0 +1,666 @@
+
+
+********************************************************************************
+                                PERFORM3D
+                        PROGRAM VERS 11.0.0.1017 ST   
+********************************************************************************
+ 64 bit. Date = 01/01/26
+
+ **************************
+ PROCESS STRUCTURE DATA
+ **************************
+
+ STRUCTURE NAME        = SMALL
+ STRUCTURE DESCRIPTION = Synthetic test model                                          
+
+ ANALYSIS SERIES NAME  = MODAL       
+
+ Global P-delta key             =   1
+ Event overshoot factor         =   1.0
+ No. of modes for modal damping =  10
+
+ *********************
+ *UNITS : GLOBAL UNITS
+ *********************
+
+ Force unit     =  kip
+ Length unit    =  in 
+ Gravity Accel  =  3.864E+02
+
+ *************************
+ *NODES : NODE COORDINATES
+ *************************
+
+       Number    H1 Coord    H2 Coord    V Coord 
+
+            1  0.0000E+00  0.0000E+00  0.0000E+00
+            2  1.0000E+02  0.0000E+00  0.0000E+00
+            3  0.0000E+00  0.0000E+00  1.2000E+02
+            4  1.0000E+02  0.0000E+00  1.2000E+02
+            5  3.0000E+02  0.0000E+00  0.0000E+00
+            6  3.0000E+02  0.0000E+00  1.2000E+02
+            7  3.0000E+02  1.0000E+02  1.2000E+02
+            8  1.0000E+02  1.0000E+02  1.2000E+02
+            9  1.5000E+02  5.0000E+01  1.2000E+02
+           10  3.0000E+02  1.0000E+02  0.0000E+00
+           11  4.0000E+02  1.2000E+01  1.2000E+02
+
+ ******************************
+ *RESTRAINTS : NODAL RESTRAINTS
+ ******************************
+
+    Restraint Codes         First       Last       Node
+   T1 T2 TV R1 R2 RV         Node       Node       Diff
+
+    1  1  1  1  1  1            1          2          1
+    1  1  1  1  1  1            5          5          1
+    1  1  1  1  1  1           10         11          1
+    0  0  1  1  1  0            9          9          1
+
+ ******************************
+ *CONSTRAINTS : NODAL CONSTRAINTS
+ ******************************
+
+   Constraint Codes        Parent      First       Last       Node
+   H1 H2  V R1 R2 RV        Node        Node       Node       Diff
+
+    1  0  0  0  0  0            9          3          4          1
+    0  1  0  0  0  0            9          3          4          1
+    0  0  0  0  0  1            9          3          4          1
+    1  0  0  0  0  0            9          6          8          1
+    0  1  0  0  0  0            9          6          8          1
+    0  0  0  0  0  1            9          6          8          1
+
+ ***************************
+ *DRIFTS : HORIZONTAL DRIFTS
+ ***************************
+
+   Drift        Upper/K    Lower/I       Angle         L          J    Drift
+   Name            Node       Node       (deg)       Node       Node   Description
+
+   DR1                3          1        0.00          0          0   WALL                                    
+
+ ******************
+ *COMPONENTS : SM1A : INELASTIC STEEL MATERIAL FOR A FIBER SECTION                
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ SM1A PROPERTY SET   1 : Rebar                                   
+ *********************
+
+    F-D  Shape  Strgth  Symm  Capac  Enrgy  Cycle   Fail
+   Type    Key    Loss   Key    Key    Key    Key    Key
+
+      1      3       0     0      0      2      0      0
+
+   TRILINEAR ACTION-DEFORMATION RELATIONSHIP
+
+        Initial    Positive    Positive    Positive    Positive    Negative    Negative    Negative    Negative
+      Stiffness    Y Action    U Action    U Deform    X Deform    Y Action    U Action    U Deform    X Deform
+
+      2.900E+04   6.900E+01   9.500E+01   9.000E-02   1.200E-01    SYMMETRIC
+
+   ENERGY DISSIPATION FACTORS
+
+                 Y Point    Point 1    Point 1    Point 2    Point 2    Point 3    Point 3    X Point
+                  Factor    Deformn     Factor    Deformn     Factor    Deformn     Factor     Factor
+
+   Tens/Compr  7.000E-01  2.500E-03  6.800E-01  4.000E-03  6.400E-01  6.000E-03  6.200E-01  6.000E-01
+
+ ******************
+ *COMPONENTS : CM1A : INELASTIC CONCRETE MATERIAL FOR A FIBER SECTION             
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ CM1A PROPERTY SET   1 : Concrete                                
+ *********************
+
+    F-D  Shape  Strgth  Tens  Capac  Enrgy  Cycle   Fail
+   Type    Key    Loss   Key    Key    Key    Key    Key
+
+      1      1       1     0      0      0      0      0
+
+   E-P-P STRESS-STRAIN RELATIONSHIP
+
+        Initial    Comprssn    Comprssn     Tension     Tension
+        Modulus    Y Stress    X Strain    Y Stress    X Strain
+
+      4.000E+03   8.000E+00   5.000E-03    NO STRENGTH
+
+   STRENGTH LOSS (CONSTANT L POINT)
+
+       Comprssn    Comprssn    Comprssn     Tension     Tension     Tension
+       L Strain    R Strain   R/U Ratio    L Strain    R Strain   R/U Ratio
+
+      3.000E-03   4.000E-03   1.000E-02    NO STRENGTH
+
+ ******************
+ *COMPONENTS : EM1A : LINEAR ELASTIC MATERIAL FOR A FIBER SECTION                 
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ EM1A PROPERTY SET   1 : Elastic                                 
+ *********************
+
+   Cap  Sym  W/M
+   Key  Key  Key
+
+     0    1    0
+
+        Tension    Comprssn     Tension    Comprssn
+        Modulus     Modulus    Capacity    Capacity
+
+     3.0000E+03  3.0000E+03
+
+ ******************
+ *COMPONENTS : VM1E : LINEAR ELASTIC SHEAR MATERIAL FOR A WALL                    
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ VM1E PROPERTY SET   1 : Shear                                   
+ *********************
+
+   Cap  Dep  W/M
+   Key  Key  Key
+
+     0    0    0
+
+          Shear
+        Modulus
+
+     8.0000E+02
+
+ ******************
+ *COMPONENTS : SLME : ELASTIC MATERIAL FOR A SLAB OR SHELL                        
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ SLME PROPERTY SET   1 : Slab-IP                                 
+ *********************
+
+   Iso  Cap  W/M
+   Key  Key  Key
+
+     0    0    0
+
+         Youngs     Poisson
+        Modulus       Ratio
+
+     2.0000E+03  2.0000E-01
+
+ *********************
+ SLME PROPERTY SET   2 : Slab-OP                                 
+ *********************
+
+   Iso  Cap  W/M
+   Key  Key  Key
+
+     0    0    0
+
+         Youngs     Poisson
+        Modulus       Ratio
+
+     1.0000E+03  2.0000E-01
+
+ ******************
+ *COMPONENTS : MH1A : INELASTIC MOMENT HINGE COMPONENT FOR A BEAM                 
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ MH1A PROPERTY SET   1 : Hinge                                   
+ *********************
+
+    F-D  Shape  Strgth  Symm  Capac  Enrgy  Cycle   Fail  W/M
+   Type    Key    Loss   Key    Key    Key    Key    Key  Key
+
+      3      1       1     1      0      0      0      0    0
+
+   E-P-P ACTION-DEFORMATION RELATIONSHIP
+
+        Initial    Positive    Positive    Negative    Negative
+      Stiffness    Y Action    X Deform    Y Action    X Deform
+
+      0.000E+00   5.000E+03   1.500E-01   4.000E+03   1.500E-01
+
+   STRENGTH LOSS (CONSTANT L POINT)
+
+       Positive    Positive    Positive    Negative    Negative    Negative
+       L Deform    R Deform   R/U Ratio    L Deform    R Deform   R/U Ratio
+
+      5.000E-02   1.000E-01   5.000E-01   5.000E-02   1.000E-01   5.000E-01
+
+ ******************
+ *COMPONENTS : VH1A : INELASTIC SHEAR HINGE COMPONENT FOR A BEAM                  
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ VH1A PROPERTY SET   1 : CB-Shear                                
+ *********************
+
+    F-D  Shape  Strgth   Symm  Capac  Enrgy  Cycle   Fail    W/M
+   Type    Key    Loss    Key    Key    Key    Key    Key    Key
+
+      3      3       1      0      0      1      1      0      0
+
+   TRILINEAR ACTION-DEFORMATION RELATIONSHIP
+
+        Initial    Positive    Positive    Positive    Positive    Negative    Negative    Negative    Negative
+      Stiffness    Y Action    U Action    U Deform    X Deform    Y Action    U Action    U Deform    X Deform
+
+      0.000E+00   1.000E+02   1.500E+02   5.000E-01   5.000E+00    SYMMETRIC
+
+   STRENGTH LOSS (CONSTANT L POINT)
+
+       Positive    Positive    Positive    Negative    Negative    Negative
+       L Deform    R Deform   R/U Ratio    L Deform    R Deform   R/U Ratio
+
+      2.000E+00   3.000E+00   3.000E-01    SYMMETRIC
+
+   ENERGY DISSIPATION FACTORS
+
+                 Y Point    U Point    L Point    R Point    X Point
+
+    Pos & Neg  5.000E-01  4.500E-01  4.000E-01  3.500E-01  3.500E-01
+
+   HYSTERESIS LOOP PARAMETERS
+
+      Unloading      Energy   Strg Loss
+      Stiffness    Degradtn   Interactn
+
+      5.000E-01   1.000E+00   2.500E-01
+
+ ******************
+ *COMPONENTS : ZF3D : END ZONE COMPONENT FOR A BEAM OR COLUMN                     
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ ZF3D PROPERTY SET   1 : Default End Zone                        
+ *********************
+
+   Sect  W/M
+   Type  Key
+
+      1    0
+
+        Bending       Axial
+       Multiple    Multiple
+
+      1.000E+01   1.000E+01
+
+ ******************
+ *COMPONENTS : EC3D : RELEASE OR LINEAR ELASTIC CONNECTION COMPONENT              
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ EC3D PROPERTY SET   1 : Axial-Release                           
+ *********************
+
+     Axial  2-Shr  3-Shr  2-Mom  3-Mom  Torsn       Axial       2-Shr       3-Shr       2-Mom       3-Mom       Torsn
+      Code   Code   Code   Code   Code   Code   Stiffness   Stiffness   Stiffness   Stiffness   Stiffness   Stiffness
+
+         1      0      0      0      0      0   1.000E+00   0.000E+00   0.000E+00   0.000E+00   0.000E+00   0.000E+00
+
+ ******************
+ *COMPONENTS : BEAM : UNIFORM ELASTIC BEAM SEGMENT                                
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ BEAM PROPERTY SET   1 : CB                                      
+ *********************
+
+   Sect  W/M
+   Type  Key
+
+      1    0
+
+        Youngs     Shear     Torsion     Axis-2     Axis-3      Axial     Axis-2     Axis-3
+       Modulus    Modulus    Inertia    Inertia    Inertia       Area   Shr Area   Shr Area
+
+     4.000E+03  1.600E+03
+                           1.000E+05  8.000E+03  6.000E+03  9.000E+02  7.500E+02  7.500E+02
+
+ *********************
+ BEAM PROPERTY SET   2 : Outrigger                               
+ *********************
+
+   Sect  W/M
+   Type  Key
+
+      1    0
+
+        Youngs     Shear     Torsion     Axis-2     Axis-3      Axial     Axis-2     Axis-3
+       Modulus    Modulus    Inertia    Inertia    Inertia       Area   Shr Area   Shr Area
+
+     4.000E+03  1.600E+03
+                           2.000E+05  1.600E+04  1.200E+04  1.200E+03  1.000E+03  1.000E+03
+
+ ******************
+ *COMPONENTS : COLM : UNIFORM ELASTIC COLUMN SEGMENT                              
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ COLM PROPERTY SET   1 : C16x24                                  
+ *********************
+
+   Sect  W/M
+   Type  Key
+
+      1    0
+
+        Youngs     Shear     Torsion     Axis-2     Axis-3      Axial     Axis-2     Axis-3
+       Modulus    Modulus    Inertia    Inertia    Inertia       Area   Shr Area   Shr Area
+
+     4.000E+03  1.600E+03
+                           2.068E+04  2.458E+03  5.530E+03  3.840E+02  3.200E+02  3.200E+02
+
+ ******************
+ *COMPONENTS : ESLB : ELASTIC SECTION FOR A PLATE OR SHELL                        
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ ESLB PROPERTY SET   1 : Slab                                    
+ *********************
+
+   Cap  W/M
+   Key  Key
+
+     0    0
+
+   STIFFNESS PROPERTIES
+
+                Effective  Matl  Prop  Property
+                Thickness  Type   No.  Description
+
+   Membrane     8.000E+00  SLME     1  Slab-IP                                 
+   Bending      8.000E+00  SLME     2  Slab-OP                                 
+
+ ******************
+ *COMPONENTS : SWIN : INELASTIC FIBER SECTION FOR A SHEAR WALL                    
+ ******************
+
+ COMPONENTS ARE IDENTIFIED BY NUMBER
+
+ *********************
+ SWIN PROPERTY SET   1 : Wall-Fixed                              
+ *********************
+
+    Sect  W/M  Struct  Monitd
+    Type  Key  Fibers  Fibers
+
+       1    0       4       0
+
+   STRUCTURAL FIBERS
+
+       Section      Area/  Matl  Prop  Property
+       Y Coord    Thcknss  Type   No.  Description
+
+    -2.500E+01  6.000E+02  CM1A     1  Concrete                                
+    -2.500E+01  6.000E+00  SM1A     1  Rebar                                   
+     2.500E+01  6.000E+02  CM1A     1  Concrete                                
+     2.500E+01  6.000E+00  SM1A     1  Rebar                                   
+
+    Concrete Section    Area =  1.200E+03,  ybar =  0.000E+00,  MofI =  7.500E+05
+
+       Steel Section    Area =  1.200E+01,  ybar =  0.000E+00,  MofI =  7.500E+03
+
+   OUT-OF-PLANE PROPERTIES
+
+        Bending      Youngs      Torsion     Poisson
+      Thickness     Modulus    Thickness       Ratio
+
+     1.2000E+01  1.0000E+03  1.2000E+01  2.5000E-01
+
+ *********************
+ SWIN PROPERTY SET   2 : Wall-Proportional                       
+ *********************
+
+    Sect  W/M  Struct  Monitd
+    Type  Key  Fibers  Fibers
+
+       1    0       4       0
+
+   STRUCTURAL FIBERS
+
+       Section      Area/  Matl  Prop  Property
+       Y Coord    Thcknss  Type   No.  Description
+
+    -2.500E-01 -6.000E+00  CM1A     1  Concrete                                
+     2.500E-01 -6.000E+00  CM1A     1  Concrete                                
+    -2.500E-01 -6.000E-02  SM1A     1  Rebar                                   
+     2.500E-01 -6.000E-02  SM1A     1  Rebar                                   
+
+   OUT-OF-PLANE PROPERTIES
+
+        Bending      Youngs      Torsion     Poisson
+      Thickness     Modulus    Thickness       Ratio
+
+     1.2000E+01  1.0000E+03  1.2000E+01  2.5000E-01
+
+ ******************
+ *COMPOUND : COMPOUND COMPONENTS
+    COMPONENT TYPE = FRAM
+ *******************************
+
+ ******************************
+ FRAM COMPOUND COMPONENT NO.  1 : C16x24                                  
+ ******************************
+
+   No. of   No. of   No. of
+   Compon  Str.Sec  Env.Pts
+
+        2        0        0
+
+    BASIC COMPONENTS
+
+     Comp  Prop  Length   Component   Tributary  Property
+     Type   No.    Type      Length      Length  Description
+
+     COLM     1       2   5.000E-01              C16x24                                  
+     COLM     1       2   5.000E-01              C16x24                                  
+
+ ******************************
+ FRAM COMPOUND COMPONENT NO.  2 : CB                                      
+ ******************************
+
+   No. of   No. of   No. of
+   Compon  Str.Sec  Env.Pts
+
+        3        0        0
+
+    BASIC COMPONENTS
+
+     Comp  Prop  Length   Component   Tributary  Property
+     Type   No.    Type      Length      Length  Description
+
+     BEAM     1       2   5.000E-01              CB                                      
+     VH1A     1       1   0.000E+00              CB-Shear                                
+     BEAM     1       2   5.000E-01              CB                                      
+
+ ******************************
+ FRAM COMPOUND COMPONENT NO.100 : Outrigger                               
+ ******************************
+
+   No. of   No. of   No. of
+   Compon  Str.Sec  Env.Pts
+
+        5        0        0
+
+    BASIC COMPONENTS
+
+     Comp  Prop  Length   Component   Tributary  Property
+     Type   No.    Type      Length      Length  Description
+
+     MH1A     1       1   0.000E+00              Hinge                                   
+     BEAM     2       2   5.000E-01              Outrigger                               
+     BEAM     2       2   5.000E-01              Outrigger                               
+     MH1A     1       1   0.000E+00              Hinge                                   
+     EC3D     1       1   0.000E+00              Axial-Release                           
+
+ *******************************
+ *COMPOUND : COMPOUND COMPONENTS
+    COMPONENT TYPE = WALL
+ *******************************
+
+ ************************************
+ SHEAR WALL COMPOUND COMPONENT NO.  1 : Wall                                    
+ ************************************
+
+
+                    Comp  Prop        Shear  Property
+                    Type   No.    Thickness  Description
+
+    Axis 2 bending  SWIN     1               Wall-Fixed                              
+    Concrete shear  VM1E     1   1.2000E+01  Shear                                   
+
+   Transverse   Transverse
+    Thickness      Modulus
+
+   1.2000E+01   2.0000E+03
+
+ ************************************
+ SHEAR WALL COMPOUND COMPONENT NO.  2 : Wall-P                                  
+ ************************************
+
+
+                    Comp  Prop        Shear  Property
+                    Type   No.    Thickness  Description
+
+    Axis 2 bending  SWIN     2               Wall-Proportional                       
+    Concrete shear  VM1E     1   1.2000E+01  Shear                                   
+
+   Transverse   Transverse
+    Thickness      Modulus
+
+   1.2000E+01   2.0000E+03
+
+ *********************************
+ *ELEMENTS : ELEMENT GROUP NO.  1
+      ELEMENT TYPE = WALL
+ *********************************
+
+ P-delta key   =  1
+ Beta-K factor =   1.000E+00
+ Description   = CORE                                    
+
+         Elem       Node       Node       Node       Node  Axis  Comp  Component
+          No.         I          J          K          L   Type   No.  Description
+
+            1          1          2          3          4  2=IK     1  Wall                                    
+                   Dimension along Axis 2 =  1.200E+02,   Dimension along Axis 3 =  1.000E+02
+
+ *********************************
+ *ELEMENTS : ELEMENT GROUP NO.  2
+      ELEMENT TYPE = FRAM
+ *********************************
+
+ P-delta code  =  1
+ Beta-K factor =   1.000E+00
+ Description   = Columns                                 
+
+         Elem       Node       Node  Comp  Prop        Beta  Ref.  P-Z Connections    End Zone    End Zone       Total       Clear  Component
+          No.         I          J   Type   No.       Angle  Axis  P1I P2I P1J P2J    Length I    Length J      Length      Length  Description
+
+            1          5          6  FRAM     1       0.000     2                    0.000E+00   0.000E+00                          C16x24                                  
+                                                                                                              1.200E+02   1.200E+02
+
+ *********************************
+ *ELEMENTS : ELEMENT GROUP NO.  3
+      ELEMENT TYPE = FRAM
+ *********************************
+
+ P-delta code  =  0
+ Beta-K factor =   1.000E+00
+ Description   = CB                                      
+
+         Elem       Node       Node  Comp  Prop        Beta  Ref.  P-Z Connections    End Zone    End Zone       Total       Clear  Component
+          No.         I          J   Type   No.       Angle  Axis  P1I P2I P1J P2J    Length I    Length J      Length      Length  Description
+
+            1          4          6  FRAM     2       0.000     3                    0.000E+00   0.000E+00                          CB                                      
+                                                                                                              2.000E+02   2.000E+02
+            2          6         11  FRAM   100       0.000     3                    0.000E+00   0.000E+00                          Outrigger                               
+                                                                                                              1.007E+02   1.007E+02
+
+ *********************************
+ *ELEMENTS : ELEMENT GROUP NO.  4
+      ELEMENT TYPE = SLAB
+ *********************************
+
+ P-delta key   =  0
+ Beta-K factor =   0.000E+00
+ Description   = FLOOR                                   
+
+         Elem       Node       Node       Node       Node   Axis  Angle to  Sect  Prop  Property
+          No.         I          J          K          L    Type  Sec Axis  Type   No.  Description
+
+            1          4          6          8          7  IJ-KL      0.00  ESLB     1  Slab                                    
+
+ *********************************
+ *ELEMENTS : ELEMENT GROUP NO.  5
+      ELEMENT TYPE = WALL
+ *********************************
+
+ P-delta key   =  1
+ Beta-K factor =   1.000E+00
+ Description   = SIDE                                    
+
+         Elem       Node       Node       Node       Node  Axis  Comp  Component
+          No.         I          J          K          L   Type   No.  Description
+
+            1          5         10          6          7  2=IK     2  Wall-P                                  
+                   Dimension along Axis 2 =  1.200E+02,   Dimension along Axis 3 =  1.000E+02
+
+ **********************
+ *MASSES : NODAL MASSES
+ **********************
+
+       Node          H1           H2            V          H1-R         H2-R          V-R
+     Number         Mass         Mass         Mass         Mass         Mass         Mass
+
+          3   1.0000E-01   1.0000E-01   0.0000E+00   0.0000E+00   0.0000E+00   0.0000E+00
+          4   1.0000E-01   1.0000E-01   0.0000E+00   0.0000E+00   0.0000E+00   0.0000E+00
+          6   2.0000E-01   2.0000E-01   0.0000E+00   0.0000E+00   0.0000E+00   0.0000E+00
+          7   1.0000E-01   1.0000E-01   0.0000E+00   0.0000E+00   0.0000E+00   0.0000E+00
+          8   1.0000E-01   1.0000E-01   0.0000E+00   0.0000E+00   0.0000E+00   1.0000E+00
+
+ ************************************
+ *SECTION : STRUCTURE SECTION NO.   1
+ ************************************
+
+    Name          = SC1     
+    H1 coordinate =  5.0000E+01
+    H2 coordinate =  0.0000E+00
+    V coordinate  =  6.0000E+01
+    Strength Type =  0
+    Description   = WALL-BASE                               
+
+ CUT ELEMENTS
+
+   Group       Elem  Affctd  Genrd    Elem.No
+     No.        No.    Node  Elems    Diffnce
+
+       1          1       I
+       1          1       J

@@ -1,6 +1,7 @@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/app/components/ui/alert-dialog'
 import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { ImportScriptDialog } from '@/app/components/ImportScriptDialog'
+import { initParamsOf } from '@/app/lib/project/open'
 
 /**
  * The dialogs File commands open (`commands.ts`: fileNew, fileOpen, fileImport): confirm a new model, and preview a project or script
@@ -18,7 +19,7 @@ export function FileDialogs() {
         preview={preview}
         replacing={!!model.config && (model.nodes.size > 0 || model.elements.size > 0)}
         onCancel={() => setPreview(null)}
-        onConfirm={(r) => { if (r.project) runOp('project.open', { doc: r.project, fileName: preview?.fileName }); else runOp('project.init', { ndm: r.ndm, ndf: r.ndf, writes: r.writes }); setPreview(null) }}
+        onConfirm={(r) => { if (r.project) runOp('project.open', { doc: r.project, fileName: preview?.fileName }); else runOp('project.init', initParamsOf(r)); setPreview(null) }}
       />
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

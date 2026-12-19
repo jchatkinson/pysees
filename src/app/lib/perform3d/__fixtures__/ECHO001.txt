@@ -1,0 +1,80 @@
+
+
+********************************************************************************
+                                PERFORM3D
+                        PROGRAM VERS 11.0.0.1017 ST   
+********************************************************************************
+ 64 bit. Date = 01/01/26
+
+
+ *************************
+ RUN NEXT ANALYSIS IN LIST
+ *************************
+
+ ANALYSIS NUMBER    =   1
+ PRECEDING ANALYSIS =   0
+
+ **************************************
+ *NODALOAD : NODAL LOAD PATTERN NO.   1
+ **************************************
+
+   Pattern Name   = NL1     
+   Description    = Dead                                    
+
+ *******************************
+ NODAL LOADS FOR PATTERN NO.   1
+ *******************************
+
+      Node         H1          H2           V         H1          H2           V
+     Number       Force       Force       Force      Moment      Moment      Moment
+
+          6  0.0000E+00  0.0000E+00 -5.0000E+01  0.0000E+00  0.0000E+00  0.0000E+00
+          4  0.0000E+00  0.0000E+00 -2.0000E+01  0.0000E+00  0.0000E+00  0.0000E+00
+
+      Total  0.0000E+00  0.0000E+00 -7.0000E+01
+
+ **************************************
+ *NODALOAD : NODAL LOAD PATTERN NO.   2
+ **************************************
+
+   Pattern Name   = NL2     
+   Description    = Live                                    
+
+ *******************************
+ NODAL LOADS FOR PATTERN NO.   2
+ *******************************
+
+      Node         H1          H2           V         H1          H2           V
+     Number       Force       Force       Force      Moment      Moment      Moment
+
+          6  0.0000E+00  0.0000E+00 -1.0000E+01  0.0000E+00  0.0000E+00  0.0000E+00
+
+ ********************************
+ *BUILD : REMOVE/RESTORE ELEMENTS
+ ********************************
+
+ ADDED/DELETED ELEMENTS
+
+   Group       Elem  Add or  Genrd    Elem.No
+     No.        No.  Delete  Elems    Diffnce
+
+       3          2       D
+
+ ***************************************
+ *SGRAV : STANDARD GRAVITY LOAD ANALYSIS
+ ***************************************
+
+    Load Case Name  = 1.0D+0.25L                              
+    Analysis Number =  1
+
+ NODAL LOADS (FOR UNIT LOAD FACTOR)
+
+   Pattern        Scale
+   Name          Factor
+
+   NL1       1.0000E+00
+   NL2       2.5000E-01
+
+ LINEAR ANALYSIS
+
+   Load factor increment =  1.0000E+00
