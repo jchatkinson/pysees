@@ -261,7 +261,8 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
     let tag = sectionTags.get(key)
     if (tag === undefined) {
       tag = nextSection++; sectionTags.set(key, tag)
-      call('section', ['Fiber', tag], 0, c!.name)
+      // OpenSees needs a 3D fiber section's torsion (-GJ); a wall section's is never read (its panel has its own out-of-plane plate).
+      call('section', ['Fiber', tag, '-GJ', 1], 0, c!.name)
       for (const f of fibers) call('fiber', [round(f.y), 0, round(f.area), f.mat])
     }
     const oop = ws.outOfPlane
@@ -451,7 +452,7 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
     notes.add('info', `Gravity case ${gravity.name}: ${gravity.factors.map((x) => `${x.factor} × ${x.pattern}`).join(' + ')} (pattern -fact).`)
   }
   const massDofs = [...masses.values()].reduce((k, v) => k + v.filter((x) => x > 0).length, 0)
-  analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'run-eigen-analysis', params: { modes: Math.max(1, Math.min(opts.modes ?? 12, massDofs)) } })
+  analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'run-eigen-analysis', params: { modes: Math.max(1, Math.min(opts.modes ?? 12, massDofs - 2)) } }) // OpenSees' ARPACK fails on as many modes as mass DOFs, or one fewer
   notes.add('info', 'Frame local axes assume axis 2 is +H1 for vertical members and upward otherwise, rotated by beta; check one column and one beam against Perform.')
   if (m.sections.length) notes.add('info', `${m.sections.length} structure sections are not imported yet.`)
   return { calls, diagnostics: notes.list(), units, analysisCommands, elementTags, stagedTags }

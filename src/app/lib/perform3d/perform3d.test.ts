@@ -13,6 +13,7 @@ import { captureProject } from '@/app/lib/project/types'
 import { serializeProject } from '@/app/lib/project/serialize'
 import { parseProject } from '@/app/lib/project/parse'
 import { exportScript } from '@/app/lib/exportScript'
+import { opensesAvailable, runOpenSees } from '@/app/lib/commands/opensesRunner'
 import { DEFAULT_PLOT_VIEW } from '@/app/types/plotView'
 import { DEFAULT_RESULTS_VIEW } from '@/app/types/resultsView'
 
@@ -142,7 +143,16 @@ describe('Perform-3D import', () => {
     expect(back.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
     const walls = (m: typeof p.model) => [...m.elements.values()].filter((e) => e.eleType === 'FiberWall')
     expect(walls(back.project!.model)).toEqual(walls(p.model))
-    expect(exportScript(p.model, p.analysis, 'py')).toContain('is Carapace-only and is not written')
+    const script = exportScript(p.model, p.analysis, 'py')
+    expect(script).toContain("ops.element('MVLEM_3D', ")
+    expect(script).toContain('written as MVLEM_3D, an approximation')
+  })
+  it.runIf(opensesAvailable)('exports a script real OpenSees runs (fiber walls as MVLEM_3D)', () => {
+    const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })
+    const run = runOpenSees(exportScript(p.model, p.analysis, 'py'))
+    if (!run.ok) console.log(run.stderr.slice(-3000))
+    expect(run.failures).toEqual([])
+    expect(run.ok).toBe(true)
   })
   it('runs in Carapace', () => {
     const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })

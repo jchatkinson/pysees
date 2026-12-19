@@ -7,8 +7,8 @@ columns, elastic slabs and diaphragms, embedded beams, lumped nodal masses, grav
 Sample: `docs/perform/30993-230208-run-on-p3d11.zip` (Perform-3D 11.0.0.1017, a 35-storey core-wall tower with
 podium, 7,069 nodes, kip / in). `docs/perform/30993-230208.zip` is the same model saved by v7, without an ECHO.
 
-Status: plan. Nothing is implemented. Items marked **verify** are assumptions about Perform-3D that must be
-checked against the Perform-3D *Components and Elements* manual or a Perform run before they are coded.
+Status: phases 1–3 and parts of 4–5 are implemented (§10). Items marked **verify** are assumptions about Perform-3D that
+must be checked against the Perform-3D *Components and Elements* manual or a Perform run.
 
 ---
 
@@ -307,3 +307,38 @@ compared, as for stud walls today.
 - An ECHO from an EQ series (damping, time step, record scaling) and the ground-motion records.
 - The Perform benchmark models of §4.3.
 - Which Perform-3D version(s) the importer must read (sample: 11.0; the earlier zip: 7.0).
+
+---
+
+## 10. Implementation status
+
+Branches: PySees `perform3d-import`, Carapace `fiber-wall`. The bundled wasm is a local build of `fiber-wall` (`npm run wasm`,
+`release: null`); a Carapace release must be tagged before the verification page can be regenerated.
+
+| Item | Where | Status |
+|---|---|---|
+| ECHO parser, elastic import | `lib/perform3d/parse.ts`, `build.ts` | done (phase 1) |
+| Fiber wall element | Carapace `core::FiberWall`, wire `fiberWalls`; PySees `FiberWall` (`lib/fiberWalls.ts`) | done: rectangles and trapezoids (ramp walls, sides parallel), elastic shear and transverse, MITC4 plate out of plane, optional P-Δ |
+| Inelastic fibers | `lib/perform3d/materials.ts` | SM1A / CM1A → Hysteretic (Y, U, R; 4-point backbones lose the U→L plateau), EM1A → Elastic, `opts.elasticFibers` for a linear model |
+| Hinges | `build.ts` `hinge` | VH1A → Pinching4 along axis 2, MH1A → Hysteretic about axis 3 (**verify** both axes and the sign of asymmetric MH1A); rigid-plastic at 100 × the adjoining segment's stiffness |
+| Energy factors | `materials.ts` `fitPinch` | Hysteretic `pinchY` (with `pinchX` 1 the loop area scales almost in proportion; pinching both barely changes it) or Pinching4 `rForce`, bisected through Carapace's material probe at one deformation. No cyclic degradation |
+| `*BUILD` | Carapace `Element3::Staged`, wire `stagedElements` / `installStaged`; PySees `args.staged`, *Install Staged Elements* block | done: staged elements join stress-free after gravity. Without it the outrigger MH1A hinges yield under gravity and the step does not converge |
+| OpenSees export of walls | `mvlemCalls` | `MVLEM_3D`: macro-fibers tiled on the fiber positions, ρ the steel share (its axial stiffness is `Ec A (1−ρ) + Es A ρ`), shear spring `G t b / h`, `-ThickMod` for Perform's out-of-plane `E t³`; each checked against closed form in OpenSeesPy 3.7.1. Staged elements export from the start, with a warning |
+| Modal damping, EQ series | — | not started: needs an EQ analysis echo |
+| Structure sections, model-folder / zip import | — | not started |
+
+Sample model (13,136 nodes after import), gravity + eigen in Carapace in about 5 s:
+
+| | T1 (H2) | T2 (H1) | T3 (torsion) |
+|---|---|---|---|
+| Perform-3D (M000) | 4.61 s | 3.77 s | 2.72 s |
+| Interim elastic shells (phase 1) | 2.91 s | 2.71 s | 1.91 s |
+| Fiber walls, hinges, staged outriggers | 4.27 s | 3.43 s | 3.01 s |
+
+The translational periods are 7–9% short and torsion 10% long. Not yet traced; candidates: slab and diaphragm stiffness
+(ESLB through `Ep_modifier`), the frame-axis and hinge-axis assumptions, and end-zone stiffness.
+
+On the 11-node fixture, Carapace's `FiberWall` and OpenSees' `MVLEM_3D` export differ by a factor of about 2 in the first
+eigenvalue: one coarse panel per wall, constant curvature at mid-height against MVLEM's rotation centre at 0.4 h, and
+MVLEM's in-plane nodal rotations. Each property maps exactly on a single panel, so the export is a starting point, not a
+check of Carapace.
