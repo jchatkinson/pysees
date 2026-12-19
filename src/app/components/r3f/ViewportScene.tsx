@@ -30,6 +30,7 @@ import { ResultsDriver } from './ResultsDriver'
 import { DiagramLayer } from './Diagrams'
 import { dragRect, polylineInRect, type Pt } from '@/app/lib/editor/selectRect'
 import { planElevation, viewSlice } from '@/app/lib/editor/viewSlice'
+import { elementCategory, filterView } from '@/app/lib/editor/viewFilter'
 import { validViewMode, viewCamera } from '@/app/lib/editor/viewCamera'
 import { GhostElements } from './GhostElements'
 import { ReactionsLayer } from './Reactions'
@@ -88,16 +89,20 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
   // Results draw on the analysed model (with generated joists); supports and constraints stay the authored ones.
   const drawn = useResultsModel()
   const slice = useMemo(() => viewSlice(mode, drawn.nodes, drawn.elements, levels, gridlines, ndm), [mode, drawn.nodes, drawn.elements, levels, gridlines, ndm])
+  // The view filter (categories, element types, stories, section box) narrows the slice; null when it is off.
+  const viewFilter = useAppStore((s) => s.viewFilter)
+  const filtered = useMemo(() => filterView(viewFilter, slice?.nodes ?? drawn.nodes, slice?.elements ?? drawn.elements, levels, ndm), [viewFilter, slice, drawn.nodes, drawn.elements, levels, ndm])
+  const ghosts = useMemo(() => (slice && filtered ? slice.ghostElements.filter((e) => !viewFilter.hiddenTypes.includes(e.eleType) && !viewFilter.hiddenCategories.includes(elementCategory(e, drawn.nodes, ndm))) : slice?.ghostElements ?? []), [slice, filtered, viewFilter, drawn.nodes, ndm])
   const isolated = useAppStore((s) => s.isolated)
   // "Show selection only" narrows the view further: the isolated elements and nodes (with the elements' nodes).
   const { nodes, elements } = useMemo(() => {
-    const n0 = slice?.nodes ?? drawn.nodes, e0 = slice?.elements ?? drawn.elements
+    const n0 = filtered?.nodes ?? slice?.nodes ?? drawn.nodes, e0 = filtered?.elements ?? slice?.elements ?? drawn.elements
     if (!isolated) return { nodes: n0, elements: e0 }
     const keepE = new Set(isolated.elements), keepN = new Set(isolated.nodes)
     const elements = new Map([...e0].filter(([id]) => keepE.has(id)))
     for (const e of elements.values()) for (const n of e.nodes) keepN.add(n)
     return { nodes: new Map([...n0].filter(([id]) => keepN.has(id))), elements }
-  }, [slice, drawn.nodes, drawn.elements, isolated])
+  }, [filtered, slice, drawn.nodes, drawn.elements, isolated])
   const sceneIndex = useMemo(() => buildSceneIndex(nodes, elements, drawn.geomTransfs, ndm), [nodes, elements, drawn.geomTransfs, ndm])
   // Joist floors draw their joists' diagrams in the My and Vz views, in steps along each segment.
   const joistBars = useMemo(() => (drawn === model ? 0 : joistDiagramBars(withJoistFloors(withAnalysisModel(model).model).floors.filter((f) => elements.has(f.floor)))), [drawn, model, elements])
@@ -204,17 +209,18 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
     }
     return box
   }, [model.nodes, gridlines, levels, ndm])
-  // What a plan or elevation frames: the slice, plus the grids in a plan; the whole model when the slice is empty.
+  // What a plan or elevation frames: the slice (as filtered), plus the grids in a plan; the whole model when the slice is empty.
   const viewBounds = useMemo(() => {
-    if (!slice) return bounds
+    const shown = filtered?.nodes ?? slice?.nodes
+    if (!shown) return bounds
     const box = new Box3()
-    for (const node of slice.nodes.values()) box.expandByPoint(new Vector3(...toVec3(node.coords)))
+    for (const node of shown.values()) box.expandByPoint(new Vector3(...toVec3(node.coords)))
     if (mode.kind === 'plan') {
       const zz = planElevation(levels, mode.level)
       for (const g of gridlines) { box.expandByPoint(new Vector3(g.start[0] ?? 0, g.start[1] ?? 0, zz)); box.expandByPoint(new Vector3(g.end[0] ?? 0, g.end[1] ?? 0, zz)) }
     }
     return box.isEmpty() ? bounds : box
-  }, [slice, bounds, mode, levels, gridlines])
+  }, [filtered, slice, bounds, mode, levels, gridlines])
   const radius = bounds.isEmpty() ? 2 : Math.max(bounds.getSize(new Vector3()).length(), 1) * 0.5 // bounding sphere
   const center = useMemo(() => (bounds.isEmpty() ? new Vector3() : bounds.getCenter(new Vector3())), [bounds])
   // Fly mode is a 3D perspective thing: an orthographic camera or a plan / elevation ends it.
@@ -342,7 +348,7 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
         showLevels={viewSettings.showLevels}
         only={mode.kind === 'plan' ? mode.level : undefined}
       />
-      {slice && mode.kind === 'plan' && viewSettings.showStoryAbove && viewSettings.showElements && <GhostElements elements={slice.ghostElements} nodes={model.nodes} />}
+      {slice && mode.kind === 'plan' && viewSettings.showStoryAbove && viewSettings.showElements && <GhostElements elements={ghosts} nodes={model.nodes} />}
       <ResultsDriver index={sceneIndex} buffers={displayBuffers} />
       <ResultHoverTooltip />
       <DiagramLayer buffers={displayBuffers} />

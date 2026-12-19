@@ -3,10 +3,11 @@ import {
   Paintbrush, Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
-  Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
+  Crop, FunnelX, Orbit, Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
+import { EMPTY_VIEW_FILTER, isFilterActive } from '@/app/lib/editor/viewFilter'
 import type { ResultType } from '@/app/types/resultsView'
 import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 import { isShell } from '@/app/lib/commands/tables'
@@ -122,12 +123,19 @@ const COMMAND_TABLE = {
   selectInvert: { id: 'selectInvert', label: 'Invert', icon: FlipVertical2, tip: 'Select everything not selected', hotkey: ['alt+i'], enabled: (s) => hasModel(s) && s.nodePickMode === 'none', run: (s) => s.setSceneSelection(selectQuery.invert(opContext(s))) },
   selectPrevious: { id: 'selectPrevious', label: 'Previous', icon: History, tip: 'Bring back the selection before the last change', hotkey: ['alt+p'], enabled: (s) => s.previousSelection !== null && s.nodePickMode === 'none', run: (s) => { const p = selectQuery.previous(opContext(s)); if (p) s.setSceneSelection(p) } },
   selectInView: {
-    id: 'selectInView', label: 'In view', icon: ScanLine, tip: 'Select everything in the current plan (the story) or elevation', hotkey: ['alt+v'], enabled: (s) => currentView(s).kind !== '3d' && s.nodePickMode === 'none',
+    id: 'selectInView', label: 'In view', icon: ScanLine, tip: 'Select everything shown: the current plan (the story) or elevation, as the view filter narrows it', hotkey: ['alt+v'], enabled: (s) => (currentView(s).kind !== '3d' || isFilterActive(s.viewFilter)) && s.nodePickMode === 'none',
     run: (s) => { const v = selectQuery.inView(opContext(s)); if (v) s.setSceneSelection(v) },
   },
   isolate: { id: 'isolate', label: 'Isolate', icon: Focus, tip: 'Show only the selected objects', hotkey: ['i'], enabled: (s) => s.isolated !== null || hasSelection(s), isActive: (s) => s.isolated !== null, run: (s) => { if (s.isolated) s.setIsolated(null); else { s.setIsolated({ nodes: [...s.selectedNodeIds], elements: [...s.selectedElementIds] }); s.requestViewportAction('fit') } } },
   showAll: { id: 'showAll', label: 'Show all', icon: Eye, tip: 'Show every object again', hotkey: ['shift+i'], enabled: (s) => s.isolated !== null, run: (s) => s.setIsolated(null) },
   palette: { id: 'palette', label: 'Commands', icon: Command, tip: 'Search all commands', hotkey: ['mod+k'], run: (s) => s.setPaletteOpen(true) },
+  showSprings: {
+    id: 'showSprings', label: 'Springs', icon: Orbit, tip: 'Zero-length springs and links (a glyph each: hide them to see the frame of a model with many hinges)',
+    isActive: (s) => !s.viewFilter.hiddenCategories.includes('springs'),
+    run: (s) => s.setViewFilter((f) => ({ ...f, hiddenCategories: f.hiddenCategories.includes('springs') ? f.hiddenCategories.filter((c) => c !== 'springs') : [...f.hiddenCategories, 'springs'] })),
+  },
+  sectionBox: { id: 'sectionBox', label: 'Box', icon: Crop, tip: 'Section box: show only what lies within x, y and z limits (one limit is a cutting plane)', run: (s) => s.setSectionBoxOpen(true) },
+  clearViewFilter: { id: 'clearViewFilter', label: 'Clear', icon: FunnelX, tip: 'Clear the view filter: show every category, element type and story, and no section box', enabled: (s) => isFilterActive(s.viewFilter), run: (s) => s.setViewFilter(EMPTY_VIEW_FILTER) },
   sceneStyle: { id: 'sceneStyle', label: 'Appearance', icon: Paintbrush, tip: 'Theme presets (light, dark, One Dark, Solarized), the interface theme, and the viewport colours, opacities and sizes', run: (s) => s.setSceneStyleOpen(true) },
   shortcuts: { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard, tip: 'Keyboard shortcuts: see and change them', hotkey: ['mod+/'], run: (s) => s.setShortcutsOpen(true) },
   clearSelection: { id: 'clearSelection', label: 'Clear', icon: SquareDashed, tip: 'Clear the selection', hotkey: ['escape'], enabled: (s) => s.selectedNodeIds.length + s.selectedElementIds.length > 0, run: (s) => s.clearSceneSelection() },
@@ -258,12 +266,13 @@ export const CUSTOM_PARTS: Record<NonNullable<RibbonGroupDef['custom']>, { id: s
   playback: [{ id: 'playback.first', label: 'First' }, { id: 'playback.prev', label: 'Back' }, { id: 'playback.play', label: 'Play' }, { id: 'playback.next', label: 'Next' }, { id: 'playback.last', label: 'Last' }, { id: 'playback.mode', label: 'Mode' }],
   case: [{ id: 'case.pick', label: 'Case' }, { id: 'case.only', label: 'Only' }, { id: 'combos', label: 'Combos' }],
   selectBy: [{ id: 'selectBy.pick', label: 'Select by' }],
+  viewFilter: [{ id: 'viewFilter.pick', label: 'Filter' }],
 }
 
 
 /** A group is a row of commands, or a custom control (see `Ribbon.tsx`) for things a button can't express (pickers, playback). */
 /** `grid`: a condensed group, its commands a row of small icon buttons over its custom control (or alone), one large button high. */
-export interface RibbonGroupDef { label: string; commands?: CommandId[]; grid?: boolean; custom?: 'stories' | 'loadPatterns' | 'playback' | 'case' | 'selectBy' }
+export interface RibbonGroupDef { label: string; commands?: CommandId[]; grid?: boolean; custom?: 'stories' | 'loadPatterns' | 'playback' | 'case' | 'selectBy' | 'viewFilter' }
 export interface RibbonTabDef { id: string; label: string; groups: RibbonGroupDef[] }
 
 export const RIBBON_TABS: RibbonTabDef[] = [
@@ -288,6 +297,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'Stories', custom: 'stories' },
     { label: 'Zoom', commands: ['zoomIn', 'zoomOut', 'fit'] },
     { label: 'Show', commands: ['showExtruded', 'showAnalysisMesh', 'showNodes', 'showElements', 'showSupports'] },
+    { label: 'Filter', custom: 'viewFilter', commands: ['showSprings', 'sectionBox', 'clearViewFilter'] },
     { label: 'Isolate', commands: ['isolate', 'showAll'] },
     { label: 'Loads', commands: ['showNodalLoads', 'showElementLoads', 'showLoadValues'], custom: 'loadPatterns' },
     { label: 'Labels', commands: ['showNodeIds', 'showElementIds'] },

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { Link } from 'react-router-dom'
-import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Diff, House, ListFilter, Palette, Pause, Play } from 'lucide-react'
+import { Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Diff, Funnel, House, ListFilter, Palette, Pause, Play } from 'lucide-react'
 import { Button, buttonVariants } from '@/app/components/ui/button'
 import { Separator } from '@/app/components/ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/app/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/app/components/ui/dropdown-menu'
 import { deriveProperties } from '@/app/lib/editor/properties'
 import { selectQuery } from '@/app/lib/ops/select'
 import { elementsInView } from '@/app/lib/editor/selectBy'
+import { CATEGORY_LABEL, EMPTY_VIEW_FILTER, VIEW_CATEGORIES, filterCounts, isFilterActive } from '@/app/lib/editor/viewFilter'
 import { PiscesLogo } from '@/app/components/icons/PiscesLogo'
 import { patternColor } from '@/app/components/r3f/utils'
 import { opContext, useAppStore } from '@/app/store/useAppStore'
@@ -262,7 +263,70 @@ function SelectByControl({ compact }: { compact: boolean }) {
   )
 }
 
-const CUSTOM: Record<NonNullable<RibbonGroupDef['custom']>, React.ComponentType<{ compact: boolean; above?: React.ReactNode }>> = { stories: StoriesControl, loadPatterns: LoadPatternsControl, playback: PlaybackControl, case: CaseControl, selectBy: SelectByControl }
+/** The view filter: categories (with counts), element types and stories shown, the section box and clearing it. */
+function ViewFilterControl({ compact }: { compact: boolean }) {
+  const model = useAppStore((s) => s.model)
+  const levels = useAppStore((s) => s.levels)
+  const filter = useAppStore((s) => s.viewFilter)
+  const setFilter = useAppStore((s) => s.setViewFilter)
+  const [open, setOpen] = useState(false)
+  const ndm = model.config?.ndm === 3 ? 3 : 2
+  const counts = useMemo(() => (open ? filterCounts(model.nodes, model.elements, ndm) : null), [open, model, ndm])
+  const active = isFilterActive(filter)
+  const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
+  const stories = ndm === 3 && levels.length ? [...levels.map((l) => ({ id: l.id, label: l.label })).reverse(), { id: -1, label: 'Base' }] : []
+  const toggleStory = (id: number) => setFilter((f) => {
+    const next = flip(f.stories ?? stories.map((st) => st.id), id)
+    return { ...f, stories: next.length === stories.length ? null : next }
+  })
+  useKeyTipAction('viewFilter.pick', () => { if (model.elements.size) setOpen(true) })
+  return (
+    <span className="relative inline-flex">
+    <KeyTipBadge id="viewFilter.pick" />
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <Tip text="Filter the view: categories, element types, stories, section box" keyTip="viewFilter.pick">
+        <DropdownMenuTrigger disabled={!model.elements.size} render={
+          <Button variant="ghost" aria-label="Filter the view" aria-pressed={active} className={cn('rounded-none', active && 'bg-accent text-accent-foreground', compact ? 'size-7 p-0' : 'h-11 min-w-11 flex-col gap-1 px-1.5')}>
+            <Funnel className="size-4" />{!compact && <span className="text-[10px] leading-none">Filter</span>}
+          </Button>
+        } />
+      </Tip>
+      {counts && <DropdownMenuContent>
+        {VIEW_CATEGORIES.filter((c) => counts.categories.has(c) || filter.hiddenCategories.includes(c)).map((c) => (
+          <DropdownMenuCheckboxItem key={c} checked={!filter.hiddenCategories.includes(c)} onCheckedChange={() => setFilter((f) => ({ ...f, hiddenCategories: flip(f.hiddenCategories, c) }))}>
+            {CATEGORY_LABEL[c]}<span className="ml-auto pl-3 text-muted-foreground">{counts.categories.get(c) ?? 0}</span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>Element types</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+            {[...new Set([...counts.types.keys(), ...filter.hiddenTypes])].sort().map((t) => (
+              <DropdownMenuCheckboxItem key={t} checked={!filter.hiddenTypes.includes(t)} onCheckedChange={() => setFilter((f) => ({ ...f, hiddenTypes: flip(f.hiddenTypes, t) }))}>
+                {t}<span className="ml-auto pl-3 text-muted-foreground">{counts.types.get(t) ?? 0}</span>
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger disabled={!stories.length}>Stories</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+            <DropdownMenuItem disabled={filter.stories === null} onClick={() => setFilter((f) => ({ ...f, stories: null }))}>All stories</DropdownMenuItem>
+            {stories.map((st) => (
+              <DropdownMenuCheckboxItem key={st.id} checked={filter.stories === null || filter.stories.includes(st.id)} onCheckedChange={() => toggleStory(st.id)}>{st.label}</DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuItem onClick={() => useAppStore.getState().setSectionBoxOpen(true)}>Section box…</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!active} onClick={() => setFilter(EMPTY_VIEW_FILTER)}>Clear filter</DropdownMenuItem>
+      </DropdownMenuContent>}
+    </DropdownMenu>
+    </span>
+  )
+}
+
+const CUSTOM: Record<NonNullable<RibbonGroupDef['custom']>, React.ComponentType<{ compact: boolean; above?: React.ReactNode }>> = { stories: StoriesControl, loadPatterns: LoadPatternsControl, playback: PlaybackControl, case: CaseControl, selectBy: SelectByControl, viewFilter: ViewFilterControl }
 
 function RibbonGroup({ group, compact, first }: { group: RibbonGroupDef; compact: boolean; first: boolean }) {
   const Custom = group.custom ? CUSTOM[group.custom] : null

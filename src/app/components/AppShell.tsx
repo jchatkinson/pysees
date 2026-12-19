@@ -23,6 +23,7 @@ import { CommandPalette } from '@/app/components/ribbon/CommandPalette'
 import { FileDialogs } from '@/app/components/ribbon/FileDialogs'
 import { ShortcutsDialog } from '@/app/components/ribbon/ShortcutsDialog'
 import { SceneStyleDialog } from '@/app/components/SceneStyleDialog'
+import { SectionBoxDialog } from '@/app/components/SectionBoxDialog'
 import { MaterialDialog } from '@/app/components/MaterialDialog'
 import { SectionDialog } from '@/app/components/sections/SectionDialog'
 import { Button } from '@/app/components/ui/button'
@@ -109,6 +110,7 @@ export function AppShell() {
       <FileDialogs />
       <ShortcutsDialog />
       <SceneStyleDialog />
+      <SectionBoxDialog />
       <MaterialDialog />
       <SectionDialog />
       <Ribbon />

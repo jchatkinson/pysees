@@ -28,6 +28,7 @@ import type { Category, UnitPrefs } from '@/app/lib/units/units'
 import { DEFAULT_NUMBER_FORMAT, type NumberFormat } from '@/app/lib/formatResult'
 import type { CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
+import { EMPTY_VIEW_FILTER, type ViewFilter } from '@/app/lib/editor/viewFilter'
 import type { DrawTemplate } from '@/app/lib/editor/properties'
 import type { ImportPreview } from '@/app/components/ImportScriptDialog'
 import { executeOp, opDef, type OpId, type OutputOf, type ParamsOf } from '@/app/lib/ops/registry'
@@ -215,6 +216,11 @@ export interface AppStore {
   }
   /** Pattern tags whose loads are hidden in the viewport; a pattern is shown unless listed, so new patterns appear by default. */
   hiddenLoadPatterns: number[]
+  /** What the viewport shows by category, element type, story and section box (`lib/editor/viewFilter.ts`). */
+  viewFilter: ViewFilter
+  setViewFilter: (f: ViewFilter | ((f: ViewFilter) => ViewFilter)) => void
+  sectionBoxOpen: boolean
+  setSectionBoxOpen: (open: boolean) => void
   toggleLoadPatternVisible: (id: number) => void
   viewportAction: { kind: 'zoomIn' | 'zoomOut' | 'fit'; token: number } | null
 
@@ -363,7 +369,7 @@ export const projectState = (s: AppStore): ProjectState => ({
 })
 
 export const opContext = (s: AppStore): OpContext => ({
-  project: projectState(s), view: s.viewMode,
+  project: projectState(s), view: s.viewMode, viewFilter: s.viewFilter,
   selection: { scene: { nodes: s.selectedNodeIds, elements: s.selectedElementIds }, entity: s.selectedModelEntity, analysis: { index: s.selectedAnalysisIndex, insertAt: s.analysisInsertionIndex }, previous: s.previousSelection },
 })
 
@@ -386,6 +392,7 @@ function applyOpResult(s: AppStore, label: string, history: HistoryPolicy, r: Op
       resultsView: d ? { ...DEFAULT_RESULTS_VIEW, ...keepKeys<ResultsView>(d.resultsView, RESULTS_PREF_KEYS) } : DEFAULT_RESULTS_VIEW,
       plotView: d ? { ...DEFAULT_PLOT_VIEW, ...keepKeys<PlotView>(d.plotView, PLOT_PREF_KEYS) } : DEFAULT_PLOT_VIEW,
       selectedModelEntity: null, selectedAnalysisIndex: null, analysisInsertionIndex: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null,
+      viewFilter: d?.viewFilter ?? EMPTY_VIEW_FILTER,
       activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, areaTemplate: null, wallTemplate: null, floorTemplate: null, nodePickMode: 'none', pendingNodePick: null,
       results: null, lastOp: null, projectFileName: r.replace?.fileName ?? s.projectFileName,
     } satisfies Partial<AppStore>)
@@ -605,6 +612,10 @@ export const useAppStore = create<AppStore>((set, get) => {
     showSectionCuts: true,
   },
   hiddenLoadPatterns: [],
+  viewFilter: EMPTY_VIEW_FILTER,
+  setViewFilter: (f) => set((s) => ({ viewFilter: typeof f === 'function' ? f(s.viewFilter) : f })),
+  sectionBoxOpen: false,
+  setSectionBoxOpen: (sectionBoxOpen) => set({ sectionBoxOpen }),
   toggleLoadPatternVisible: (id) => set((s) => ({ hiddenLoadPatterns: s.hiddenLoadPatterns.includes(id) ? s.hiddenLoadPatterns.filter((x) => x !== id) : [...s.hiddenLoadPatterns, id] })),
   viewportAction: null,
   resultsView: DEFAULT_RESULTS_VIEW,
