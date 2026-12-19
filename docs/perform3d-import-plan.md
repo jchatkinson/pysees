@@ -55,13 +55,13 @@ coordinates from `PF3DS` once its numbering is mapped (**verify**).
 | `SWEL` | 5 | Elastic fiber section, "auto size" (thickness + EM1A) | New wall element, elastic fibers |
 | `VM1E` | 7 | Elastic shear material for a wall (G) | Wall element shear |
 | WALL compound | 217 | Axis-2 bending section (SWIN/SWEL) + concrete shear (VM1E, shear thickness) + transverse thickness and modulus | One wall element property |
-| `SM1A` | 1 | Inelastic steel fiber material: trilinear YUX, energy dissipation factors vs deformation | `Hysteretic` (§5) |
-| `CM1A` | 14 | Inelastic concrete fiber material: E-P-P with strength loss (L, R points), no tension | `Hysteretic` (§5) |
+| `SM1A` | 1 | Inelastic steel fiber material: trilinear YUX, energy dissipation factors vs deformation | `HystereticSM` (§5) |
+| `CM1A` | 14 | Inelastic concrete fiber material: E-P-P with strength loss (L, R points), no tension | `HystereticSM` (§5) |
 | `EM1A` | 7 | Elastic fiber material (tension/compression moduli) | `Elastic` |
 | `SLME` / `ESLB` | 9 / 9 | Elastic slab/shell material (E, ν) and section (membrane and bending effective thicknesses) | `ElasticMembranePlateSection` with stiffness modifiers |
 | `BEAM` / `COLM` | 161 / 139 | Uniform elastic segment: E, G, J, I2, I3, A, As2, As3 | `elasticBeamColumn` / Timoshenko (shear areas) |
-| `VH1A` | 28 | Inelastic shear hinge: trilinear YULRX, strength loss, energy factors, hysteresis params; initial stiffness 0 | Zero-length + `Pinching4` (§5) |
-| `MH1A` | 128 | Inelastic moment hinge: E-P-P + strength loss | Zero-length rotational + `Hysteretic` (§5) |
+| `VH1A` | 28 | Inelastic shear hinge: trilinear YULRX, strength loss, energy factors, hysteresis params; initial stiffness 0 | Zero-length + `HystereticSM` (§5) |
+| `MH1A` | 128 | Inelastic moment hinge: E-P-P + strength loss | Zero-length rotational + `HystereticSM` (§5) |
 | `EC3D` | 9 | Release / elastic connection (per-DOF code and stiffness) | Releases or zero-length elastic |
 | `ZF3D` | 1 | End zone (bending and axial stiffness multiples) | Rigid offsets / stiff segments; all end-zone lengths are 0 in the sample |
 | `CBFM`, `EBGH`, `GAGE` | 3, 1, 1 | FEMA concrete beam, gap-hook bar, strain gauge | Diagnostics in v1 (check whether any element uses them) |
@@ -126,11 +126,11 @@ ECHO.txt (+ ECHO001.txt or Input.txt) ─► lib/perform3d/parse.ts ─► P3dMo
 `BEAM(0.5 L) + VH1A + BEAM(0.5 L)` (your proposal):
 
 ```
-I ── ElasticTimoshenko (L/2) ── a ═ zeroLength (shear in local 2, Pinching4) ═ b ── ElasticTimoshenko (L/2) ── J
+I ── ElasticTimoshenko (L/2) ── a ═ zeroLength (shear in local 2, HystereticSM) ═ b ── ElasticTimoshenko (L/2) ── J
 ```
 
 - a and b coincident. The zero-length is oriented by the beam frame. Its local-2 shear DOF carries the VH1A
-  hinge as `Pinching4` (§5), and the other five DOFs are rigid: an `equalDOF` on those DOFs or a stiff elastic material.
+  hinge as `HystereticSM` (§5), and the other five DOFs are rigid: an `equalDOF` on those DOFs or a stiff elastic material.
   `equalDOF` is better conditioned.
 - VH1A has initial stiffness 0, which in Perform means rigid until yield (rigid-plastic, **verify**). Carapace has
   no rigid-plastic material, so the hinge gets a penalty elastic branch (§5).
@@ -232,11 +232,11 @@ ratio), X deformation limit.
 
 | Perform | Carapace | Backbone | Cyclic |
 |---|---|---|---|
-| `SM1A` steel fiber (trilinear Y–U–X, energy factors vs deformation) | `Hysteretic` | (εy, Fy), (εu, Fu), (εx, Fu), symmetric | `pinchX`/`pinchY` fitted to one energy factor (below); damage and β = 0 |
-| `CM1A` concrete fiber (E-P-P, strength loss, no tension) | `Hysteretic` | compression (εy, Fy), (εL, Fy), (εR, r·Fy); tension a token 1% of Fy (Hysteretic needs a tension envelope) | no pinching or damage |
+| `SM1A` steel fiber (trilinear Y–U–X, energy factors vs deformation) | `HystereticSM` | (εy, Fy), (εu, Fu), (εx, Fu), symmetric | `pinchY` fitted to one energy factor (below), `pinchX` 1; damage and β = 0 |
+| `CM1A` concrete fiber (E-P-P, strength loss, no tension) | `HystereticSM` | compression (εy, Fy), (εL, Fy), (εR, r·Fy); tension a token 1% of Fy, flat (HystereticSM needs a tension envelope) | as SM1A |
 | `EM1A` elastic fiber | `Elastic` | compression modulus; a different tension modulus is a diagnostic | — |
-| `VH1A` shear hinge (trilinear YULRX, strength loss, energy factors, unloading / energy / strength-loss parameters) | `Pinching4` | Y, U, L, R as its four points per side | `rDisp`/`rForce`/`uForce` from the energy factors; damage (`gK`, `gD`, `gF`) off to start |
-| `MH1A` moment hinge (E-P-P, strength loss) | `Hysteretic` | (θy, My), (θL, My), (θR, r·My) | from the energy factors if given, else none |
+| `VH1A` shear hinge (trilinear YULRX, strength loss, energy factors, unloading / energy / strength-loss parameters) | `HystereticSM` | Y, U, L, R per side | as SM1A |
+| `MH1A` moment hinge (E-P-P, strength loss) | `HystereticSM` | (θy, My), (θL, My), (θR, r·My) | as SM1A |
 | `EC3D` connection | releases, or `Elastic` on a zero-length | — | — |
 
 Details:
@@ -248,16 +248,20 @@ Details:
   undegraded loop's (**verify** the reference loop). Fit it once per property set with Carapace's material
   probe (`createMaterialProbe`, as Material Preview uses): run one full cycle to a reference deformation and
   bisect the pinch factor until the loop-area ratio matches. Perform varies the factor with deformation
-  (SM1A in the sample: 0.70 at Y down to 0.60 at X). Hysteretic has one value, so the fit uses the factor at a
+  (SM1A in the sample: 0.70 at Y down to 0.60 at X). HystereticSM has one value, so the fit uses the factor at a
   reference deformation (default the U point, settable), and the diagnostic gives the range. The fitted values
   are stored on the material, so the fit runs once at import, not per analysis.
 - **The X limit.** Perform's X is a deformation limit, not a backbone point (**verify** whether it stops the
   analysis or only flags the component). It is not mapped. The import records it on the material so a results
   check can flag fibers or hinges past X.
-- **What Hysteretic and Pinching4 do past their last point** (flat, or continue the last slope) decides the
-  residual branch beyond R. Check this in Carapace's ports and add a final flat point if needed.
-- **Fallbacks.** Hysteretic (Y, U, R; L dropped) if Pinching4 has convergence trouble on a hinge, and Steel02
-  for steel fibers if Hysteretic is slow with many fibers. Both are import options.
+- **Past the last point** HystereticSM stays at the last strength when the last segment falls (Perform's
+  residual beyond R) and extrapolates it otherwise, so a side without strength loss ends with a flat point at X
+  (or at twice the last deformation when there is no X).
+- **Why HystereticSM.** It was added (Carapace port of OpenSees 3.8.0, verified as `cyclic-hystereticsm`) for
+  Perform's backbones: up to seven points per side, so Y, U, L and R all fit, where Hysteretic's three points
+  dropped L (strength loss began at U) and Pinching4 needed a made-up point for a trilinear side. OpenSees
+  before 3.8 refused a backbone whose second segment is not rising (an E-P-P with strength loss).
+- **Fallbacks.** Steel02 for steel fibers if HystereticSM is slow with many fibers (not yet an import option).
 - **Calibration (optional).** With Perform loops for one steel fiber, one concrete fiber and one shear hinge
   (benchmarks 3–5), compare and tune the defaults (reference deformation, penalty factor, damage off or on).
   Not required for phase 3.
@@ -292,7 +296,7 @@ compared, as for stud walls today.
    come in as elastic beams with a diagnostic. Check: gravity reactions against ECHO001's applied loads.
 2. **Elastic fiber wall in Carapace** (§4, elastic fibers only) and the importer using it. Check: M000
    periods.
-3. **Inelastic components** (§3.3, §5): SWIN fibers, coupling-beam and outrigger hinges on Hysteretic / Pinching4,
+3. **Inelastic components** (§3.3, §5): SWIN fibers, coupling-beam and outrigger hinges on HystereticSM,
    with the energy-factor fit. Check: the model runs a cyclic pushover; loops look sensible next to benchmarks 3–4
    when we have them.
 4. **Stages, damping, ground motions** (§6): element install, modal damping, wall P-Δ, transient from the
@@ -319,11 +323,11 @@ Branches: PySees `perform3d-import`, Carapace `fiber-wall`. The bundled wasm is 
 |---|---|---|
 | ECHO parser, elastic import | `lib/perform3d/parse.ts`, `build.ts` | done (phase 1) |
 | Fiber wall element | Carapace `core::FiberWall`, wire `fiberWalls`; PySees `FiberWall` (`lib/fiberWalls.ts`) | done: rectangles and trapezoids (ramp walls, sides parallel), elastic shear and transverse, MITC4 plate out of plane, optional P-Δ |
-| Inelastic fibers | `lib/perform3d/materials.ts` | SM1A / CM1A → Hysteretic (Y, U, R; 4-point backbones lose the U→L plateau), EM1A → Elastic, `opts.elasticFibers` for a linear model |
-| Hinges | `build.ts` `hinge` | VH1A → Pinching4 along axis 2, MH1A → Hysteretic about axis 3 (**verify** both axes and the sign of asymmetric MH1A); rigid-plastic at 100 × the adjoining segment's stiffness |
-| Energy factors | `materials.ts` `fitPinch` | Hysteretic `pinchY` (with `pinchX` 1 the loop area scales almost in proportion; pinching both barely changes it) or Pinching4 `rForce`, bisected through Carapace's material probe at one deformation. No cyclic degradation |
+| Inelastic fibers | `lib/perform3d/materials.ts` | SM1A / CM1A → HystereticSM on every backbone point, EM1A → Elastic, `opts.elasticFibers` for a linear model |
+| Hinges | `build.ts` `hinge` | VH1A → HystereticSM along axis 2, MH1A → HystereticSM about axis 3 (**verify** both axes and the sign of asymmetric MH1A); rigid-plastic at 100 × the adjoining segment's stiffness |
+| Energy factors | `materials.ts` `fitPinch` | HystereticSM `pinchY` (with `pinchX` 1 the loop area scales almost in proportion; pinching both barely changes it), bisected through Carapace's material probe at one deformation. No cyclic degradation |
 | `*BUILD` | Carapace `Element3::Staged`, wire `stagedElements` / `installStaged`; PySees `args.staged`, *Install Staged Elements* block | done: staged elements join stress-free after gravity. Without it the outrigger MH1A hinges yield under gravity and the step does not converge |
-| OpenSees export of walls | `mvlemCalls` | `MVLEM_3D`: macro-fibers tiled on the fiber positions, ρ the steel share (its axial stiffness is `Ec A (1−ρ) + Es A ρ`), shear spring `G t b / h`, `-ThickMod` for Perform's out-of-plane `E t³`; each checked against closed form in OpenSeesPy 3.7.1. Staged elements export from the start, with a warning |
+| OpenSees export of walls | `mvlemCalls` | `MVLEM_3D`: macro-fibers tiled on the fiber positions, ρ the steel share (its axial stiffness is `Ec A (1−ρ) + Es A ρ`), shear spring `G t b / h`, `-ThickMod` for Perform's out-of-plane `E t³`; each checked against closed form in OpenSeesPy 3.7.1 (the run test uses the pinned 3.8.0). Staged elements export from the start, with a warning |
 | Modal damping, EQ series | — | not started: needs an EQ analysis echo |
 | Structure sections, model-folder / zip import | — | not started |
 

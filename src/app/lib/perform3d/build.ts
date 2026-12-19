@@ -11,7 +11,7 @@ import {
   backbone, connection, elasticFiberMaterial, fiberAt, elasticSegment, shearMaterial, slabMaterial, slabSection, wallSection,
   type ElasticSegment, type FrameElement, type P3dComponent, type P3dModel, type Vec3, type WallCompound,
 } from '@/app/lib/perform3d/parse'
-import { energyTarget, fitPinch, hystereticArgs, pinching4Args, sidePoints, type Pt } from '@/app/lib/perform3d/materials'
+import { energyTarget, fitPinch, flatEnd, hystereticSmArgs, sidePoints } from '@/app/lib/perform3d/materials'
 
 export interface PerformBuild {
   calls: ParsedCall[]
@@ -40,6 +40,7 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0
 const len = (a: Vec3) => Math.hypot(...a)
 const unit = (a: Vec3): Vec3 => { const l = len(a); return [a[0] / l, a[1] / l, a[2] / l] }
 const round = (x: number) => Number(x.toPrecision(10))
+const roundNum = (v: number | string) => (typeof v === 'number' ? round(v) : v)
 
 /**
  * A frame's local axes. Perform's axis 2 at beta = 0 is assumed (**verify**, plan §3.2) to be +H1 for a vertical member and the upward
@@ -200,7 +201,7 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
   }
 
   /**
-   * A fiber material: EM1A elastic (compression modulus); SM1A and CM1A Hysteretic on Perform's backbone (`materials.ts`), concrete with
+   * A fiber material: EM1A elastic (compression modulus); SM1A and CM1A HystereticSM on Perform's backbone (`materials.ts`), concrete with
    * compression on the negative side and, where Perform has no tension strength, a token 1% of the compressive strength; with
    * `opts.elasticFibers` every fiber is elastic at its initial modulus.
    */
@@ -219,15 +220,15 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
       tag = safe(() => {
         const b = backbone(c)
         const first = sidePoints(b, 'pos')
-        const [pos, negative] = type === 'SM1A' ? [first, sidePoints(b, 'neg')] : [b.noTension || !b.neg ? [[0.01 * b.pos.y, (0.01 * b.pos.y) / b.initial] as Pt] : sidePoints(b, 'neg'), first]
-        if (type === 'CM1A' && (b.noTension || !b.neg)) notes.add('info', 'CM1A concrete with no tension strength gets a token tension strength of 1% of its compressive strength (Hysteretic needs one).')
+        const [pos, negative] = type === 'SM1A' ? [first, sidePoints(b, 'neg')] : [b.noTension || !b.neg ? flatEnd([[0.01 * b.pos.y, (0.01 * b.pos.y) / b.initial]]) : sidePoints(b, 'neg'), first]
+        if (type === 'CM1A' && (b.noTension || !b.neg)) notes.add('info', 'CM1A concrete with no tension strength gets a token tension strength of 1% of its compressive strength (HystereticSM needs one).')
         const target = energyTarget(type, b, first)
-        const pinch = target ? fitPinch('hysteretic', pos, negative, target.amplitude, target.factor) : 1
+        const pinch = target ? fitPinch(pos, negative, target.amplitude, target.factor) : 1
         const t = nextMaterial++
-        call('uniaxialMaterial', ['Hysteretic', t, ...hystereticArgs(pos, negative, pinch).map(round)], c.line, c.name)
+        call('uniaxialMaterial', ['HystereticSM', t, ...hystereticSmArgs(pos, negative, pinch).map(roundNum)], c.line, c.name)
         return t
       }, `${type} ${no}`)
-      notes.add('info', 'SM1A and CM1A fibers are Hysteretic materials on Perform\'s backbone (trilinear with strength loss: Y, U, R; loss starts at U), with pinching fitted to the energy factor; cyclic response is approximate.')
+      notes.add('info', 'SM1A and CM1A fibers are HystereticSM materials on all of Perform\'s backbone points, with pinching fitted to the energy factor; cyclic response is approximate.')
     } else notes.add('error', `Fiber material ${type} is not supported.`)
     fiberMaterials.set(key, tag!)
     return tag
@@ -400,7 +401,7 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
 
   /**
    * A VH1A (shear, along axis 2) or MH1A (moment, bending in the 1–2 plane: about axis 3) hinge: a zero-length element whose hinge
-   * direction is Pinching4 (VH1A) or Hysteretic (MH1A) on Perform's backbone (`materials.ts`), the other five penalty springs (10⁴ × the
+   * direction is HystereticSM on Perform's backbone (`materials.ts`), the other five penalty springs (10⁴ × the
    * member's EA/L or EI/L). A rigid-plastic hinge (initial stiffness 0) is elastic up to Y at 100 × the adjoining segment's stiffness:
    * 12EI/l³ in series with GA/l in shear, 4EI/l in bending. The hinge axes and the sign of an asymmetric MH1A are **to verify**.
    */
@@ -417,16 +418,15 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
         const bb = backbone(c)
         const pos = sidePoints(bb, 'pos', penalty), negative = sidePoints(bb, 'neg', penalty)
         const target = energyTarget(p.type, bb, pos)
-        const kind = shear ? 'pinching4' : 'hysteretic'
-        const pinch = target ? fitPinch(kind, pos, negative, target.amplitude, target.factor) : 1
+        const pinch = target ? fitPinch(pos, negative, target.amplitude, target.factor) : 1
         const t = nextMaterial++
-        call('uniaxialMaterial', shear ? ['Pinching4', t, ...pinching4Args(pos, negative, pinch).map((v) => (typeof v === 'number' ? round(v) : v))] : ['Hysteretic', t, ...hystereticArgs(pos, negative, pinch).map(round)], c.line, c.name)
+        call('uniaxialMaterial', ['HystereticSM', t, ...hystereticSmArgs(pos, negative, pinch).map(roundNum)], c.line, c.name)
         return t
       }, `${p.type} ${p.no}`)
       if (mat === undefined) return
       materialTags.set(key, mat)
     }
-    notes.add('info', 'VH1A shear hinges are Pinching4 springs and MH1A moment hinges Hysteretic springs on Perform\'s backbone, pinching fitted to the energy factor (no cyclic degradation); rigid-plastic ones are elastic up to yield at 100 × the adjoining segment\'s stiffness. Hinge axes (VH1A along axis 2, MH1A about axis 3) are assumed: verify one against Perform.', f.line)
+    notes.add('info', 'VH1A shear and MH1A moment hinges are HystereticSM springs on all of Perform\'s backbone points, pinching fitted to the energy factor (no cyclic degradation); rigid-plastic ones are elastic up to yield at 100 × the adjoining segment\'s stiffness. Hinge axes (VH1A along axis 2, MH1A about axis 3) are assumed: verify one against Perform.', f.line)
     const dir = shear ? 2 : 6
     const kt = round(1e4 * ref.e * ref.a / length), kr = round(1e4 * ref.e * Math.max(ref.i2, ref.i3) / length)
     const others = [1, 2, 3, 4, 5, 6].filter((d) => d !== dir)
