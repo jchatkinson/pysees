@@ -47,6 +47,8 @@ export type AnalysisStage =
   | { kind: 'reset'; id: string }
   /** Installs the stud walls' sheathing (Carapace-only): stages before it take gravity down the framing alone. */
   | { kind: 'installSheathing'; id: string }
+  /** Installs the staged elements (Carapace-only, `args.staged`): stress-free at the current state, carrying only later loads. */
+  | { kind: 'installStaged'; id: string }
   | { kind: 'transient'; id: string; config: TransientSpec }
 
 export type RecorderTargetKind = 'node' | 'element'

@@ -713,6 +713,15 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     bulk({ table: 'elements', elementKind: 'joistFloor', quantity: 'joists', rows: [ref.index] }, [plan('joistFloor', ele.id, labels)], labels.length)
   }
 
+  // Staged elements (`args.staged`, PySees-only): left out until an Install Staged Elements block.
+  const stagedElements: { elementKind: W.ElementKind[]; elementIndex: number[] } = { elementKind: [], elementIndex: [] }
+  for (const ele of [...model.elements.values()].sort((a, b) => a.id - b.id)) {
+    const ref = ele.args.staged === true ? elementRefs.get(ele.id) : undefined
+    if (!ref) continue
+    if (ndm !== 3) { diagnostics.push({ severity: 'error', message: `Element ${ele.id}: staged elements need a 3D model`, commandIndex: -1 }); break }
+    stagedElements.elementKind.push(ref.kind); stagedElements.elementIndex.push(ref.index)
+  }
+  if (stagedElements.elementKind.length && !stages.some((s) => s.kind === 'installStaged')) diagnostics.push({ severity: 'warning', message: `${stagedElements.elementKind.length} staged element(s) are never installed (no Install Staged Elements block): they take no part in the analysis.`, commandIndex: -1 })
   if (diagnostics.some((d) => d.severity === 'error')) return { input: null, diagnostics, recordedNodeTags: [], dofsPerNode: 0, recorderPlans: [], nodeTags: [], rowLayout: rowLayout(0, []) }
 
   const input: W.CarapaceInputV1 = {
@@ -733,6 +742,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     ...(studWalls.length ? { studWalls } : {}),
     ...(diaphragms.length ? { diaphragms } : {}),
     ...(joistFloors.length ? { joistFloors } : {}),
+    ...(stagedElements.elementKind.length ? { stagedElements } : {}),
     ...(fiberWalls.nodeIds.length ? { fiberWalls: fiberWalls.pDelta!.some(Boolean) ? fiberWalls : { ...fiberWalls, pDelta: undefined } } : {}),
     sequence: { stages, recorders },
   }
@@ -1284,6 +1294,7 @@ function compileStage(
   }
   if (stage.kind === 'reset') return { kind: 'reset', id: stage.id }
   if (stage.kind === 'installSheathing') return { kind: 'installSheathing', id: stage.id }
+  if (stage.kind === 'installStaged') return { kind: 'installStaged', id: stage.id }
   if (stage.kind === 'transient') {
     const c = stage.config
     const error = (message: string) => diagnostics.push({ severity: 'error', message: `Stage "${stage.id}": ${message}`, commandIndex: -1 })

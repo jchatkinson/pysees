@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { importPerform } from '@/app/lib/perform3d'
 import { frameAxes } from '@/app/lib/perform3d/build'
 import { backbone, fiberAt, parsePerformEcho, wallSection } from '@/app/lib/perform3d/parse'
+import { fitPinch, hystereticArgs, loopArea, sidePoints, type Pt } from '@/app/lib/perform3d/materials'
 import { initProject } from '@/app/lib/ops/project'
 import { runCarapaceModal } from '@/app/lib/commands/carapaceRunner'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
@@ -87,7 +88,39 @@ describe('Perform-3D import', () => {
   it('scales gravity patterns by their factors and adds gravity and eigen blocks', () => {
     const patterns = [...model.patterns.values()]
     expect(patterns.map((p) => [p.name, p.args.fact === undefined ? undefined : Number(p.args.fact)])).toEqual([['NL1 Dead', undefined], ['NL2 Live', 0.25]])
-    expect(r.analysisCommands?.map((c) => c.type === 'ANALYSIS_BLOCK' && c.blockId)).toEqual(['whole-model-recorder', 'run-gravity-analysis', 'run-eigen-analysis'])
+    expect(r.analysisCommands?.map((c) => c.type === 'ANALYSIS_BLOCK' && c.blockId)).toEqual(['whole-model-recorder', 'run-gravity-analysis', 'install-staged', 'run-eigen-analysis'])
+  })
+  it('maps fiber materials to Hysteretic on Perform\'s backbone', () => {
+    const mats = [...model.materials.values()]
+    const hys = mats.filter((m) => m.matType === 'Hysteretic')
+    // CM1A: E-P-P compression with strength loss (Y, L, R) on the negative side, a token 1% tension.
+    const cm = hys.find((m) => (m.args.n1 as number[])[0] === -8)!
+    expect([cm.args.n1, cm.args.n2, cm.args.n3, cm.args.p1]).toEqual([[-8, -0.002], [-8, -0.003], [-0.08, -0.004], [0.08, 0.00002]])
+    // SM1A: trilinear Y, U, then U carried on; only the force pinched, fitted to the energy factor.
+    const sm = hys.find((m) => (m.args.p1 as number[])[0] === 69)!
+    expect([sm.args.p2, sm.args.p3, sm.args.pinchX]).toEqual([[95, 0.09], [95, 0.18], 1])
+    expect(Number(sm.args.pinchY)).toBeGreaterThan(0.3); expect(Number(sm.args.pinchY)).toBeLessThan(1)
+  })
+  it('imports VH1A as a Pinching4 shear spring and MH1A as a Hysteretic moment spring', () => {
+    const springs = [...model.elements.values()].filter((e) => e.eleType === 'zeroLength')
+    const vh = springs.find((e) => (e.args.dir as number[])[0] === 2)!, mh = springs.find((e) => (e.args.dir as number[])[0] === 6)!
+    expect(vh.args.dir).toEqual([2, 1, 3, 4, 5, 6]); expect(mh.args.dir).toEqual([6, 1, 2, 3, 4, 5])
+    const p4 = model.materials.get((vh.args.mat as number[])[0])!, h = model.materials.get((mh.args.mat as number[])[0])!
+    expect(p4.matType).toBe('Pinching4')
+    // Rigid-plastic: elastic to Y at the penalty, then Perform's plastic deformations from there (U at +0.5, L at +2, R at +3).
+    const a = p4.args as Record<string, number>
+    expect([a.ePf1, a.ePf2, a.ePf3, a.ePf4]).toEqual([100, 150, 150, 45])
+    expect([a.ePd2 - a.ePd1, a.ePd3 - a.ePd1, a.ePd4 - a.ePd1].map((x) => Math.round(x * 1e6) / 1e6)).toEqual([0.5, 2, 3])
+    expect(h.matType).toBe('Hysteretic')
+    expect([(h.args.p1 as number[])[0], (h.args.p3 as number[])[0], (h.args.n1 as number[])[0], (h.args.n3 as number[])[0]]).toEqual([5000, 2500, -4000, -2000])
+  })
+  it('stages the elements Perform leaves out of gravity, and installs them after it', () => {
+    const staged = [...model.elements.values()].filter((e) => e.args.staged === true)
+    expect(staged.map((e) => e.eleType)).toEqual(['zeroLength', 'ElasticTimoshenkoBeamColumn', 'ElasticTimoshenkoBeamColumn', 'zeroLength', 'zeroLength'])
+    const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })
+    const { input } = compileInputV1(withAnalysisModel(p.model).model, p.analysis)
+    expect(input!.stagedElements!.elementKind).toHaveLength(5)
+    expect(input!.sequence.stages.map((st) => st.kind)).toEqual(['static', 'installStaged', 'modal'])
   })
   it('compiles fiber walls to Carapace in Perform order, with their sections uncentred', () => {
     const p = initProject({ ndm: 3, ndf: 6, units: r.units, writes: r.writes, analysisCommands: r.analysisCommands })
@@ -116,6 +149,24 @@ describe('Perform-3D import', () => {
     const out = runCarapaceModal(p.model, p.analysis)
     expect(out.error).toBeNull()
     expect(out.stages[0].modes.length).toBeGreaterThan(0)
+  })
+})
+
+const hysteretic = (pts: Pt[], pinch: number) => {
+  const a = hystereticArgs(pts, pts, pinch)
+  return { kind: 'hysteretic', mom1p: a[0], rot1p: a[1], mom2p: a[2], rot2p: a[3], mom3p: a[4], rot3p: a[5], mom1n: a[6], rot1n: a[7], mom2n: a[8], rot2n: a[9], mom3n: a[10], rot3n: a[11], pinchX: a[12], pinchY: a[13], damfc1: 0, damfc2: 0, beta: 0 } as never
+}
+
+describe('energy factor fit', () => {
+  it('pinches the loop to Perform\'s energy factor', () => {
+    const steel: Pt[] = [[69, 69 / 29000], [95, 0.09]]
+    const pinch = fitPinch('hysteretic', steel, steel, 0.01, 0.6)
+    const ratio = loopArea(hysteretic(steel, pinch), 0.01) / loopArea(hysteretic(steel, 1), 0.01)
+    expect(ratio).toBeCloseTo(0.6, 2)
+    const hinge = sidePoints({ initial: 0, pos: { y: 100, u: 150, du: 0.5, dx: 5, dl: 2, dr: 3, ru: 0.3 } }, 'pos', 1e5)
+    expect(hinge).toEqual([[100, 0.001], [150, 0.501], [150, 2.001], [45, 3.001]])
+    const r4 = fitPinch('pinching4', hinge, hinge, hinge[1][1], 0.45)
+    expect(r4).toBeGreaterThan(0.01); expect(r4).toBeLessThan(1)
   })
 })
 

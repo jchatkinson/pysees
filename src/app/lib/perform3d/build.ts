@@ -8,15 +8,18 @@ import type { ImportDiagnostic, ParsedCall } from '@/app/lib/scriptImport/types'
 import type { AnalysisCommand } from '@/app/types/analysisCommands'
 import type { BaseUnits, ForceUnit, LengthUnit } from '@/app/lib/units/units'
 import {
-  connection, elasticFiberMaterial, fiberAt, elasticSegment, shearMaterial, slabMaterial, slabSection, wallSection,
+  backbone, connection, elasticFiberMaterial, fiberAt, elasticSegment, shearMaterial, slabMaterial, slabSection, wallSection,
   type ElasticSegment, type FrameElement, type P3dComponent, type P3dModel, type Vec3, type WallCompound,
 } from '@/app/lib/perform3d/parse'
+import { energyTarget, fitPinch, hystereticArgs, pinching4Args, sidePoints, type Pt } from '@/app/lib/perform3d/materials'
 
 export interface PerformBuild {
   calls: ParsedCall[]
   diagnostics: ImportDiagnostic[]
   units?: BaseUnits
   analysisCommands: AnalysisCommand[]
+  /** PySees element tags left out until the Install Staged Elements block (Perform's BUILD). */
+  stagedTags: number[]
   /** PySees element tags of each Perform element, keyed `group:element` (a compound frame has several). */
   elementTags: Map<string, number[]>
 }
@@ -24,6 +27,8 @@ export interface PerformBuild {
 export interface PerformBuildOptions {
   /** Modes for the eigen block after gravity. */
   modes?: number
+  /** Every wall fiber elastic at its material's initial modulus (a quick linear model). */
+  elasticFibers?: boolean
 }
 
 const FORCES: Record<string, ForceUnit> = { kip: 'kip', kips: 'kip', kn: 'kN', n: 'N', lb: 'lbf', lbf: 'lbf', mn: 'MN' }
@@ -195,28 +200,60 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
   }
 
   /**
+   * A fiber material: EM1A elastic (compression modulus); SM1A and CM1A Hysteretic on Perform's backbone (`materials.ts`), concrete with
+   * compression on the negative side and, where Perform has no tension strength, a token 1% of the compressive strength; with
+   * `opts.elasticFibers` every fiber is elastic at its initial modulus.
+   */
+  const fiberMaterials = new Map<string, number>()
+  const fiberMaterial = (type: string, no: number): number | undefined => {
+    const key = `${type}${no}`
+    if (fiberMaterials.has(key)) return fiberMaterials.get(key)
+    const c = comp(type, no)
+    if (!c) return notes.add('error', `Fiber material ${type} ${no} not found.`), undefined
+    let tag: number | undefined
+    if (type === 'EM1A' || opts.elasticFibers) {
+      const e = safe(() => (type === 'EM1A' ? elasticFiberMaterial(c).compression : initialModulus(c)), `${type} ${no}`)
+      if (type === 'EM1A' && e !== undefined && Math.abs(elasticFiberMaterial(c).tension - e) > 1e-9 * e) notes.add('info', 'EM1A fibers with a tension modulus other than their compression modulus use the compression modulus.')
+      tag = e === undefined ? undefined : elastic(round(e))
+    } else if (type === 'SM1A' || type === 'CM1A') {
+      tag = safe(() => {
+        const b = backbone(c)
+        const first = sidePoints(b, 'pos')
+        const [pos, negative] = type === 'SM1A' ? [first, sidePoints(b, 'neg')] : [b.noTension || !b.neg ? [[0.01 * b.pos.y, (0.01 * b.pos.y) / b.initial] as Pt] : sidePoints(b, 'neg'), first]
+        if (type === 'CM1A' && (b.noTension || !b.neg)) notes.add('info', 'CM1A concrete with no tension strength gets a token tension strength of 1% of its compressive strength (Hysteretic needs one).')
+        const target = energyTarget(type, b, first)
+        const pinch = target ? fitPinch('hysteretic', pos, negative, target.amplitude, target.factor) : 1
+        const t = nextMaterial++
+        call('uniaxialMaterial', ['Hysteretic', t, ...hystereticArgs(pos, negative, pinch).map(round)], c.line, c.name)
+        return t
+      }, `${type} ${no}`)
+      notes.add('info', 'SM1A and CM1A fibers are Hysteretic materials on Perform\'s backbone (trilinear with strength loss: Y, U, R; loss starts at U), with pinching fitted to the energy factor; cyclic response is approximate.')
+    } else notes.add('error', `Fiber material ${type} is not supported.`)
+    fiberMaterials.set(key, tag!)
+    return tag
+  }
+
+  /**
    * A wall compound's fiber section for a panel of the given length (a FiberWall's `secTag`). Fibers lie across the panel, y from its centre
    * (Perform's own origin); a proportional fiber (negative area) or an auto-sized section depends on the length, so its section is per length.
-   * Phase 2: every fiber is elastic at its material's initial modulus.
+   * Fiber materials: `fiberMaterial` (inelastic unless `opts.elasticFibers`).
    */
   const wallSectionTag = (wc: WallCompound, panelLength: number) => {
     const c = comp(wc.bending.type, wc.bending.no)
     const ws = c && safe(() => wallSection(c), `${wc.bending.type} ${wc.bending.no}`)
     if (!ws) return undefined
-    let fibers: { y: number; area: number; e: number }[]
+    let fibers: { y: number; area: number; mat: number }[]
     if (ws.autoSize) {
-      const mc = comp(ws.autoSize.matType, ws.autoSize.matNo)
-      const e = mc && ws.autoSize.matType === 'EM1A' ? elasticFiberMaterial(mc).compression : undefined
-      if (e === undefined) return notes.add('error', `${c!.type} ${c!.no}: material ${ws.autoSize.matType} ${ws.autoSize.matNo} not found.`), undefined
+      const mat = fiberMaterial(ws.autoSize.matType, ws.autoSize.matNo)
+      if (mat === undefined) return undefined
       const n = AUTO_FIBERS, w = panelLength / n
-      fibers = Array.from({ length: n }, (_, k) => ({ y: -panelLength / 2 + (k + 0.5) * w, area: ws.autoSize!.thickness * w, e }))
+      fibers = Array.from({ length: n }, (_, k) => ({ y: -panelLength / 2 + (k + 0.5) * w, area: ws.autoSize!.thickness * w, mat }))
     } else {
       fibers = []
       for (const f of ws.fibers!) {
-        const mc = comp(f.matType, f.matNo)
-        const e = mc ? safe(() => initialModulus(mc), `${f.matType} ${f.matNo}`) : undefined
-        if (e === undefined) return notes.add('error', `${c!.type} ${c!.no}: fiber material ${f.matType} ${f.matNo} not found.`), undefined
-        fibers.push({ ...fiberAt(f, panelLength), e })
+        const mat = fiberMaterial(f.matType, f.matNo)
+        if (mat === undefined) return undefined
+        fibers.push({ ...fiberAt(f, panelLength), mat })
       }
     }
     const perLength = ws.autoSize || ws.fibers!.some((f) => f.area < 0)
@@ -225,7 +262,7 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
     if (tag === undefined) {
       tag = nextSection++; sectionTags.set(key, tag)
       call('section', ['Fiber', tag], 0, c!.name)
-      for (const f of fibers) call('fiber', [round(f.y), 0, round(f.area), elastic(round(f.e))])
+      for (const f of fibers) call('fiber', [round(f.y), 0, round(f.area), f.mat])
     }
     const oop = ws.outOfPlane
     const vm = comp('VM1E', wc.shear.no)
@@ -250,13 +287,14 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
       const args = wallSectionTag(wc, len(sub(j, i)))
       if (args === undefined) continue
       element(g.no, w.no, ['FiberWall', w.nodes[0], w.nodes[1], w.nodes[3], w.nodes[2], ...args, ...(g.pDelta ? ['-pDelta'] : [])], w.line)
-      notes.add('info', 'Shear-wall fibers are elastic at their materials\' initial moduli (inelastic fiber materials come with phase 3).')
     }
     for (const f of g.frames) frame(g.no, g.pDelta, f)
   }
+  // *BUILD: elements Perform leaves out of the gravity analysis are staged, installed unstressed after it.
+  const stagedTags = [...removed].flatMap((key) => elementTags.get(key) ?? [])
   if (removed.size) {
     const groups = [...new Set(m.removed.map((r) => r.group))]
-    notes.add('warning', `${removed.size} elements (groups ${groups.join(', ')}) are removed for the gravity analysis in Perform and restored afterwards; PySees cannot remove elements between stages yet, so they carry gravity load here.`)
+    notes.add('info', `${removed.size} elements (groups ${groups.join(', ')}) are left out of the gravity analysis, as in Perform (BUILD): they are staged (${stagedTags.length} PySees elements) and installed unstressed after it.`)
   }
 
   function frame(group: number, pDelta: number, f: FrameElement) {
@@ -285,7 +323,6 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
         const seg = c && safe(() => elasticSegment(c), `${p.type} ${p.no}`)
         if (seg) items.push({ kind: 'seg', l, seg })
       } else if (l > 1e-9) notes.add('error', `${p.type} with a length is not supported in a frame compound.`, f.line)
-      else if (p.type === 'VH1A' || p.type === 'MH1A') notes.add('warning', `${p.type} hinges are imported as rigid joints (inelastic hinges come with the inelastic components).`, f.line)
       else items.push({ kind: 'joint', type: p.type, no: p.no, name: p.name })
       s += l
     })
@@ -309,7 +346,9 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
         cur = end
       } else {
         const next = last ? nj : newNode(add(ci!, axes.x, pos))
-        joint(group, f, it, cur, next, axes, segs[0].seg, total)
+        const adjacent = [items[k - 1], items[k + 1]].filter((x): x is Extract<Item, { kind: 'seg' }> => x?.kind === 'seg')
+        if (it.type === 'VH1A' || it.type === 'MH1A') hinge(group, f, it, cur, next, axes, adjacent.length ? adjacent : segs, segs[0].seg, total)
+        else joint(group, f, it, cur, next, axes, segs[0].seg, total)
         cur = next
       }
     })
@@ -358,6 +397,41 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
     if (all.length) element(group, f.no, ['zeroLength', a, b, '-mat', ...all.map((x) => elastic(x.k)), '-dir', ...all.map((x) => local[x.i]), '-orient', ...axes.x.map(round), ...axes.y.map(round)], f.line)
   }
 
+  /**
+   * A VH1A (shear, along axis 2) or MH1A (moment, bending in the 1–2 plane: about axis 3) hinge: a zero-length element whose hinge
+   * direction is Pinching4 (VH1A) or Hysteretic (MH1A) on Perform's backbone (`materials.ts`), the other five penalty springs (10⁴ × the
+   * member's EA/L or EI/L). A rigid-plastic hinge (initial stiffness 0) is elastic up to Y at 100 × the adjoining segment's stiffness:
+   * 12EI/l³ in series with GA/l in shear, 4EI/l in bending. The hinge axes and the sign of an asymmetric MH1A are **to verify**.
+   */
+  function hinge(group: number, f: FrameElement, p: { type: string; no: number; name: string }, a: number, b: number, axes: ReturnType<typeof frameAxes>, adjacent: { l: number; seg: ElasticSegment }[], ref: ElasticSegment, length: number) {
+    const c = comp(p.type, p.no)
+    if (!c) return notes.add('error', `${p.type} ${p.no} not found.`, f.line)
+    const shear = p.type === 'VH1A'
+    const stiff = ({ l, seg: s }: { l: number; seg: ElasticSegment }) => shear ? 1 / (l ** 3 / (12 * s.e * s.i2) + (s.as2 > 0 ? l / (s.g * s.as2) : 0)) : (4 * s.e * s.i2) / l
+    const penalty = 100 * Math.min(...adjacent.map(stiff))
+    const key = `${p.type}${p.no}:${round(penalty)}`
+    let mat = materialTags.get(key)
+    if (mat === undefined) {
+      mat = safe(() => {
+        const bb = backbone(c)
+        const pos = sidePoints(bb, 'pos', penalty), negative = sidePoints(bb, 'neg', penalty)
+        const target = energyTarget(p.type, bb, pos)
+        const kind = shear ? 'pinching4' : 'hysteretic'
+        const pinch = target ? fitPinch(kind, pos, negative, target.amplitude, target.factor) : 1
+        const t = nextMaterial++
+        call('uniaxialMaterial', shear ? ['Pinching4', t, ...pinching4Args(pos, negative, pinch).map((v) => (typeof v === 'number' ? round(v) : v))] : ['Hysteretic', t, ...hystereticArgs(pos, negative, pinch).map(round)], c.line, c.name)
+        return t
+      }, `${p.type} ${p.no}`)
+      if (mat === undefined) return
+      materialTags.set(key, mat)
+    }
+    notes.add('info', 'VH1A shear hinges are Pinching4 springs and MH1A moment hinges Hysteretic springs on Perform\'s backbone, pinching fitted to the energy factor (no cyclic degradation); rigid-plastic ones are elastic up to yield at 100 × the adjoining segment\'s stiffness. Hinge axes (VH1A along axis 2, MH1A about axis 3) are assumed: verify one against Perform.', f.line)
+    const dir = shear ? 2 : 6
+    const kt = round(1e4 * ref.e * ref.a / length), kr = round(1e4 * ref.e * Math.max(ref.i2, ref.i3) / length)
+    const others = [1, 2, 3, 4, 5, 6].filter((d) => d !== dir)
+    element(group, f.no, ['zeroLength', a, b, '-mat', mat, ...others.map((d) => elastic(d <= 3 ? kt : kr)), '-dir', dir, ...others, '-orient', ...axes.x.map(round), ...axes.y.map(round)], f.line)
+  }
+
   // ---- loads and analysis ----------------------------------------------------------------------------------------------------------------
   const analysisCommands: AnalysisCommand[] = [{ type: 'ANALYSIS_BLOCK', blockId: 'whole-model-recorder', params: {} }]
   const gravity = m.gravity[0]
@@ -373,13 +447,14 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
   })
   if (gravity && patternTags.length) {
     analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: patternTags, steps: 1, holdLoads: 'Yes' } })
+    if (stagedTags.length) analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'install-staged', params: {} })
     notes.add('info', `Gravity case ${gravity.name}: ${gravity.factors.map((x) => `${x.factor} × ${x.pattern}`).join(' + ')} (pattern -fact).`)
   }
   const massDofs = [...masses.values()].reduce((k, v) => k + v.filter((x) => x > 0).length, 0)
   analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'run-eigen-analysis', params: { modes: Math.max(1, Math.min(opts.modes ?? 12, massDofs)) } })
   notes.add('info', 'Frame local axes assume axis 2 is +H1 for vertical members and upward otherwise, rotated by beta; check one column and one beam against Perform.')
   if (m.sections.length) notes.add('info', `${m.sections.length} structure sections are not imported yet.`)
-  return { calls, diagnostics: notes.list(), units, analysisCommands, elementTags }
+  return { calls, diagnostics: notes.list(), units, analysisCommands, elementTags, stagedTags }
 }
 
 /** Initial modulus of a fiber material. */

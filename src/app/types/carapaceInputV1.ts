@@ -120,6 +120,7 @@ export type StageSpec =
   | { kind: 'responseSpectrum'; id: string; modes: number; direction: number; series: TimeSeriesSpec; scaleFactor: number }
   | { kind: 'reset'; id: string }
   | { kind: 'installSheathing'; id: string }
+  | { kind: 'installStaged'; id: string }
   | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec }
 /** Recorder channels stored by the browser results worker. Acceleration and velocity are relative to the ground. */
 export type RecorderSpecWire =
@@ -202,6 +203,8 @@ export interface CarapaceInputV1 {
   shellT3s?: ShellT3Table
   shell4s?: Shell4Table
   fiberWalls?: FiberWallTable
+  /** Elements left out until an `installStaged` stage (3D). */
+  stagedElements?: { elementKind: ElementKind[]; elementIndex: number[] }
   loadPatterns?: LoadPatternTable
   nodalLoads?: NodalLoadTable
   elementLoads?: ElementLoadTable

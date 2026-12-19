@@ -35,7 +35,7 @@ export interface EncodeAnnotation { authored: Model }
 const generated = (header: Record<string, unknown>, enclosed: Call[]): Call[] => [directive('generated', header, 'begin'), ...enclosed, directive('generated', undefined, 'end')]
 
 /** Element args only PySees reads (not part of any OpenSees command): saved in the element's entity annotation. */
-const APP_ARGS = ['autoMesh', 'soil'] as const
+const APP_ARGS = ['autoMesh', 'soil', 'staged'] as const
 
 const byId = <T extends { id: number }>(m: Map<number, T>) => [...m.values()].sort((a, b) => a.id - b.id)
 
@@ -272,6 +272,7 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
     // PySees-only args (auto mesh, soil springs) ride in the element's annotation.
     const app = Object.fromEntries(APP_ARGS.filter((k) => e.args[k] !== undefined).map((k) => [k, e.args[k]]))
     if (annotate && Object.keys(app).length) call.before = [directive('entity', { kind: 'element', id: e.id, args: app })]
+    if (e.args.staged === true) call.comment = [call.comment, 'WARNING: staged in PySees (installed unstressed by an Install Staged Elements block); OpenSees has it from the start.'].filter(Boolean).join(' ')
     // Coulomb friction is a Carapace feature (shear that slides against the normal force on the same element); OpenSees' zeroLength has none.
     if (e.eleType === 'zeroLength' && e.args.friction !== undefined && e.args.friction !== null) {
       if (annotate) {

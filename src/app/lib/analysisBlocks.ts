@@ -370,7 +370,15 @@ const wipeAnalysis: AnalysisBlockDef = {
   build: () => [ops('wipeAnalysis', [])],
 }
 
-export const ANALYSIS_BLOCKS: AnalysisBlockDef[] = [wholeModelRecorder, runGravityAnalysis, runPushoverAnalysis, runEarthquakeAnalysis, runEigenAnalysis, runResponseSpectrum, resetModel, installSheathing, wipeAnalysis]
+const installStaged: AnalysisBlockDef = {
+  id: 'install-staged',
+  label: 'Install Staged Elements',
+  description: 'Carapace-only (3D). Elements marked staged are left out of the analyses before this block (they stiffen, load and weigh nothing), and installed here unstressed in the deformed shape, carrying only the loads applied after it: a construction sequence, such as outriggers left out of gravity (Perform-3D\'s BUILD). OpenSees has no equivalent: the export writes the staged elements from the start, with a warning.',
+  build: () => [],
+  toStage: () => ({ kind: 'installStaged', id: 'install-staged' }),
+}
+
+export const ANALYSIS_BLOCKS: AnalysisBlockDef[] = [wholeModelRecorder, runGravityAnalysis, runPushoverAnalysis, runEarthquakeAnalysis, runEigenAnalysis, runResponseSpectrum, resetModel, installSheathing, installStaged, wipeAnalysis]
 
 export function getAnalysisBlock(id: string): AnalysisBlockDef | null {
   return ANALYSIS_BLOCKS.find((b) => b.id === id) ?? null

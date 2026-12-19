@@ -363,7 +363,7 @@ export function connection(c: P3dComponent): Connection {
 }
 
 /**
- * A YULRX backbone of an inelastic material or hinge (SM1A, CM1A, MH1A, VH1A). Reads the relationship table, the strength-loss table and
+ * A YULRX backbone of an inelastic material or hinge (SM1A, CM1A, MH1A, VH1A). CM1A writes compression first: its `pos` is compression. Reads the relationship table, the strength-loss table and
  * the energy factors; `SYMMETRIC` / `NO STRENGTH` leave the negative (or tension) side out.
  */
 export function backbone(c: P3dComponent): Backbone {
@@ -381,11 +381,6 @@ export function backbone(c: P3dComponent): Backbone {
   const out: Backbone = { initial: v[0], pos: side(v.slice(1, 1 + per)) }
   if (!symmetric && !none && v.length >= 1 + 2 * per) out.neg = side(v.slice(1 + per, 1 + 2 * per))
   if (none) out.noTension = true
-  if (c.type === 'CM1A') {
-    // Concrete: the relationship is written compression first, then tension.
-    out.pos = { y: v[1], dx: v[2] }
-    out.neg = none ? undefined : { y: v[3], dx: v[4] }
-  }
   if (loss) {
     const sl = c.lines.findIndex((l) => /STRENGTH LOSS/.test(l))
     const sv = sl >= 0 ? numbers(c.lines.slice(sl + 1).find((l) => numbers(l).length > 0) ?? '') : []
