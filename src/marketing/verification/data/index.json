@@ -1,12 +1,12 @@
 {
  "generated": "2026-12-20",
  "pysees": {
-  "commit": "e4b1188daff2090fba2e97afa5067c11459988f7"
+  "commit": "4ecd97e29992478cd99ce47334d2f5c7b5cab7ae"
  },
  "carapace": {
-  "release": "v0.1.5",
-  "commit": "6119a84a9b033040c9e1c7bba8adedc26e43c8aa",
-  "wasmSha256": "99d60ff1f633c379709c198fb651a71fc8f4c2a38fd80052b866bf03c7d22eb8"
+  "release": "v0.1.6",
+  "commit": "27c48015673f3cc731cc2675545eb526fb53ae68",
+  "wasmSha256": "3752a3e43b9cc02238ce9456645448d5801a4936b26630cf6a458c5fa20db110"
  },
  "opensees": {
   "package": "openseespy",
@@ -722,7 +722,7 @@
     "carapace": 2110,
     "opensees": 2110
    },
-   "worst": 0.000004031988590036352,
+   "worst": 0.000004031988672131672,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -755,7 +755,7 @@
     "carapace": 2110,
     "opensees": 2110
    },
-   "worst": 0.000003132270596807047,
+   "worst": 0.000003132270590378721,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -1120,7 +1120,7 @@
     "carapace": 6,
     "opensees": 6
    },
-   "worst": 0.0000018316887842842968,
+   "worst": 0.0000018316887835065946,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1509,7 +1509,7 @@
     "carapace": 0,
     "opensees": 0
    },
-   "worst": 1.0366152380925087e-12,
+   "worst": 5.362377208939506e-14,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1538,7 +1538,7 @@
     "carapace": 0,
     "opensees": 0
    },
-   "worst": 2.1138424344258055e-11,
+   "worst": 6.80566714095221e-14,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1596,7 +1596,7 @@
     "carapace": 0,
     "opensees": 0
    },
-   "worst": 6.350475700855895e-14,
+   "worst": 6.339373470609644e-14,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1627,7 +1627,7 @@
     "carapace": 0,
     "opensees": 0
    },
-   "worst": 3.1576716068293376e-13,
+   "worst": 3.1176623782602775e-13,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1656,7 +1656,7 @@
     "carapace": 0,
     "opensees": 0
    },
-   "worst": 2.0862200855731317e-12,
+   "worst": 9.18265463667467e-13,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1685,7 +1685,7 @@
     "carapace": 0,
     "opensees": 0
    },
-   "worst": 3.2499558599852207e-12,
+   "worst": 4.923839114212569e-13,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1698,7 +1698,7 @@
    "skip": [],
    "rtol": {
     "value": 0.15,
-    "why": "Carapace lumps a shell's mass at its nodes (translations only); OpenSees' ShellMITC4 forms a consistent mass matrix. Both are standard; the consistent mass gives somewhat lower frequencies for a coarse mesh, and the two converge as the mesh is refined. Stiffness is identical: static plate results agree to 1e-6."
+    "why": "Carapace lumps a shell's mass at its nodes (translations only); OpenSees' ShellMITC4 forms a consistent mass matrix. Both are standard; the consistent mass gives somewhat higher frequencies for a coarse mesh, and the two converge as the mesh is refined. Stiffness is identical: static plate results agree to 1e-6. Only the first three (bending) modes are compared: the mass formulations order the next ones differently (Carapace's 4th is a bending mode at 261 Hz, just under the first in-plane mode at 264 Hz; in OpenSees that bending mode rises to 307 Hz, above the in-plane mode at 269 Hz)."
    },
    "sources": [
     "core/src/analysis/modal.rs",
@@ -1716,7 +1716,7 @@
     "carapace": 0,
     "opensees": 0
    },
-   "worst": 0.10117684075898671,
+   "worst": 0.10117684075898649,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1838,7 +1838,7 @@
     "carapace": 400,
     "opensees": 400
    },
-   "worst": 0.000002407811021677089,
+   "worst": 0.0000024078110500111234,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
