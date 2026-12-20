@@ -1213,7 +1213,7 @@ export type BulkQuantity = "strain" | "stress" | "principalStrain" | "principalS
 export type EmbeddedBarQuantity = "axialForce" | "strain" | "stress" | "ruptured";
 
 /**
- * What one accepted `Static` step cost.
+ * What one accepted `Static` or `Transient` step cost.
  */
 export interface StepDiagnostic {
     /**
@@ -1403,10 +1403,10 @@ export interface StepOutcome {
      */
     limitHistory: LimitSample[];
     /**
-     * For a `Static` stage: one entry per step this call took, in order, with the solver work it
-     * cost. They line up with the frames of `bulkBatches` and the entries of `limitHistory`,
-     * except that the initial sample `header.recordInitial` adds has no step. Empty for other
-     * stage kinds.
+     * For a `Static` or `Transient` stage: one entry per step this call took, in order, with the
+     * solver work it cost (`progress` is the load factor or the time). They line up with the frames
+     * of `bulkBatches` and the entries of `limitHistory`, except that the initial sample
+     * `header.recordInitial` adds has no step. Empty for other stage kinds.
      */
     stepDiagnostics: StepDiagnostic[];
 }
@@ -2394,6 +2394,12 @@ export class WasmSession {
      * `decodeInput`; empty when the model has no `embeddedBars`.
      */
     modelOutput(): ModelOutput;
+    /**
+     * The progress record now (`docs/results-store.md` § Progress), with the store's counts when one is attached.
+     * Iteration mean/max, factorizations, cutbacks and the step rate are since the last call: call it as often as the
+     * progress shown is refreshed.
+     */
+    progress(): any;
 }
 
 /**
@@ -2501,6 +2507,7 @@ export interface InitOutput {
     readonly wasmsession_finishStore: (a: number, b: number, c: number, d: any) => [number, number];
     readonly wasmsession_modalResults: (a: number) => [number, number, number];
     readonly wasmsession_modelOutput: (a: number) => [number, number, number];
+    readonly wasmsession_progress: (a: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;

@@ -4,6 +4,7 @@ import type { PyseesRunInfo } from '@/app/lib/resultsStore/storeRun'
 import type { CarapaceInputV1 } from '@/app/types/carapaceInputV1'
 import type { CarapaceRunResult } from '@/app/types/carapaceRun'
 import type { StoreConfig } from '@/app/carapace/wasm/carapace_wasm'
+import type { ProgressRecord } from '@/app/lib/carapace/runProgress'
 
 /** Coarse, run-oriented messages, each carrying a runId so the UI can ignore responses for a run it's no longer displaying. A run
  * writes its results straight to its OPFS directory (`lib/resultsStore/opfs.ts`): Carapace's store writer is attached to the
@@ -14,7 +15,7 @@ type InMsg =
 
 type OutMsg =
   | { type: 'accepted'; runId: string }
-  | { type: 'progress'; runId: string; stagesRun: string[]; currentStageId: string | undefined; stepsTaken: number; recordedSamples: number; storeBytes: number }
+  | { type: 'progress'; runId: string; record: ProgressRecord }
   | { type: 'complete'; runId: string; result: CarapaceRunResult }
   | { type: 'cancelled'; runId: string }
   | { type: 'error'; runId: string; error: string }
@@ -24,7 +25,7 @@ const ctx = self as unknown as {
   onmessage: ((e: MessageEvent<InMsg>) => void) | null
 }
 
-const PROGRESS_INTERVAL_MS = 100
+const PROGRESS_INTERVAL_MS = 250
 // A live reader (the results worker) sees samples, the step table and running summaries up to the last checkpoint.
 const CHECKPOINT_INTERVAL_MS = 1000
 
@@ -52,7 +53,6 @@ interface WasmStepOutcome {
   stepsTaken: number
   error: CarapaceRunResult['error']
   recordedSamples: number
-  storeBytes: number
 }
 
 async function runOne(runId: string, input: CarapaceInputV1, info: PyseesRunInfo, project: string | null, config: StoreConfig) {
@@ -81,7 +81,7 @@ async function runOne(runId: string, input: CarapaceInputV1, info: PyseesRunInfo
       if (outcome.error) { error = outcome.error; status = 'failed'; break }
       if (now - lastCheckpointAt > CHECKPOINT_INTERVAL_MS) { session.checkpointStore(); lastCheckpointAt = now }
       if (now - lastProgressAt > PROGRESS_INTERVAL_MS) {
-        ctx.postMessage({ type: 'progress', runId, stagesRun: [...stagesRun], currentStageId: session.currentStageId(), stepsTaken: outcome.stepsTaken, recordedSamples, storeBytes: outcome.storeBytes })
+        ctx.postMessage({ type: 'progress', runId, record: session.progress() as ProgressRecord })
         lastProgressAt = now
       }
       if (outcome.done) break
@@ -89,9 +89,10 @@ async function runOne(runId: string, input: CarapaceInputV1, info: PyseesRunInfo
     }
     // Modes of every modal stage that finished are kept even if a later stage failed or the run was cancelled.
     session.finishStore(status, error ?? undefined)
+    ctx.postMessage({ type: 'progress', runId, record: { ...(session.progress() as ProgressRecord), done: status === 'complete' } })
     const modalStageCount = (session.modalResults() as { stages: unknown[] }).stages.length
     if (status === 'cancelled') { ctx.postMessage({ type: 'cancelled', runId }); return }
-    const result: CarapaceRunResult = { stagesRun, finalStageId: session.currentStageId(), error, sampleCount: recordedSamples, recordedNodeTags: [], modalStageCount }
+    const result: CarapaceRunResult = { stagesRun, finalStageId: session.currentStageId(), error, sampleCount: recordedSamples, modalStageCount }
     ctx.postMessage({ type: 'complete', runId, result })
   } catch (e) {
     // Leave a readable store that says why it stopped.

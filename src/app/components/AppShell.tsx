@@ -15,6 +15,7 @@ import { OpenFromUrl } from '@/app/components/OpenFromUrl'
 import { GridlinesDialog } from '@/app/components/GridlinesDialog'
 import { UnderlaysDialog } from '@/app/components/UnderlaysDialog'
 import { UnitsDialog } from '@/app/components/UnitsDialog'
+import { useRunAttention } from '@/app/lib/carapace/runAttention'
 import { RunsDialog } from '@/app/components/RunsDialog'
 import { CombosDialog } from '@/app/components/CombosDialog'
 import { ModelTablesDialog } from '@/app/components/ModelTablesDialog'
@@ -96,6 +97,7 @@ function useUiTheme() {
 
 export function AppShell() {
   useUiTheme()
+  useRunAttention()
   return (
     <div className="flex flex-col h-screen overflow-hidden">
       <InitModal />

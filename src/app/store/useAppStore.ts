@@ -16,6 +16,7 @@ import { runMaterialPreview as runCarapaceMaterialPreview } from '@/app/lib/cara
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carapaceWorkerClient'
 import { deleteRun } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { emptyProgress, nextProgress, stagePlan } from '@/app/lib/carapace/runProgress'
 import { serializeProject } from '@/app/lib/project/serialize'
 import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
 import { DEFAULT_RESULTS_VIEW, type ResultsView } from '@/app/types/resultsView'
@@ -521,19 +522,19 @@ export const useAppStore = create<AppStore>((set, get) => {
       return
     }
     const runId = nextCarapaceRunId()
-    set((s) => ({ carapaceRun: { status: 'running', diagnostics, result: null, error: null, progress: null, runId }, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
+    set((s) => ({ carapaceRun: { status: 'running', diagnostics, result: null, error: null, progress: emptyProgress(stagePlan(input)), runId }, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
     let project: string | null = null
     try { project = serializeProject(captureProject(get())) } catch { /* the run list then can't reopen it with its project */ }
     const shown = get().resultsView.runId
     const { promise, cancel } = runCarapaceOnWorker(runId, { input, recordedNodeTags, dofsPerNode, recorderPlans, rowLayout, nodeTags }, {
-      onProgress: (progress) => set((s) => (s.carapaceRun.runId === runId ? { carapaceRun: { ...s.carapaceRun, progress } } : {})),
+      onProgress: (record) => set((s) => (s.carapaceRun.runId === runId && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record) } } : {})),
       project, keep: shown ? [shown] : [],
     })
     activeCarapaceCancel = cancel
     try {
       const result = await promise
       set((s) => ({
-        carapaceRun: { status: result.error ? 'error' : 'done', diagnostics, result, error: result.error ? JSON.stringify(result.error) : null, progress: null, runId },
+        carapaceRun: { status: result.error ? 'error' : 'done', diagnostics, result, error: result.error ? JSON.stringify(result.error) : null, progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId },
         // Show the finished run at its last step on the deformed shape (or the result shown before), with the right panel on its Results tab.
         // A run with only modal stages has no steps: it opens on the first mode shape instead.
         resultsView: result.sampleCount > 0
@@ -543,7 +544,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       }))
     } catch (error) {
       const cancelled = error instanceof Error && error.message === 'cancelled'
-      set({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics, result: null, error: cancelled ? null : String(error), progress: null, runId } })
+      set((s) => ({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics, result: null, error: cancelled ? null : String(error), progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId } }))
     } finally {
       activeCarapaceCancel = null
     }

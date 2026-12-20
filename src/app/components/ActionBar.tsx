@@ -3,6 +3,7 @@ import { Separator } from '@/app/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
 import { ZoomIn, ZoomOut, Maximize2, Box } from 'lucide-react'
 import { useAppStore } from '@/app/store/useAppStore'
+import { RunProgressStatus } from '@/app/components/RunProgress'
 
 export function ActionBar() {
   const requestViewportAction = useAppStore((s) => s.requestViewportAction)
@@ -14,6 +15,7 @@ export function ActionBar() {
   return (
     <footer className="h-9 border-t flex items-center px-3 gap-2 shrink-0 text-xs text-muted-foreground">
       <span className="flex-1 truncate">{status || 'Ready'}</span>
+      <RunProgressStatus />
       <Separator orientation="vertical" className="self-stretch" />
       <div className="flex items-center gap-0.5">
         <Tooltip>

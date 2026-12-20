@@ -397,6 +397,19 @@ export class WasmSession {
         }
         return takeFromExternrefTable0(ret[0]);
     }
+    /**
+     * The progress record now (`docs/results-store.md` § Progress), with the store's counts when one is attached.
+     * Iteration mean/max, factorizations, cutbacks and the step rate are since the last call: call it as often as the
+     * progress shown is refreshed.
+     * @returns {any}
+     */
+    progress() {
+        const ret = wasm.wasmsession_progress(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
 }
 if (Symbol.dispose) WasmSession.prototype[Symbol.dispose] = WasmSession.prototype.free;
 

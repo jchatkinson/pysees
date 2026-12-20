@@ -1,4 +1,5 @@
-import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
+import type { CarapaceRunResult } from '@/app/types/carapaceRun'
+import type { ProgressRecord } from '@/app/lib/carapace/runProgress'
 import type { StoreConfig } from '@/app/carapace/wasm/carapace_wasm'
 import { inputHash, runInfoFor, type CompiledRun } from '@/app/lib/resultsStore/runInfo'
 import * as results from '@/app/lib/resultsStorage/resultsStorageClient'
@@ -18,7 +19,8 @@ export function nextCarapaceRunId(): string {
 export const KEEP_BROWSER_RUNS = 5
 
 export interface RunCarapaceOnWorkerOptions {
-  onProgress?: (progress: CarapaceRunProgress) => void
+  /** Carapace's progress record, about every 250 ms and once at the end. */
+  onProgress?: (record: ProgressRecord) => void
   /** The project the run is made from (`project.pysees.py` next to its results). */
   project?: string | null
   label?: string
@@ -42,7 +44,7 @@ export function runCarapaceOnWorker(runId: string, compiled: CompiledRun, option
         if (msg.runId !== runId) return
         switch (msg.type) {
           case 'progress':
-            options.onProgress?.({ stagesRun: msg.stagesRun, currentStageId: msg.currentStageId, stepsTaken: msg.stepsTaken })
+            options.onProgress?.(msg.record)
             return
           case 'complete': cleanup(); resolve(msg.result); return
           case 'cancelled': cleanup(); reject(new Error('cancelled')); return

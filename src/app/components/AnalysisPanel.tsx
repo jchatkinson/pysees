@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { DndContext, PointerSensor, KeyboardSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -10,10 +10,11 @@ import { runOp, useAppStore } from '@/app/store/useAppStore'
 import type { AnalysisCommand } from '@/app/types/analysisCommands'
 import { domainForFn } from '@/app/lib/commandDomain'
 import { getAnalysisBlock, resolveAnalysisCommand } from '@/app/lib/analysisBlocks'
-import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
+import { RunProgressDetails } from '@/app/components/RunProgress'
+import { runFraction } from '@/app/lib/carapace/runProgress'
+import { askRunNotifications } from '@/app/lib/carapace/runAttention'
 
 /** Recorded nodes listed (with their last sample) under a finished run. */
-const PREVIEW_NODES = 100
 
 function cmdCategory(cmd: AnalysisCommand): string {
   if (cmd.type === 'ANALYSIS_BLOCK') return 'blocks'
@@ -105,28 +106,6 @@ export function AnalysisPanel() {
   }
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const busy = carapaceRun.status === 'compiling' || carapaceRun.status === 'running'
-
-  // Last-sample preview of the first PREVIEW_NODES recorded nodes, read (once the list is opened) from the run's final step through
-  // the same cached step source the viewport uses: one block read, not one storage query per node.
-  const [lastSamples, setLastSamples] = useState<Record<number, number[] | undefined>>({})
-  // Only once the run is done: the shared source caches the run's layout, and mid-run it has no steps yet.
-  const source = useResultsSource(diagnosticsOpen && carapaceRun.status === 'done' ? carapaceRun.runId : null)
-  const previewTags = useMemo(() => carapaceRun.result?.recordedNodeTags.slice(0, PREVIEW_NODES) ?? [], [carapaceRun.result])
-  useEffect(() => {
-    const sampleCount = carapaceRun.result?.sampleCount ?? 0
-    if (!source || sampleCount === 0) return
-    let live = true
-    source.get(sampleCount - 1).then((frame) => {
-      if (!live || !frame) return
-      const next: Record<number, number[] | undefined> = {}
-      for (const tag of previewTags) {
-        const entry = source.layout.columns.disp.get(tag)
-        if (entry) next[tag] = Array.from(frame.row.subarray(entry.offset, entry.offset + entry.labels.length))
-      }
-      setLastSamples(next)
-    }).catch(() => { /* best-effort preview; the run's own status already reports failures */ })
-    return () => { live = false }
-  }, [source, previewTags, carapaceRun.result])
 
   const isGroupCollapsed = (g: DisplayGroup) => {
     if (g.count <= 1) return false
@@ -229,7 +208,7 @@ export function AnalysisPanel() {
               <Button
                 variant="ghost" size="icon" className="size-6 ml-auto"
                 disabled={commands.length === 0 && !busy}
-                onClick={() => { if (busy) { cancelCarapaceRun() } else { setDiagnosticsOpen(true); void runCarapace() } }}
+                onClick={() => { if (busy) { cancelCarapaceRun() } else { setDiagnosticsOpen(true); askRunNotifications(); void runCarapace() } }}
                 aria-label={busy ? 'Cancel Carapace run' : 'Run in Carapace'}
               >
                 {busy ? <Square className="size-3 fill-current" /> : <Play className="size-3.5" />}
@@ -288,14 +267,15 @@ export function AnalysisPanel() {
             {carapaceRun.status === 'compiling' && <><Loader2 className="size-3 animate-spin shrink-0" /><span>Compiling…</span></>}
             {carapaceRun.status === 'running' && (
               <><Loader2 className="size-3 animate-spin shrink-0" />
-              <span>{carapaceRun.progress ? `Running — ${carapaceRun.progress.currentStageId ?? 'stage'}, ${carapaceRun.progress.stepsTaken} step(s)…` : 'Running…'}</span></>
+              <span>{carapaceRun.progress?.record ? `Running ${Math.floor((runFraction(carapaceRun.progress) ?? 0) * 100)}% — ${carapaceRun.progress.record.stageId ?? 'stage'}, step ${carapaceRun.progress.record.stageStep}…` : 'Running…'}</span></>
             )}
-            {carapaceRun.status === 'done' && <><CheckCircle2 className="size-3 shrink-0 text-emerald-600" /><span>Run complete — {carapaceRun.result?.stagesRun.length ?? 0} stage(s), {carapaceRun.result?.recordedNodeTags.length ?? 0} node(s), {carapaceRun.result?.sampleCount ?? 0} sample(s){carapaceRun.result?.modalStageCount ? `, ${carapaceRun.result.modalStageCount} modal stage(s)` : ''}</span></>}
+            {carapaceRun.status === 'done' && <><CheckCircle2 className="size-3 shrink-0 text-emerald-600" /><span>Run complete — {carapaceRun.result?.stagesRun.length ?? 0} stage(s), {carapaceRun.result?.sampleCount ?? 0} sample(s){carapaceRun.result?.modalStageCount ? `, ${carapaceRun.result.modalStageCount} modal stage(s)` : ''}</span></>}
             {carapaceRun.status === 'cancelled' && <><XCircle className="size-3 shrink-0 text-muted-foreground" /><span>Run cancelled</span></>}
             {carapaceRun.status === 'error' && <><XCircle className="size-3 shrink-0 text-destructive" /><span className="truncate">{carapaceRun.error ?? 'Run failed'}</span></>}
             {carapaceRun.diagnostics.length > 0 && <span className="ml-auto text-muted-foreground/70">{carapaceRun.diagnostics.length} diagnostic(s)</span>}
             <ChevronRight className={`size-3 shrink-0 transition-transform ${diagnosticsOpen ? 'rotate-90' : ''}`} />
           </button>
+          {diagnosticsOpen && carapaceRun.progress?.record && <div className="px-2 pb-2"><RunProgressDetails p={carapaceRun.progress} running={carapaceRun.status === 'running'} /></div>}
           {diagnosticsOpen && (
             <div className="max-h-32 overflow-auto px-2 pb-1.5 space-y-0.5">
               {carapaceRun.diagnostics.length === 0 && <p className="text-muted-foreground/60 py-1">No diagnostics.</p>}
@@ -304,17 +284,6 @@ export function AnalysisPanel() {
                   [{d.severity}] {d.message}
                 </p>
               ))}
-              {carapaceRun.result && previewTags.map((nodeTag) => {
-                const last = lastSamples[nodeTag]
-                return (
-                  <p key={`n${nodeTag}`} className="text-muted-foreground font-mono">
-                    node[{nodeTag}]: {carapaceRun.result!.sampleCount} sample(s){last ? ` — last: [${last.map((v) => v.toPrecision(4)).join(', ')}]` : ''}
-                  </p>
-                )
-              })}
-              {carapaceRun.result && carapaceRun.result.recordedNodeTags.length > PREVIEW_NODES && (
-                <p className="text-muted-foreground/60">… and {(carapaceRun.result.recordedNodeTags.length - PREVIEW_NODES).toLocaleString()} more node(s); see the Results tables.</p>
-              )}
             </div>
           )}
         </div>

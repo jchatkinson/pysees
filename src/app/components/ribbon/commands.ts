@@ -16,6 +16,7 @@ import { formatChord } from '@/app/lib/hotkeys'
 import { opContext } from '@/app/store/useAppStore'
 import { opDef, opDefaults, opEnabled, type OpId } from '@/app/lib/ops/registry'
 import { selectQuery } from '@/app/lib/ops/select'
+import { askRunNotifications } from '@/app/lib/carapace/runAttention'
 import { exportCarapaceInput, exportScriptFile, openScriptFile, saveProject } from '@/app/lib/fileActions'
 
 /**
@@ -225,7 +226,7 @@ const COMMAND_TABLE = {
     id: 'runAnalysis', label: 'Run', icon: Play, tip: 'Run the analysis in Carapace (again while running: cancel)', hotkey: ['f5'],
     isActive: (s) => s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running',
     enabled: (s) => s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running' || s.analysisHistory.commands.length > 0,
-    run: (s) => { if (s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running') s.cancelCarapaceRun(); else void s.runCarapace() },
+    run: (s) => { if (s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running') s.cancelCarapaceRun(); else { askRunNotifications(); void s.runCarapace() } },
   },
   combos: { id: 'combos', label: 'Combos', icon: ListPlus, tip: 'Load combinations and envelopes of the static cases', hotkey: ['alt+c'], enabled: hasModel, run: (s) => s.setCombosDialogOpen(true) },
   runs: { id: 'runs', label: 'Runs', icon: FolderClock, tip: 'Stored runs: show one, open the project it was made from, delete, or open a results folder', run: (s) => s.setRunsDialogOpen(true) },
