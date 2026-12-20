@@ -47,6 +47,15 @@ describe('memberShape', () => {
     expect(shellThickness(m, ele('FiberWall', { secTag: 9, tb: 0.2 }, [1, 2, 3, 4]))).toBe(0.2)
   })
 
+  it('a wide, thin member on a short segment (a slab beam\'s end zone) keeps its rectangle', () => {
+    const m = model()
+    m.nodes.set(1, { id: 1, coords: [0, 0, 0] }); m.nodes.set(2, { id: 2, coords: [12, 0, 0] })
+    const b = 96, d = 10 // in: a slab equivalent beam, 8 ft wide, 10 in deep, on a 12 in segment
+    const s = memberShape(m, ele('ElasticBeamColumn', { A: b * d, Iy: b * d ** 3 / 12, Iz: d * b ** 3 / 12 }))!
+    expect(s.outline.outer[2].y).toBeCloseTo(b / 2, 6)
+    expect(s.outline.outer[2].z).toBeCloseTo(d / 2, 6)
+  })
+
   it('draws the precast wall within its bounds: panels as their fibers\' box, the rigid arms as thin bars', () => {
     const m = TEMPLATE_FIXTURES.find((f) => f.name === 'precast-wall')!.model
     const height = Math.max(...[...m.nodes.values()].map((n) => n.coords[1]))

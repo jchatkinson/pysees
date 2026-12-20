@@ -31,13 +31,16 @@ function elasticOutline(args: Record<string, unknown>): SectionOutline | null {
 const shape = (outline: SectionOutline, nominal: boolean): MemberShape => ({ key: `${nominal ? 'n' : 'f'}|${JSON.stringify(outline)}`, outline, nominal })
 const positive = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null }
 
-/** A thin bar (side 1/20 of the length) for a stiff arm whose equivalent rectangle is larger than the member is long. */
+/** A thin bar (side 1/20 of the length) for a stiff arm or link: a huge A and I standing in for rigidity give an equivalent rectangle
+ * far larger than the member is long, or larger and implausibly slender (the precast wall's arms: 28 m deep and 23 mm wide on members
+ * under 2 m). A real wide member on a short segment (a slab equivalent beam's end zone: a few times wider than long, ~10:1) stays. */
 function linkLimit(model: Model, e: ElementEntity, o: SectionOutline): SectionOutline {
   const a = model.nodes.get(e.nodes[0])?.coords, b = model.nodes.get(e.nodes[1])?.coords
   if (!a || !b) return o
   const len = Math.hypot(...a.map((v, i) => (b[i] ?? 0) - v))
-  const size = Math.max(...o.outer.map((p) => 2 * Math.max(Math.abs(p.y), Math.abs(p.z))))
-  return len > 0 && size > len ? rect(len / 40, len / 40) : o
+  const wy = 2 * Math.max(...o.outer.map((p) => Math.abs(p.y))), wz = 2 * Math.max(...o.outer.map((p) => Math.abs(p.z)))
+  const size = Math.max(wy, wz), aspect = size / Math.max(Math.min(wy, wz), 1e-300)
+  return len > 0 && (size > 20 * len || (size > len && aspect > 50)) ? rect(len / 40, len / 40) : o
 }
 
 /** The box around a section's point fibers (2D wall panels built fiber by fiber), or null when it has none. */
