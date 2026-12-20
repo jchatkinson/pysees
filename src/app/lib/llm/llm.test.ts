@@ -335,7 +335,7 @@ ops.layer('straight', 1, 3, 0.0005, -0.15, -0.15, -0.15, 0.15)
     const top = (await call(h, 'find', { target: { box: [[0, 0, 3], [6, 0, 3]] } })).nodes as number[]
     await call(h, 'define', { script: `ops.timeSeries('Linear', 1)\nops.pattern('Plain', 1, 1)\n${top.map((n) => `ops.mass(${n}, 10, 10, 10, 0, 0, 0)`).join('\n')}\nops.timeSeries('Path', 2, '-time', 0.0, 0.5, 4.0, '-values', 0.5, 0.5, 0.1, '-useLast')` })
     await call(h, 'loads', { action: 'nodal', pattern: 1, target: { nodes: top }, values: [5, 0, 0, 0, 0, 0] })
-    await call(h, 'set_analysis', { blocks: [{ block: 'whole-model-recorder' }, { block: 'run-gravity-analysis', params: { patterns: [1], steps: 40 } }, { block: 'run-eigen-analysis', params: { modes: 2 } }, { block: 'run-response-spectrum', params: { seriesTag: 2, direction: 'X', modes: 2, scale: 9.80665 } }] })
+    await call(h, 'set_analysis', { blocks: [{ block: 'whole-model-recorder' }, { block: 'run-gravity-analysis', params: { patterns: [1], steps: 40 } }, { block: 'run-eigen-analysis', params: { modes: 6 } }, { block: 'run-response-spectrum', params: { seriesTag: 2, direction: 'X', modes: 6, scale: 9.80665 } }] })
     expect((await call(h, 'run')).status).toBe('done')
     const hist = await call(h, 'history', { y: [{ kind: 'disp', node: top[0], component: 'dx' }], case: 'static-load', points: 6 })
     expect(hist.thinned).toMatch(/buckets/)
