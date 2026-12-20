@@ -5,6 +5,10 @@ consent, pause, activity log, turn undo and screenshots, and the release workflo
 executables with Carapace, `pysees.mcpb`). Differences from the plan below: screenshots capture the live viewport (view and result set, then
 restored) rather than an off-screen render; distribution is GitHub releases, not npm; the activity log is a status-bar popover. Not done:
 the evaluation with real prompts in clients (§5 step 5), and highlighting changed objects after a turn. C, D and A follow.
+Since (2026-12-20, `docs/mcp-channels-plan.md`): release and dev channels (dev on ports 47620–47629, pairing itself with the Vite dev
+server); consent is one **Connect pysees-mcp?** dialog when pairing, kept in the browser, with the agent's confirmations off by default
+(undo or **Restore** brings back a replaced project); `pysees.mcpb` carries Carapace for every platform (0.1.2); one-line installers
+(`public/install-mcp.sh`, `.ps1`). The pairing and consent steps in §3 B below describe the first version.
 
 ## Goal
 

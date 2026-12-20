@@ -11,7 +11,7 @@ for the Vite dev Studio (`localhost:5173`, or `:5174` for a second dev server) o
 Claude Desktop extension can stay on while you test from source. An MCP process relays only through a companion of its own channel and
 build (dev: the commit plus a hash of the bridge sources), otherwise it starts its own.
 
-Testing from source (the dev Studio pairs on its own: the dev companion writes `pair.json`, which the Vite dev server serves at
+Testing from source (step by step in AGENTS.md, "Companion, MCP and connections"; the dev Studio pairs on its own: the dev companion writes `pair.json`, which the Vite dev server serves at
 `/__pysees/dev-pair`; agents are allowed and their confirmations answered yes, logged under Agent):
 
 ```bash
@@ -25,8 +25,8 @@ its tools (clients that honour `tools/list_changed` see them); after changing `b
 Results › Run natively starts a run; Results › Runs lists, follows, reopens and deletes them. Node 24 or later runs the TypeScript directly
 (CI uses 26); there are no dependencies.
 
-Options: `--carapace <path>` (or `PYSEES_CARAPACE`, or `carapace` on `PATH`; with `--dev` also the installed release copy and
-`../carapace/target/release`), `--root <dir>` (default `~/Documents/PySees`), `--max-runs <n>`, `--dev`, `--origin <url>`,
+Options: `--carapace <path>` (else `PYSEES_CARAPACE`, else `carapace` beside the executable or inside the extension, else on `PATH`;
+with `--dev` then the installed release copy and `../carapace/target/release`; `~`, `%VAR%` and `$VAR` are expanded), `--root <dir>` (default `~/Documents/PySees`), `--max-runs <n>`, `--dev`, `--origin <url>`,
 `--no-keep-alive`, `--port`. `pysees-mcp doctor [--dev]` checks the setup.
 
 Release Studio: opening the pairing link asks once ("Connect pysees-mcp?"), which also allows the AI clients connecting through it unless

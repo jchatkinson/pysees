@@ -274,8 +274,9 @@ Firefox/Safari; Phase 6 (MCP role) and 7.
 
 - **npm**: `pysees-mcp` (one esbuild JS file) with optional dependencies `@pysees/carapace-<os>-<arch>` (release binary and checksum,
   esbuild's pattern), so `npx -y pysees-mcp` needs nothing else. Versions pinned to the bundled wasm's release.
-- **Claude Desktop `.mcpb`**: as llm plan §3 B. Whether a bundle may carry per-platform binaries and spawn them, and its size limit, needs
-  checking in the MCPB spec; until then the bundle runs role `agent` and finds a runner binary by the discovery order.
+- **Claude Desktop `.mcpb`**: as llm plan §3 B. Since pysees-mcp 0.1.2 the bundle carries the Carapace CLI for win32-x64, darwin-arm64
+  and linux-x64 (`server/carapace/<platform>-<arch>/`, about 9 MB in all) and spawns it; installed and its Carapace checked in Claude Desktop on
+  Windows, a native run through it not yet tried.
 - **Signing**: test on clean macOS and Windows machines whether npm-installed binaries trip Gatekeeper, SmartScreen or Defender; sign and
   notarise the CLI in Carapace's release if they do.
 - **By hand**: the release's CLI asset, `carapace run --store` anywhere, Results › Open results folder.
