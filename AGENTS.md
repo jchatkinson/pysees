@@ -103,7 +103,7 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   `runAttention.ts`: tab title, finish notification). Showing a run bumps `resultsEpoch` so results views reopen it (a running store grows).
   Results › Run options (`RunOptionsDialog`, `lib/carapace/runOptions.ts`; `runOptions` in the `display` directive): precision, steps kept
   of time-history stages (per-stage `recordEvery`), native threads, with a size estimate.
-- **Native runs** (`docs/native-run-and-bridge-plan.md`): the user runs the companion `pysees-mcp` (`bridge/`, Node ≥ 23.6 runs its
+- **Native runs** (`docs/native-run-and-bridge-plan.md`): the user runs the companion `pysees-mcp` (`bridge/`, Node ≥ 24 runs its
   TypeScript directly, no dependencies; `node bridge/src/main.ts --dev` for the dev server) and opens the `#pair=` link it prints. It listens
   on 127.0.0.1 (47610–47619), accepts only the Studio's origins and the pairing token, and runs `carapace run --store` children in run
   folders (`<root>/runs/<id>/`), which outlive the tab and the companion. Tab side: `lib/companion/` (client, protocol shared with

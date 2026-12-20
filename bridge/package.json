@@ -4,6 +4,6 @@
   "description": "Runs PySees models natively with Carapace for the PySees Studio tab (and, later, its MCP bridge).",
   "type": "module",
   "bin": { "pysees-mcp": "src/main.ts" },
-  "engines": { "node": ">=23.6" },
+  "engines": { "node": ">=24" },
   "private": true
 }

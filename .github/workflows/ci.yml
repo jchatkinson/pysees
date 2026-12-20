@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
-        with: { node-version: 22, cache: npm }
+        with: { node-version: 26, cache: npm }
       - run: npm ci
       - run: npm run lint
       # Marketing/SEO tests only: the OpenSees comparison tests need the Python venv.

@@ -11,7 +11,7 @@ Use it for large models, long time histories and suites of ground motions.
 
 ## Setting up the companion
 
-The companion needs Node.js 23.6 or later and the native Carapace program of the same release as the Studio (Carapace releases include it for Linux, macOS on Apple silicon, and Windows). Start it:
+The companion needs Node.js 24 or later (26 recommended) and the native Carapace program of the same release as the Studio (Carapace releases include it for Linux, macOS on Apple silicon, and Windows). Start it:
 
 ```bash
 node bridge/src/main.ts --carapace /path/to/carapace
