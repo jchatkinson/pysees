@@ -11,7 +11,9 @@ $dir = if ($env:PYSEES_MCP_DIR) { $env:PYSEES_MCP_DIR } else { Join-Path $env:LO
 $version = $env:PYSEES_MCP_VERSION
 if (-not $version) {
   # The newest pysees-mcp-v* release (the repository may publish other releases too).
-  $tag = (Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=30" | Where-Object { $_.tag_name -like 'pysees-mcp-v*' } | Select-Object -First 1).tag_name
+  # Through a variable: Windows PowerShell 5.1 passes a JSON array down a pipeline as one object.
+  $releases = Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=30"
+  $tag = ($releases | Where-Object { $_.tag_name -like 'pysees-mcp-v*' } | Select-Object -First 1).tag_name
   if (-not $tag) { throw 'Could not find a pysees-mcp release on GitHub.' }
   $version = $tag -replace '^pysees-mcp-v', ''
 }
