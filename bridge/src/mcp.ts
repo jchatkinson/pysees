@@ -16,6 +16,18 @@ patterns) in the user's browser tab, which they watch while you work. Call statu
 building. Numbers are in the model's units unless given as strings with units ("12 ft"). Every change is one undoable step for the user.
 Look at what you built with screenshot. If no tab is connected, ask the user to open PySees Studio (or call open_studio).`
 
+/** Workflows a client can offer as prompts (slash commands in some clients): the order of tools for common jobs. */
+const PROMPTS: { name: string; title: string; description: string; arguments?: { name: string; description: string; required?: boolean }[]; text: (a: Record<string, string>) => string }[] = [
+  { name: 'build-from-description', title: 'Build a model', description: 'Build a structural model in PySees from a description.', arguments: [{ name: 'description', description: 'The structure: geometry, members, supports, loads, units', required: true }],
+    text: (a) => `Build this model in PySees Studio:\n\n${a.description}\n\nCall status and guide (overview, units, geometry) first. Then new_model (or apply_template if one fits), set_layout, define the materials, sections and load patterns, draw_members / draw_areas, assign supports, add loads, set_analysis, and check. Take a screenshot to confirm the geometry before running. State the units you used.` },
+  { name: 'check-model', title: 'Check the model', description: 'Review the open model for mistakes before running it.',
+    text: () => 'Review the model open in PySees Studio. Call describe_model and check, take a 3D screenshot and plan or elevation screenshots where useful, and look for: unsupported or free nodes, members without sections, wrong units or magnitudes, loads in the wrong direction or pattern, missing mass for a dynamic analysis, an analysis sequence that does not run the loads. Report what you find with element and node ids; change nothing unless asked.' },
+  { name: 'run-and-summarize', title: 'Run and summarize', description: 'Run the analysis and summarize the results with an equilibrium check.',
+    text: () => 'Run the analysis in PySees Studio (check first; fix nothing without asking). Then results_summary, reactions (compare their sum to the applied loads from describe_model: equilibrium), the largest displacements and member forces, and modes if there are any. Take a screenshot with the deformed shape. Summarize with units, case and step for every number.' },
+  { name: 'write-report', title: 'Write a report', description: 'Write a short design-check report of the model and its results.', arguments: [{ name: 'saveTo', description: 'A file path to save the Markdown report to (optional)' }],
+    text: (a) => `Write a report of the PySees model and its results. Call report${a.saveTo ? ` with saveTo "${a.saveTo}"` : ''} for the computed values, and add your own observations in a separate section clearly marked as yours. Keep every computed number as the tools gave it, with units, case and step.` },
+]
+
 /** A tool the MCP server answers itself, without the tab. */
 const OPEN_STUDIO: AgentTool = {
   name: 'open_studio',
@@ -95,12 +107,21 @@ export function serveMcp(o: McpOptions): Promise<void> {
           }
           return result(id, {
             protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
-            capabilities: { tools: { listChanged: true } },
+            capabilities: { tools: { listChanged: true }, prompts: {} },
             serverInfo: { name: 'pysees', title: 'PySees', version: o.version },
             instructions: INSTRUCTIONS,
           })
         }
         case 'ping': return result(id, {})
+        case 'prompts/list': return result(id, { prompts: PROMPTS.map(({ text: _t, ...p }) => p) })
+        case 'prompts/get': {
+          const p = PROMPTS.find((x) => x.name === m.params?.name)
+          if (!p) return error(id, -32602, `No prompt ${String(m.params?.name)}`)
+          const args = (m.params?.arguments ?? {}) as Record<string, string>
+          const missing = (p.arguments ?? []).filter((x) => x.required && !args[x.name]).map((x) => x.name)
+          if (missing.length) return error(id, -32602, `Missing argument: ${missing.join(', ')}`)
+          return result(id, { description: p.description, messages: [{ role: 'user', content: { type: 'text', text: p.text(args) } }] })
+        }
         case 'tools/list': return result(id, { tools: [...(await (await linked()).tools()), OPEN_STUDIO] })
         case 'tools/call': {
           const name = String(m.params?.name ?? ''), args = m.params?.arguments ?? {}

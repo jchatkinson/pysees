@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { callTool, TOOLS, toolList } from './index'
 import { MemoryHost } from './memoryHost'
 import { parseMotion } from './tools/motion'
+import { llmsTxt } from './llmsTxt'
 
 /** Calls a tool and returns its JSON, failing the test on an error answer. */
 async function call(h: MemoryHost, name: string, args: unknown = {}): Promise<any> {
@@ -27,6 +28,10 @@ async function portal(h: MemoryHost) {
 describe('LLM tools', () => {
   it('the companion ships the current tool list (bridge/src/tools.json; update with vitest -u)', async () => {
     await expect(`${JSON.stringify(toolList(), null, 1)}\n`).toMatchFileSnapshot('../../../../bridge/src/tools.json')
+  })
+
+  it('the site serves the current llms.txt (public/llms.txt; update with vitest -u)', async () => {
+    await expect(llmsTxt()).toMatchFileSnapshot('../../../../public/llms.txt')
   })
 
   it('lists every tool with a JSON schema and unique name', () => {

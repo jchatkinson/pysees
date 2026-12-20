@@ -64,6 +64,9 @@ describe('MCP', () => {
     expect(r.result.isError).toBe(true)
     expect(r.result.content[0].text).toMatch(/No PySees Studio tab is connected/)
     expect((await m.rpc('nope')).error.code).toBe(-32601)
+    expect((await m.rpc('prompts/list')).result.prompts.map((p: { name: string }) => p.name)).toContain('check-model')
+    expect((await m.rpc('prompts/get', { name: 'build-from-description', arguments: { description: 'a portal frame' } })).result.messages[0].content.text).toMatch(/a portal frame/)
+    expect((await m.rpc('prompts/get', { name: 'build-from-description' })).error.code).toBe(-32602)
     await m.end()
   })
 

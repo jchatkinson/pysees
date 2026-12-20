@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Bot, Pause, Play } from 'lucide-react'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/app/components/ui/alert-dialog'
 import { Button } from '@/app/components/ui/button'
@@ -8,6 +9,8 @@ import { useAgent } from '@/app/lib/llm/agentState'
 /** The agent's questions to the user: access for a client, and confirmations (replacing the model, a long run). */
 export function AgentQuestions() {
   const ask = useAgent((s) => s.ask)
+  // A browser with WebMCP gets the tools too (loaded only there).
+  useEffect(() => { if ('modelContext' in document || 'modelContext' in navigator) void import('@/app/lib/llm/webmcp').then((m) => m.registerWebMcp()) }, [])
   return (
     <AlertDialog open={ask !== null} onOpenChange={(o) => { if (!o) ask?.resolve(false) }}>
       <AlertDialogContent>
