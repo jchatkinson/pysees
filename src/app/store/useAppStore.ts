@@ -270,6 +270,10 @@ export interface AppStore {
   setRunsDialogOpen: (open: boolean) => void
   /** Shows a stored run (one made from the current model), as a finished run is shown. */
   showRun: (run: { runId: string; sampleCount: number; modalStageCount?: number }) => void
+  /** Bumped each time a run is shown, so results views reopen it (a run still being written has grown). */
+  resultsEpoch: number
+  /** Shows the newest step the running run has written so far. */
+  showLatestStep: () => Promise<void>
   /** A run to show once the project being opened (its own, from the run list) has replaced the current one. */
   pendingRun: { runId: string; sampleCount: number; modalStageCount?: number } | null
   setPendingRun: (run: { runId: string; sampleCount: number; modalStageCount?: number } | null) => void
@@ -566,10 +570,12 @@ export const useAppStore = create<AppStore>((set, get) => {
           ? { ...s.resultsView, runId, caseStage: null, step: result.sampleCount - 1, stepFrac: 0, type: s.resultsView.type === 'none' || s.resultsView.type === 'mode' ? 'deformed' : s.resultsView.type }
           : result.modalStageCount > 0 ? { ...s.resultsView, runId, step: 0, stepFrac: 0, mode: 0, caseStage: null, type: 'mode' } : s.resultsView,
         ...(result.sampleCount > 0 || result.modalStageCount > 0 ? { activeRightPanel: 'results' as const } : {}),
+        resultsEpoch: s.resultsEpoch + 1,
       }))
     } catch (error) {
       const cancelled = error instanceof Error && error.message === 'cancelled'
-      set((s) => ({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics, result: null, error: cancelled ? null : String(error), progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId } }))
+      // Views showing this run (Show latest step) reopen it as it was left.
+      set((s) => ({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics, result: null, error: cancelled ? null : String(error), progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId }, ...(s.resultsView.runId === runId ? { resultsEpoch: s.resultsEpoch + 1 } : {}) }))
     } finally {
       activeCarapaceCancel = null
     }
@@ -623,7 +629,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       stop()
       if (!mine()) return
       if (run.status !== 'complete') {
-        set((s) => ({ carapaceRun: { ...s.carapaceRun, status: run.status === 'cancelled' ? 'cancelled' : 'error', error: run.status === 'cancelled' ? null : run.error ?? run.status } }))
+        set((s) => ({ carapaceRun: { ...s.carapaceRun, status: run.status === 'cancelled' ? 'cancelled' : 'error', error: run.status === 'cancelled' ? null : run.error ?? run.status }, ...(s.resultsView.runId === id ? { resultsEpoch: s.resultsEpoch + 1 } : {}) }))
         return
       }
       try {
@@ -745,7 +751,16 @@ export const useAppStore = create<AppStore>((set, get) => {
   combosDialogOpen: false,
   runsDialogOpen: false,
   setRunsDialogOpen: (open) => set({ runsDialogOpen: open }),
+  resultsEpoch: 0,
+  showLatestStep: async () => {
+    const runId = get().carapaceRun.runId
+    if (!runId) return
+    const { run } = await getRunLayout(runId)
+    if (!run?.sampleCount) { set({ status: 'No step written yet.' }); return }
+    get().showRun({ runId, sampleCount: run.sampleCount })
+  },
   showRun: ({ runId, sampleCount, modalStageCount = 0 }) => set((s) => ({
+    resultsEpoch: s.resultsEpoch + 1,
     // Keep the run's status and progress when it is the run that just finished; another run replaces them.
     carapaceRun: s.carapaceRun.runId === runId ? s.carapaceRun : IDLE_CARAPACE_RUN,
     resultsView: sampleCount > 0

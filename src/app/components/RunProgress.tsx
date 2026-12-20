@@ -58,6 +58,9 @@ export function RunProgressDetails({ p, running }: { p: RunProgress; running: bo
         <div className="text-muted-foreground tabular-nums">Last step: {r.iterations.last} iteration(s){r.kind === 'static' ? `, load factor ${r.pseudoTime.toPrecision(4)}` : `, t = ${r.pseudoTime.toPrecision(4)}`}{r.cutbacks ? `, ${r.cutbacks} cutback(s) lately` : ''}</div>
       )}
       <Convergence p={p} />
+      {running && (r?.recordedSamples ?? 0) > 0 && (
+        <Button size="sm" variant="outline" className="h-6 text-xs" title="Draw the newest step written so far (results are readable while the run goes on)" onClick={() => void useAppStore.getState().showLatestStep()}>Show latest step</Button>
+      )}
     </div>
   )
 }
