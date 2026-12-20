@@ -15,7 +15,7 @@ The ribbon is the app's menu and toolbar. Its tabs group the commands; hover a b
 
 | Tab | Groups |
 |---|---|
-| **File** | New, Open, Save, Import (.tcl / .py), Export .tcl |
+| **File** | New, Open, Save, Import (.tcl / .py, Perform-3D), Export .tcl |
 | **Model** | Undo / Redo, [Draw](/docs/model/drawing-tools) tools, [View](/docs/viewport/views) (3D, Plan, Elevation, Extrude, story picker), Select, Define (Grids & levels, [Underlays](/docs/viewport/underlays), Units) |
 | **Edit** | Undo / Redo, Select (with Isolate), [Modify](/docs/model/editing) (Move, Copy, Mirror, Divide, Merge), Assign loads, View |
 | **View** | View (with Ortho and Fly), Stories, Zoom, Show, Isolate, Loads, Labels, Reference. See [View tab and display](/docs/viewport/view-menu) |

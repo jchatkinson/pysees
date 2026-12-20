@@ -22,7 +22,7 @@ Use the add box in the Command panel while the Analysis tab is active. It offers
 
 ## Running
 
-Press **Run** to solve in the browser with Carapace; it becomes **Cancel** while running. A status bar shows Compiling, then the current stage and step, then Done, Cancelled or Error. Expand the diagnostics to see warnings and errors, each tied to a command. Any error stops the run before it starts. See [Supported features](/docs/carapace/supported-features).
+Press **Run** to solve in the browser with Carapace; it becomes **Cancel** while running. The status bar shows Compiling, then the run's progress and time left, then Done, Cancelled or Error; see [Run progress and options](/docs/analysis/run-progress-options). Large models can [run natively](/docs/analysis/native-runs) on your own machine instead. Expand the diagnostics to see warnings and errors, each tied to a command. Any error stops the run before it starts. See [Supported features](/docs/carapace/supported-features).
 
 > [!NOTE]
 > Raw `ops` commands and the Wipe block are included in exported scripts but not in Carapace runs.

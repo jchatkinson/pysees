@@ -25,7 +25,7 @@ Computed results, undo history, selection and playback state. Run the analysis a
 
 ## Import a plain script
 
-**File > Import** reads an OpenSees script without running it. Constants and arithmetic are substituted; loops, conditionals and procedures are reported and skipped. Only the model is imported, not analysis commands. A dialog lists entity counts and diagnostics (error, warning, info) with line numbers, then **Replace model** loads the result.
+**File > Import** reads an OpenSees script without running it. Constants and arithmetic are substituted; loops, conditionals and procedures are reported and skipped. Only the model is imported, not analysis commands. A dialog lists entity counts and diagnostics (error, warning, info) with line numbers, then **Replace model** loads the result. It also reads a Perform-3D model; see [Perform-3D import](/docs/files/perform3d-import).
 
 ## Export
 
