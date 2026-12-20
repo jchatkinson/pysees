@@ -11,7 +11,15 @@ Use it for large models, long time histories and suites of ground motions.
 
 ## Setting up the companion
 
-Download the archive for your computer from the [releases page](https://github.com/jchatkinson/pysees/releases) (the `pysees-mcp-v…` releases: Linux, macOS on Apple silicon, Windows). It holds `pysees-mcp` and the Carapace program of the Studio's release, side by side. Start the companion from that folder:
+If you use Claude Desktop with the PySees extension, there is nothing to set up: the extension runs the companion and includes Carapace (see [Connect an AI](/docs/getting-started/connect-an-ai#installing)).
+
+Otherwise install pysees-mcp and the Carapace program of the Studio's release with one line (`irm https://pysees.app/install-mcp.ps1 | iex` in Windows PowerShell), and run it again to update:
+
+```bash
+curl -fsSL https://pysees.app/install-mcp.sh | sh
+```
+
+Or download the archive for your computer from the [releases page](https://github.com/jchatkinson/pysees/releases) (the `pysees-mcp-v…` releases: Linux, macOS on Apple silicon, Windows). Start the companion from its folder (`~/.local/share/pysees-mcp`, or `%LOCALAPPDATA%\pysees-mcp` on Windows):
 
 ```bash
 ./pysees-mcp
@@ -23,7 +31,7 @@ It prints a pairing link. Open it in the browser where PySees runs and allow the
 
 | Option | Effect |
 |---|---|
-| `--carapace <path>` | The Carapace program (else `PYSEES_CARAPACE`, else `carapace` beside `pysees-mcp`, else on the `PATH`) |
+| `--carapace <path>` | The Carapace program (else `PYSEES_CARAPACE`, else `carapace` beside `pysees-mcp` or in the extension, else on the `PATH`); `~` and `%VAR%` are expanded |
 | `--root <dir>` | Where run folders go (default `Documents/PySees`) |
 | `--max-runs <n>` | How many runs go at once; the rest wait in a queue |
 

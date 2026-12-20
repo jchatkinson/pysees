@@ -3,7 +3,8 @@
 // the results store in store/. Runs are `carapace run --store store --progress` children, detached so they outlive the companion
 // (and Ctrl+C on it); cancel writes `cancel` on their stdin.
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { mkdir, readdir, readFile, rm, stat, writeFile, rename, realpath } from 'node:fs/promises'
 import { basename, delimiter, dirname, join, resolve, sep } from 'node:path'
 import type { CarapaceBinary, NativeRun, RunStartParams } from '../../src/app/lib/companion/protocol.ts'
@@ -13,15 +14,37 @@ export const STORE_FILES = ['manifest.json', 'steps.dat', 'frames.dat', 'frames.
 export const RUN_FILES = ['pysees.json', 'project.pysees.py']
 const RUN_ID = /^[A-Za-z0-9_.-]{1,80}$/
 
-/** Finds the Carapace binary: `--carapace`, `PYSEES_CARAPACE`, then `carapace` on PATH, then `fallbacks` (dev: other likely places). */
+/** A path as a user types it in a setting: `~`, `%VAR%` (Windows) and `$VAR` / `${VAR}` expanded, surrounding quotes dropped. */
+export function expandPath(p: string): string {
+  return p.trim().replace(/^"(.*)"$/, '$1')
+    .replace(/^~(?=$|[\\/])/, homedir())
+    .replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (m, v) => process.env[v] ?? process.env[Object.keys(process.env).find((k) => k.toUpperCase() === v.toUpperCase()) ?? ''] ?? m)
+    .replace(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g, (m, v) => process.env[v] ?? m)
+}
+
+/** The Carapace a Claude Desktop extension carries: `server/carapace/<platform>-<arch>/` beside the bundled script. */
+export function bundledCarapace(script = process.argv[1]): string | null {
+  if (!script) return null
+  const path = join(dirname(script), 'carapace', `${process.platform}-${process.arch}`, process.platform === 'win32' ? 'carapace.exe' : 'carapace')
+  if (!existsSync(path)) return null
+  // An extension unpacked without file modes leaves it unrunnable.
+  if (process.platform !== 'win32') { try { accessSync(path, constants.X_OK) } catch { try { chmodSync(path, 0o755) } catch { /* reported when it fails to run */ } } }
+  return path
+}
+
+/** Finds the Carapace binary: `--carapace`, `PYSEES_CARAPACE`, then the one beside pysees-mcp (release archive) or in the extension, then
+ * `carapace` on PATH, then `fallbacks` (dev: other likely places). */
 export function findCarapace(flag?: string, fallbacks: string[] = []): string | null {
   // An MCP bundle's optional setting may arrive empty or unsubstituted: either means none.
-  const env = process.env.PYSEES_CARAPACE, explicit = flag ?? (env && !env.includes('${') ? env : undefined)
-  if (explicit) return existsSync(explicit) ? resolve(explicit) : null
+  const env = process.env.PYSEES_CARAPACE, explicit = flag ?? (env?.trim() && !env.includes('${user_config') ? env : undefined)
+  if (explicit) { const p = expandPath(explicit); return existsSync(p) ? resolve(p) : null }
   const names = process.platform === 'win32' ? ['carapace.exe'] : ['carapace']
   // A release zip ships carapace beside the pysees-mcp executable (a single executable's execPath is itself).
   const own = basename(process.execPath).toLowerCase().startsWith('pysees-mcp') ? [dirname(process.execPath)] : []
-  for (const dir of [...own, ...(process.env.PATH ?? '').split(delimiter)]) for (const n of names) if (dir && existsSync(join(dir, n))) return join(dir, n)
+  for (const dir of own) for (const n of names) if (existsSync(join(dir, n))) return join(dir, n)
+  const bundled = bundledCarapace()
+  if (bundled) return bundled
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) for (const n of names) if (dir && existsSync(join(dir, n))) return join(dir, n)
   return fallbacks.find((f) => existsSync(f)) ?? null
 }
 

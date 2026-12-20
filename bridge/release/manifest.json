@@ -4,8 +4,10 @@
   "display_name": "PySees",
   "version": "0.0.0",
   "description": "Build, run and check structural models in PySees Studio from Claude: the model in your browser tab, analysis in Carapace.",
-  "long_description": "Connects Claude to PySees Studio open in your browser. Claude reads and edits the model (OpenSeesPy commands, frames, areas, stud walls, joist floors, loads), sets up and runs analyses, reads displacements, reactions, member forces, modes and section cuts, and looks at the model and its results through screenshots. Every change is an undo step in the Studio, and the Studio asks before an agent first works on a project. Native runs need the Carapace command line program (set its path below, or put it on PATH).",
-  "author": { "name": "PySees" },
+  "long_description": "Connects Claude to PySees Studio open in your browser. Claude reads and edits the model (OpenSeesPy commands, frames, areas, stud walls, joist floors, loads), sets up and runs analyses, reads displacements, reactions, member forces, modes and section cuts, and looks at the model and its results through screenshots. Every change is an undo step in the Studio. Native runs (all cores, results on your disk) use the Carapace program included in this extension.",
+  "author": {
+    "name": "PySees"
+  },
   "homepage": "https://pysees.app",
   "documentation": "https://pysees.app/docs/getting-started/connect-an-ai",
   "license": "Proprietary",
@@ -14,14 +16,39 @@
     "entry_point": "server/pysees-mcp.cjs",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/server/pysees-mcp.cjs", "mcp"],
-      "env": { "PYSEES_CARAPACE": "${user_config.carapace}", "PYSEES_ROOT": "${user_config.runs}" }
+      "args": [
+        "${__dirname}/server/pysees-mcp.cjs",
+        "mcp"
+      ],
+      "env": {
+        "PYSEES_CARAPACE": "${user_config.carapace}",
+        "PYSEES_ROOT": "${user_config.runs}"
+      }
     }
   },
   "user_config": {
-    "carapace": { "type": "file", "title": "Carapace program (optional)", "description": "The carapace executable from the pysees-mcp download, for native runs. Leave empty to run analyses in the browser only.", "required": false },
-    "runs": { "type": "directory", "title": "Run folder (optional)", "description": "Where native runs write their results (one folder per run). Leave empty for Documents/PySees.", "required": false }
+    "carapace": {
+      "type": "file",
+      "title": "Carapace program (optional override)",
+      "description": "Leave empty: the extension includes Carapace. Set only to use another Carapace program.",
+      "required": false
+    },
+    "runs": {
+      "type": "directory",
+      "title": "Run folder (optional)",
+      "description": "Where native runs write their results (one folder per run). Leave empty for Documents/PySees.",
+      "required": false
+    }
   },
   "tools_generated": true,
-  "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=24.0.0" } }
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=24.0.0"
+    }
+  }
 }

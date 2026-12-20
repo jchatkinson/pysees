@@ -22,9 +22,11 @@ export interface CompanionState {
   error: string | null
   /** A pairing link was opened: the port waiting for the user's yes. */
   pairOffer: { port: number; token: string } | null
+  /** The newest pysees-mcp release, once checked (`latest.ts`). */
+  latest: string | null
 }
 
-export const useCompanion = create<CompanionState>(() => ({ status: 'off', port: null, info: null, runs: [], error: null, pairOffer: null }))
+export const useCompanion = create<CompanionState>(() => ({ status: 'off', port: null, info: null, runs: [], error: null, pairOffer: null, latest: null }))
 
 /** Whether native runs can use this companion's Carapace: the same release as the bundled wasm, or with both dev builds, the same engine
  * and store versions. Null when they can, else why not. */
@@ -78,6 +80,7 @@ function connect(port: number, token: string) {
       if ((info.channel ?? 'release') !== TAB_CHANNEL) { forget(); useCompanion.setState({ error: wrongChannel(port) }); return }
       const runs = await request<NativeRun[]>({ type: 'runs' } as never)
       useCompanion.setState({ status: 'paired', info, runs, error: null })
+      void import('./latest').then((l) => l.checkLatest())
       // Agent calls (MCP clients through the companion) run here on this tab's project.
       await sendTools()
     } catch (e) { useCompanion.setState({ status: 'unreachable', error: e instanceof Error ? e.message : String(e) }) }

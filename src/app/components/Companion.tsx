@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/pop
 import { useAppStore } from '@/app/store/useAppStore'
 import { acceptPairing, declinePairing, engineMismatch, forget, startCompanionClient, useCompanion } from '@/app/lib/companion/client'
 import { setAgentPrefs, useAgent } from '@/app/lib/llm/agentState'
+import { INSTALL_PS1, INSTALL_SH, MCPB_URL, updateNotice } from '@/app/lib/companion/latest'
 
 /** Asks once before pairing with the companion a `#pair=` link pointed at (which also lets the AI clients connected to it work, unless
  * the user asks to be asked per client), and connects to a paired one on load. The dev Studio pairs without asking. */
@@ -47,11 +48,11 @@ export function CompanionPairing() {
 
 /** Status bar: the companion's state, with its engine, folder and a way to forget it. Hidden until one was paired. */
 export function CompanionStatus() {
-  const { status, info, port, error, runs } = useCompanion()
+  const { status, info, port, error, runs, latest } = useCompanion()
   if (status === 'off') return null
-  const mismatch = engineMismatch(info)
+  const mismatch = engineMismatch(info), update = updateNotice(info?.version, latest)
   const running = runs.filter((r) => r.status === 'running' || r.status === 'queued').length
-  const dot = status === 'paired' ? (mismatch ? 'bg-amber-500' : 'bg-emerald-500') : status === 'connecting' ? 'bg-muted-foreground' : 'bg-destructive'
+  const dot = status === 'paired' ? (mismatch || update ? 'bg-amber-500' : 'bg-emerald-500') : status === 'connecting' ? 'bg-muted-foreground' : 'bg-destructive'
   return (
     <Popover>
       <PopoverTrigger render={<button className="flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-accent" aria-label="Native runs companion" />}>
@@ -66,6 +67,13 @@ export function CompanionStatus() {
         </p>
         {info?.carapace && <p className="text-muted-foreground break-all">Carapace {info.carapace.release ?? `development build ${info.carapace.commit?.slice(0, 7) ?? ''}${info.carapace.dirty ? ' (uncommitted changes)' : ''}`}: {info.carapace.path}</p>}
         {mismatch && status === 'paired' && <p className="text-amber-600">{mismatch}</p>}
+        {update && (
+          <div className="space-y-1 text-amber-600">
+            <p>{update} Claude Desktop: <a className="underline" href={MCPB_URL}>download pysees.mcpb</a> and open it. Otherwise run:</p>
+            <code className="block break-all text-foreground">{INSTALL_SH}</code>
+            <p>Windows PowerShell: <code className="break-all text-foreground">{INSTALL_PS1}</code></p>
+          </div>
+        )}
         {info && <p className="text-muted-foreground break-all">Runs in {info.root} · {info.cores} cores · {info.maxRuns} run(s) at a time</p>}
         <Button size="sm" variant="outline" onClick={() => forget()}><Unplug className="size-3.5" />Forget this companion</Button>
       </PopoverContent>

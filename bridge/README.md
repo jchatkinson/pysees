@@ -51,6 +51,9 @@ Install and update: `public/install-mcp.sh` (`curl -fsSL https://pysees.app/inst
 
 Release: tag `pysees-mcp-vX.Y.Z` (matching `package.json`) and `.github/workflows/release-mcp.yml` builds `bridge/release/build.sh sea` on each
 platform (Node ≥ 25.5 `--build-sea`), zips it with the Carapace CLI of the bundled wasm's release, builds `pysees.mcpb`
-(`bridge/release/manifest.json`) and publishes them. The bundled wasm must be a Carapace release.
+(`bridge/release/manifest.json`, with that Carapace CLI for every platform in `server/carapace/<platform>-<arch>/`, which `findCarapace`
+uses unless the extension's setting overrides it) and publishes them. `pysees.app/download/pysees.mcpb` (`public/_redirects`) is the newest
+release's extension; while a released companion is paired, the Studio checks GitHub's release list once a day (`lib/companion/latest.ts`)
+and says when a newer pysees-mcp exists (Native popover, `status` warnings). The bundled wasm must be a Carapace release.
 
 Tests: `npx vitest run bridge` (against `test/fake-carapace.mjs`).

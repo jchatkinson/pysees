@@ -24,3 +24,15 @@ describe('engine match', () => {
     }
   })
 })
+
+describe('update notice', () => {
+  it('compares versions numerically', async () => {
+    const { older, updateNotice } = await import('./latest')
+    expect(older('0.1.9', '0.1.10')).toBe(true)
+    expect(older('0.2.0', '0.1.10')).toBe(false)
+    expect(older('0.1.1', '0.1.1')).toBe(false)
+    expect(updateNotice('0.1.1', '0.1.2')).toMatch(/0\.1\.2 is available/)
+    expect(updateNotice('0.1.2', '0.1.2')).toBeNull()
+    expect(updateNotice(undefined, '0.1.2')).toBeNull()
+  })
+})

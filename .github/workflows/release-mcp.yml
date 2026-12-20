@@ -44,6 +44,8 @@ jobs:
         with: { name: '${{ matrix.name }}', path: "dist/pysees-mcp-*.tar.gz\ndist/pysees-mcp-*.zip", if-no-files-found: error }
   mcpb:
     runs-on: ubuntu-latest
+    # The extension carries each platform's Carapace CLI (downloaded with gh from the wasm's release).
+    env: { GH_TOKEN: '${{ github.token }}' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -62,4 +64,4 @@ jobs:
       - run: cd out && sha256sum * > SHA256SUMS
       - run: |
           gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --title "pysees-mcp ${GITHUB_REF_NAME#pysees-mcp-v}" \
-            --notes "pysees-mcp: native runs and AI agents for PySees Studio. Download the archive for your computer (it holds pysees-mcp and Carapace), or pysees.mcpb for Claude Desktop. See https://pysees.app/docs/getting-started/connect-an-ai."
+            --notes "pysees-mcp: native runs and AI agents for PySees Studio. Claude Desktop: download pysees.mcpb and open it (it includes Carapace). Otherwise run the one-line installer, or download the archive for your computer (pysees-mcp and Carapace). See https://pysees.app/docs/getting-started/connect-an-ai."

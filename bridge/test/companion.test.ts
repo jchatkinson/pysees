@@ -1,10 +1,10 @@
 /// <reference types="node" />
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startCompanion, type Companion } from '../src/companion.ts'
-import { STORE_FILES } from '../src/runner.ts'
+import { bundledCarapace, expandPath, STORE_FILES } from '../src/runner.ts'
 import { STORE_FILES as APP_STORE_FILES } from '@/app/lib/resultsStore/reader.ts'
 import { portChannel, type ControlMessage, type NativeRun } from '@/app/lib/companion/protocol.ts'
 
@@ -156,5 +156,28 @@ describe('channels', () => {
   it('port ranges do not overlap', () => {
     expect(portChannel(47610)).toBe('release'); expect(portChannel(47619)).toBe('release')
     expect(portChannel(47620)).toBe('dev'); expect(portChannel(47629)).toBe('dev'); expect(portChannel(47630)).toBeNull()
+  })
+})
+
+describe('finding Carapace', () => {
+  it('expands ~, %VAR% and $VAR in a typed path', () => {
+    process.env.PYSEES_TEST_DIR = '/opt/x'
+    expect(expandPath('%PYSEES_TEST_DIR%/carapace')).toBe('/opt/x/carapace')
+    expect(expandPath('%pysees_test_dir%/carapace')).toBe('/opt/x/carapace')
+    expect(expandPath('"${PYSEES_TEST_DIR}/carapace"')).toBe('/opt/x/carapace')
+    expect(expandPath('~/carapace')).toBe(join(homedir(), 'carapace'))
+    expect(expandPath('%NOT_SET_HERE%/c')).toBe('%NOT_SET_HERE%/c')
+  })
+
+  it("uses the extension's own Carapace for this platform, made runnable", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pysees-ext-')), sub = join(dir, 'carapace', `${process.platform}-${process.arch}`)
+    mkdirSync(sub, { recursive: true })
+    const exe = join(sub, process.platform === 'win32' ? 'carapace.exe' : 'carapace')
+    writeFileSync(exe, '', { mode: 0o644 })
+    try {
+      expect(bundledCarapace(join(dir, 'pysees-mcp.cjs'))).toBe(exe)
+      if (process.platform !== 'win32') expect(statSync(exe).mode & 0o111).not.toBe(0)
+      expect(bundledCarapace(join(tmpdir(), 'elsewhere', 'pysees-mcp.cjs'))).toBeNull()
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })

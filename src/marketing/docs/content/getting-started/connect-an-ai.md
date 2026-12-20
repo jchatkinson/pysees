@@ -11,7 +11,15 @@ The agent connects through **pysees-mcp**, the same companion program that does 
 
 ## Installing
 
-The quickest way to install pysees-mcp, and to update it later, is one line in a terminal. It downloads the newest release (pysees-mcp with the Carapace it runs), checks it against the release's checksums and puts both in one folder (`~/.local/share/pysees-mcp`, or `%LOCALAPPDATA%\pysees-mcp` on Windows):
+### Claude Desktop
+
+**[Download pysees.mcpb](https://pysees.app/download/pysees.mcpb)**, then open the file: Claude Desktop asks to install the PySees extension. That's all: it includes Carapace for native runs, so there is nothing to set. To update, do the same again with the newest file (while pysees-mcp is paired, the Studio checks GitHub's list of releases once a day and tells you when there is one).
+
+If opening the file does nothing, use **Settings › Extensions › Advanced settings › Install Extension…** in Claude Desktop and pick it there.
+
+### Claude Code and other clients
+
+One line in a terminal installs pysees-mcp with the Carapace it runs, and updates them later. It downloads the newest release, checks it against the release's checksums and puts both in one folder (`~/.local/share/pysees-mcp`, or `%LOCALAPPDATA%\pysees-mcp` on Windows):
 
 ```bash
 curl -fsSL https://pysees.app/install-mcp.sh | sh
@@ -23,14 +31,9 @@ On Windows, in PowerShell:
 irm https://pysees.app/install-mcp.ps1 | iex
 ```
 
-Run it again whenever a new version comes out; it says so when you already have the newest. It also saves `pysees.mcpb` in that folder: open it to update the Claude Desktop extension.
+Run it again whenever a new version comes out; it says so when you already have the newest. Or download the archive for your computer from the [releases page](https://github.com/jchatkinson/pysees/releases) (the `pysees-mcp-v…` releases); keep `pysees-mcp` and `carapace` in the same folder.
 
-Or download pysees-mcp yourself from the [releases page](https://github.com/jchatkinson/pysees/releases) (the `pysees-mcp-v…` releases):
-
-- **Claude Desktop:** download `pysees.mcpb` and open it; Claude Desktop installs it as an extension. For native runs, set **Carapace program** in the extension's settings to the `carapace` program from the archive below.
-- **Any other client:** download the archive for your computer. It holds `pysees-mcp` and `carapace`; keep them in the same folder.
-
-Then register `pysees-mcp mcp` with your client. In Claude Code:
+Then register `pysees-mcp mcp` with your client, once (updates need nothing more). In Claude Code:
 
 ```bash
 claude mcp add pysees -- /path/to/pysees-mcp mcp

@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import { startCompanion, VERSION } from './companion.ts'
 import { remoteAgent, serveMcp } from './mcp.ts'
 import { configDir, devBuild, devPairFile } from './paths.ts'
-import { carapaceVersion, findCarapace } from './runner.ts'
+import { carapaceVersion, expandPath, findCarapace } from './runner.ts'
 import { channelFirstPort, PORT_COUNT, PROTOCOL_VERSION, type Channel, type WhoAmI } from '../../src/app/lib/companion/protocol.ts'
 import WASM_BUILD from '../../src/app/carapace/wasm/build-info.json' with { type: 'json' }
 
@@ -75,13 +75,13 @@ function devCarapaceFallbacks(): string[] {
 }
 
 /** A path from the environment; an extension's unset setting arrives as its literal `${user_config.…}` template, or empty. */
-const envPath = (name: string) => { const v = process.env[name]?.trim(); return v && !v.includes('${') ? v : undefined }
+const envPath = (name: string) => { const v = process.env[name]?.trim(); return v && !v.includes('${user_config') ? expandPath(v) : undefined }
 
 function companionOptions() {
   const dev = channel === 'dev'
   return {
     dev, channel, build, origins: [...(dev ? DEV_STUDIOS : [STUDIO]), ...(arg('--origin') ? [arg('--origin')!] : [])],
-    root: arg('--root') ?? envPath('PYSEES_ROOT') ?? join(homedir(), 'Documents', dev ? 'PySees-dev' : 'PySees'),
+    root: (arg('--root') ? expandPath(arg('--root')!) : undefined) ?? envPath('PYSEES_ROOT') ?? join(homedir(), 'Documents', dev ? 'PySees-dev' : 'PySees'),
     carapace: arg('--carapace'), ...(dev ? { carapaceFallbacks: devCarapaceFallbacks(), pairFile: devPairFile() } : {}),
   }
 }
