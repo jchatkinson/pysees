@@ -4,6 +4,7 @@ import { StoreReader } from '@/app/lib/resultsStore/reader'
 import { CompanionData, CompanionSource } from '@/app/lib/resultsStore/companionSource'
 import { companionRunId, isNative } from '@/app/lib/companion/ids'
 import { StoreRun, type PyseesRunInfo } from '@/app/lib/resultsStore/storeRun'
+import { historyFromSteps } from '@/app/lib/carapace/runProgress'
 
 /** The results worker: reads runs' results stores from OPFS (`lib/resultsStore/`) and answers the main thread's queries as
  * PySees' dense step rows (`StoreRun`). Runs still being written are reread as they grow. */
@@ -122,6 +123,7 @@ async function handle(request: StorageRequest): Promise<StorageReply> {
       const range = request.firstSample === undefined || request.lastSample === undefined ? undefined : { first: request.firstSample, last: request.lastSample }
       return { type: 'queryRunExtentsResult', requestId, runId, extents: run ? await run.extents(range, request.kinds) : { disp: {}, vel: {}, accel: {}, reaction: {}, force: {}, shell: {}, studWall: {}, joistFloor: {} } }
     }
+    case 'queryConvergence': return { type: 'queryConvergenceResult', requestId, runId, points: run ? historyFromSteps(await run.reader.steps()) : [] }
     case 'queryStageEnds': return { type: 'queryStageEndsResult', requestId, runId, ends: run ? await run.stageEnds(request.stageIndex) : null }
     case 'queryModal': return { type: 'queryModalResult', requestId, runId, ...(run ? await run.modal() : { nodeTags: [], stages: [] }) }
     case 'queryJointDisplacements': return { type: 'queryJointDisplacementsResult', requestId, runId, ...(run ? await run.jointDisplacements(request.kind) : { recorders: [], rows: [], stepsShown: 0 }) }

@@ -59,6 +59,22 @@ export function nextProgress(p: RunProgress, record: ProgressRecord): RunProgres
   return { ...p, record, rate, history }
 }
 
+/** A run's convergence history rebuilt from its step table (`steps.dat`), for a run followed after it started: about `points` points,
+ * each the mean and most iterations and the cutbacks of a run of consecutive steps. Samples without a step (a stage's initial state, a
+ * modal stage) are left out. */
+export function historyFromSteps(t: { count: number; iterations: Uint16Array; retries: Uint16Array; elapsed: Float32Array; flags: Uint32Array }, points = 300): ProgressPoint[] {
+  const out: ProgressPoint[] = []
+  const per = Math.max(1, Math.ceil(t.count / points))
+  let n = 0, sum = 0, max = 0, cut = 0, steps = 0
+  for (let i = 0; i < t.count; i++) {
+    if (t.iterations[i] === 0 || (t.flags[i] & 4) !== 0) continue
+    steps++; n++; sum += t.iterations[i]; max = Math.max(max, t.iterations[i]); cut += t.retries[i]
+    if (n === per) { out.push({ elapsed: t.elapsed[i], steps, iterations: sum / n, maxIterations: max, cutbacks: cut }); n = sum = max = cut = 0 }
+  }
+  if (n) { const last = t.elapsed[t.count - 1]; out.push({ elapsed: last, steps, iterations: sum / n, maxIterations: max, cutbacks: cut }) }
+  return out
+}
+
 /** Steps done and planned over the whole run. Stages before the current one count as done (a stage that stopped early on a
  * criterion counts its planned steps). */
 export function runSteps(p: RunProgress): { done: number; total: number } {

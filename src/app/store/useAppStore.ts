@@ -15,7 +15,7 @@ import { previewDeleteEntity, type ModelDeletableKind } from '@/app/lib/modelWri
 import { runMaterialPreview as runCarapaceMaterialPreview } from '@/app/lib/carapace/materialPreview'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carapaceWorkerClient'
-import { deleteRun, getRunLayout, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { deleteRun, getRunLayout, queryConvergence, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
 import { companion, engineMismatch, isNative, nativeId, useCompanion } from '@/app/lib/companion/client'
 import { inputHash, runInfoFor } from '@/app/lib/resultsStore/runInfo'
 import type { ProgressRecord, StagePlan } from '@/app/lib/carapace/runProgress'
@@ -618,6 +618,8 @@ export const useAppStore = create<AppStore>((set, get) => {
       plan = input ? stagePlan(input) : []
     }
     set((s) => ({ carapaceRun: { status: 'running', diagnostics, result: null, error: null, progress: emptyProgress(plan), runId: id, engine: 'native' }, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
+    // A run started earlier: its convergence so far, from its step table, ahead of the live records.
+    if (!from.plan) void queryConvergence(id).then(({ points }) => set((s) => (s.carapaceRun.runId === id && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: { ...s.carapaceRun.progress, history: [...points, ...s.carapaceRun.progress.history] } } } : {}))).catch(() => {})
     const mine = () => get().carapaceRun.runId === id
     const unwatch = companion.watch(runId, (record) => set((s) => (mine() && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record as ProgressRecord) } } : {})))
     let unstatus = () => {}

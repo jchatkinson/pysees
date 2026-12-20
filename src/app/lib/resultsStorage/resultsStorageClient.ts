@@ -114,6 +114,11 @@ export function queryStageEnds(runId: string, stageIndex: number) {
   return send<Extract<StorageReply, { type: 'queryStageEndsResult' }>>({ type: 'queryStageEnds', requestId: nextRequestId(), runId, stageIndex })
 }
 
+/** A run's convergence history so far, from its step table. */
+export function queryConvergence(runId: string) {
+  return send<Extract<StorageReply, { type: 'queryConvergenceResult' }>>({ type: 'queryConvergence', requestId: nextRequestId(), runId })
+}
+
 /** A text file next to a run's store (`project.pysees.py`), browser or native. */
 export function runText(runId: string, file: string) {
   return send<Extract<StorageReply, { type: 'runTextResult' }>>({ type: 'runText', requestId: nextRequestId(), runId, file })

@@ -3,6 +3,7 @@
 // `compileInputV1`'s recorder plans describe (`RecorderMetadata.columnOffset`).
 
 import type { ModalStageResult } from '@/app/carapace/wasm/carapace_wasm'
+import type { ProgressPoint } from '@/app/lib/carapace/runProgress'
 
 export type { ModalStageResult }
 
@@ -126,6 +127,8 @@ export type StorageRequest =
   | { type: 'openFolder'; requestId: string; runId: string; files: File[]; info: unknown }
   /** Opens the companion's data socket (a one-time ticket from the tab's control connection) for native runs (`native:<id>`). */
   | { type: 'companion'; requestId: string; port: number; ticket: string }
+  /** The run's convergence history so far, from its step table (`historyFromSteps`). */
+  | { type: 'queryConvergence'; requestId: string; runId: string }
   /** A text file next to a run's store (`project.pysees.py`), or null. */
   | { type: 'runText'; requestId: string; runId: string; file: string }
 
@@ -151,4 +154,5 @@ export type StorageReply =
   | { type: 'openFolderResult'; requestId: string; runId: string; run: RunMetadata }
   | { type: 'companionAck'; requestId: string }
   | { type: 'runTextResult'; requestId: string; runId: string; text: string | null }
+  | { type: 'queryConvergenceResult'; requestId: string; runId: string; points: ProgressPoint[] }
   | { type: 'storageError'; requestId: string; runId: string; detail: string }
