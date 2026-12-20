@@ -337,10 +337,13 @@ Sample model (13,136 nodes after import), gravity + eigen in Carapace in about 5
 |---|---|---|---|
 | Perform-3D (M000) | 4.61 s | 3.77 s | 2.72 s |
 | Interim elastic shells (phase 1) | 2.91 s | 2.71 s | 1.91 s |
-| Fiber walls, hinges, staged outriggers | 4.27 s | 3.43 s | 3.01 s |
+| Fiber walls, hinges, staged outriggers (I22/I33 swapped) | 4.27 s | 3.43 s | 3.01 s |
+| Same, I22 → `Iy`, I33 → `Iz` (2026-12-19) | 4.73 s | 3.71 s | 2.60 s |
 
-The translational periods are 7–9% short and torsion 10% long. Not yet traced; candidates: slab and diaphragm stiffness
-(ESLB through `Ep_modifier`), the frame-axis and hinge-axis assumptions, and end-zone stiffness.
+Frames had Perform's I22 and I33 swapped (a slab equivalent beam's lateral inertia was its vertical bending stiffness), which made
+the slab-column frames 7–9% too stiff and torsion 10% too flexible. With it fixed the periods are within 3% translationally (+2.7%,
+−1.7%) and 4.4% short in torsion. Remaining candidates: slab and diaphragm stiffness (ESLB through `Ep_modifier`), the hinge-axis
+assumptions, and end-zone stiffness.
 
 On the 11-node fixture, Carapace's `FiberWall` and OpenSees' `MVLEM_3D` export differ by a factor of about 2 in the first
 eigenvalue: one coarse panel per wall, constant curvature at mid-height against MVLEM's rotation centre at 0.4 h, and
