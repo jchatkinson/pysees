@@ -427,6 +427,8 @@ function applyOpResult(s: AppStore, label: string, history: HistoryPolicy, r: Op
       resultsView: d ? { ...DEFAULT_RESULTS_VIEW, ...keepKeys<ResultsView>(d.resultsView, RESULTS_PREF_KEYS) } : DEFAULT_RESULTS_VIEW,
       plotView: d ? { ...DEFAULT_PLOT_VIEW, ...keepKeys<PlotView>(d.plotView, PLOT_PREF_KEYS) } : DEFAULT_PLOT_VIEW,
       selectedModelEntity: null, selectedAnalysisIndex: null, analysisInsertionIndex: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null,
+      // A new project (import, open, template) is framed: the camera still looks at the old one.
+      viewportAction: { kind: 'fit', token: (s.viewportAction?.token ?? 0) + 1 },
       viewFilter: d?.viewFilter ?? EMPTY_VIEW_FILTER,
       runOptions: d?.runOptions ?? DEFAULT_RUN_OPTIONS,
       activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, areaTemplate: null, wallTemplate: null, floorTemplate: null, nodePickMode: 'none', pendingNodePick: null,
