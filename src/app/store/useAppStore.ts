@@ -944,7 +944,7 @@ useAppStore.subscribe((s, prev) => {
   // A project opened from the run list shows its run once it has replaced the current one (or not at all if the preview was cancelled).
   if (s.pendingRun && s.model === prev.model && prev.importPreview && !s.importPreview) { useAppStore.setState({ pendingRun: null }); return }
   if (s.model === prev.model && s.analysisHistory === prev.analysisHistory) return
-  if (s.pendingRun) { const run = s.pendingRun; useAppStore.setState({ pendingRun: null }); s.showRun(run); return }
+  if (s.pendingRun) { const run = s.pendingRun; useAppStore.setState({ pendingRun: null }); s.showRun(run); s.requestViewportAction('fit'); return }
   // A native run goes on (it is in the run list); a browser run would describe a model that no longer exists.
   if (s.carapaceRun.engine === 'native' && detachNative) detachNative()
   else if (s.carapaceRun.status === 'running' || s.carapaceRun.status === 'compiling') s.cancelCarapaceRun()
