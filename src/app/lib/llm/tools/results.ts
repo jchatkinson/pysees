@@ -2,11 +2,25 @@ import type { CaseInfo } from '@/app/lib/resultsStorage/stepFrames'
 import type { RecorderKind } from '@/app/types/resultsStorage'
 import { S, TARGET_SCHEMA, fail, page, r6, resolveTarget, targetNodes, unitsOf } from '../args'
 import type { Host, RunResults, ToolDef } from '../types'
+import type { ComboSet } from '@/app/types/combos'
+import { resolveComboPick } from '@/app/types/combos'
+import { pickRow } from '@/app/lib/resultsStorage/useResultFrame'
 
 const CASE_ARGS = {
   case: S.str('Case (stage id from analysis or results_summary); default the last case with steps'),
   step: S.int('Step within the case, 0-based; negative counts from the end (default -1, the last)'),
   caseOnly: S.bool('A static case\'s change over its stage instead of the running total'),
+  combo: S.str('A load combination by name (combos lists them), or an envelope as "name:max" / "name:min", instead of case and step'),
+}
+
+/** A combination or envelope side by name, as the results views key it. */
+export function comboKey(set: ComboSet, name: string): string {
+  const [n, side] = name.split(/:(?=max$|min$)/)
+  const c = set.combos.find((x) => x.name.toLowerCase() === n.toLowerCase())
+  if (c) return `c${c.id}${side ? `:${side}` : ''}`
+  const e = set.envelopes.find((x) => x.name.toLowerCase() === n.toLowerCase())
+  if (e) return `e${e.id}:${side ?? 'max'}`
+  return fail(`No combination or envelope "${n}"; combos lists them.`)
 }
 
 export async function resultsOf(h: Host): Promise<{ res: RunResults; stale: boolean }> {
@@ -16,8 +30,14 @@ export async function resultsOf(h: Host): Promise<{ res: RunResults; stale: bool
 }
 
 /** The case and step a results call reads, and the row there. */
-export async function frameAt(res: RunResults, a: { case?: string; step?: number; caseOnly?: boolean }) {
+export async function frameAt(res: RunResults, a: { case?: string; step?: number; caseOnly?: boolean; combo?: string }, set?: ComboSet) {
   const cases = await res.cases()
+  if (a.combo && set) {
+    const pick = resolveComboPick(comboKey(set, a.combo), set) ?? fail(`No combination ${a.combo}.`)
+    const row = await pickRow(res, pick) ?? fail(`${a.combo} has no static cases in this run.`)
+    const last = cases[cases.length - 1]
+    return { c: { ...last, stageId: `combo ${a.combo}`, kind: 'combination' }, step: 0, steps: 1, row, pseudoTime: 1, caseOnly: false }
+  }
   if (!cases.length) fail('This run has no static or time-history steps (modal only: use modes).')
   const c: CaseInfo = a.case ? cases.find((x) => x.stageId === a.case) ?? fail(`No case ${a.case} with steps; cases: ${cases.map((x) => x.stageId).join(', ')}.`) : cases[cases.length - 1]
   const k = a.step === undefined ? c.count - 1 : a.step < 0 ? c.count + a.step : a.step
@@ -63,7 +83,7 @@ export const RESULTS_TOOLS: ToolDef<any>[] = [
       const out: Record<string, unknown> = { runId: res.runId, units: unitsOf(m), cases: list, ...(stale ? { warning: 'The model changed since this run: results are stale.' } : {}) }
       if (modal.stages.length) out.modes = modal.stages.map((s) => ({ case: s.stageId, first: s.modes.slice(0, 6).map((md, i) => ({ mode: i + 1, period: r6((2 * Math.PI) / md.frequency), massRatio: md.massRatio.map(r6) })) }))
       if (cases.length) {
-        const f = await frameAt(res, a)
+        const f = await frameAt(res, a, h.project().report.comboSet)
         out.at = where(f)
         out.maxDisplacement = peaks(res, f.row, 'disp')
         if (res.layout.columns.reaction.size) out.reactionSum = sums(res, f.row, 'reaction')
@@ -80,7 +100,7 @@ export const RESULTS_TOOLS: ToolDef<any>[] = [
     input: S.obj({ target: TARGET_SCHEMA, top: S.int('Only the n nodes that move most'), ...CASE_ARGS, page: S.int(), pageSize: S.int() }),
     run: async (a, h) => {
       const { res, stale } = await resultsOf(h)
-      const f = await frameAt(res, a), m = res.model, ndm = m.config?.ndm ?? 3
+      const f = await frameAt(res, a, h.project().report.comboSet), m = res.model, ndm = m.config?.ndm ?? 3
       const ids = a.target ? targetNodes(m, resolveTarget({ ...h.project(), model: m }, h.selection().scene, a.target)) : [...res.layout.columns.disp.keys()]
       let rows = ids.map((id) => ({ node: id, ...(valuesAt(res, f.row, 'disp', id) ?? {}) })).filter((r) => Object.keys(r).length > 1)
       const mag = (r: Record<string, number>) => Math.hypot(...Object.values(r).slice(1, 1 + ndm))
@@ -94,7 +114,7 @@ export const RESULTS_TOOLS: ToolDef<any>[] = [
     input: S.obj({ target: TARGET_SCHEMA, ...CASE_ARGS, page: S.int(), pageSize: S.int() }),
     run: async (a, h) => {
       const { res, stale } = await resultsOf(h)
-      const f = await frameAt(res, a), m = res.model
+      const f = await frameAt(res, a, h.project().report.comboSet), m = res.model
       const only = a.target ? new Set(targetNodes(m, resolveTarget({ ...h.project(), model: m }, h.selection().scene, a.target))) : null
       const rows = [...res.layout.columns.reaction.keys()].filter((id) => !only || only.has(id)).map((id) => ({ node: id, ...valuesAt(res, f.row, 'reaction', id) }))
       const sum: Record<string, number> = {}
@@ -108,7 +128,7 @@ export const RESULTS_TOOLS: ToolDef<any>[] = [
     input: S.obj({ target: TARGET_SCHEMA, top: S.int(), ...CASE_ARGS, page: S.int(), pageSize: S.int() }),
     run: async (a, h) => {
       const { res, stale } = await resultsOf(h)
-      const f = await frameAt(res, a), m = res.model
+      const f = await frameAt(res, a, h.project().report.comboSet), m = res.model
       const sel = a.target ? resolveTarget({ ...h.project(), model: m }, h.selection().scene, a.target) : null
       // Members split by the analysis model (meshOf) answer for the authored member they came from.
       const ids = sel ? [...res.layout.columns.force.keys()].filter((id) => sel.elements.includes(id) || sel.elements.includes(Number(m.elements.get(id)?.args.meshOf))) : [...res.layout.columns.force.keys()]

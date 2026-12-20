@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -25,7 +25,7 @@ async function tab(port: number) {
     const m = JSON.parse(String(e.data)) as ControlMessage
     if (m.type === 'reply') return pending.get(m.id)?.(m)
     pushed.push(m)
-    if (m.type === 'agentCall') void request({ type: 'agentResult', callId: m.callId, result: { content: [{ type: 'text', text: JSON.stringify({ name: m.name, args: m.args, client: m.client }) }] } })
+    if (m.type === 'agentCall') void request({ type: 'agentResult', callId: m.callId, result: { content: [{ type: 'text', text: JSON.stringify(m.name === 'report' ? { markdown: '# Report' } : { name: m.name, args: m.args, client: m.client }) }] } })
   }
   await new Promise<void>((ok) => { ws.onopen = () => ok() })
   await request({ type: 'hello', token: TOKEN, protocol: 1, studioVersion: 't' })
@@ -91,6 +91,21 @@ describe('MCP', () => {
     await until(() => m.notes.some((n) => n.method === 'notifications/tools/list_changed'))
     await m.rpc('tools/call', { name: 'open_studio', arguments: {} })
     expect(opened).toHaveLength(1)
+    t.ws.close()
+    await m.end()
+  })
+
+  it('reads a ground motion file and writes a saved report on this computer, not in the tab', async () => {
+    const t = await tab(c.port)
+    const m = mcpClient(async (client) => c.agent(client))
+    await m.rpc('initialize', { clientInfo: { name: 'X' } })
+    writeFileSync(join(dir, 'rec.at2'), 'NPTS= 2, DT= .01\n0.1 0.2\n')
+    const r = await m.rpc('tools/call', { name: 'ground_motion', arguments: { file: join(dir, 'rec.at2') } })
+    expect(JSON.parse(r.result.content[0].text).args.text).toMatch(/NPTS= 2/)
+    expect((await m.rpc('tools/call', { name: 'ground_motion', arguments: { file: join(dir, 'missing.at2') } })).result).toMatchObject({ isError: true })
+    const s = await m.rpc('tools/call', { name: 'report', arguments: { saveTo: join(dir, 'report.md') } })
+    expect(JSON.parse(s.result.content[0].text)).toMatchObject({ saved: join(dir, 'report.md'), bytes: 8 })
+    expect(readFileSync(join(dir, 'report.md'), 'utf8')).toBe('# Report')
     t.ws.close()
     await m.end()
   })

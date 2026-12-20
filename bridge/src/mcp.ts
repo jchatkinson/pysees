@@ -2,6 +2,9 @@
 // MCP over stdio (newline-delimited JSON-RPC 2.0), hand-written: initialize, ping, tools/list, tools/call, and tools/list_changed when the
 // tab's tools change. Every tool but open_studio runs in the Studio tab, through an AgentLink.
 import { spawn } from 'node:child_process'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { resolve } from 'node:path'
 import type { AgentLink } from './companion.ts'
 import { NO_TAB } from './companion.ts'
 import { PROTOCOL_VERSION, type AgentCallResult, type AgentMessage, type AgentTool } from '../../src/app/lib/companion/protocol.ts'
@@ -19,6 +22,33 @@ const OPEN_STUDIO: AgentTool = {
   description: 'Open PySees Studio in the user\'s default browser, paired with this companion, when no Studio tab is connected.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false },
+}
+
+const MAX_READ = 50 * 2 ** 20
+const expand = (p: string) => resolve(p.replace(/^~(?=$|[\\/])/, homedir()))
+const errorText = (text: string): AgentCallResult => ({ content: [{ type: 'text', text }], isError: true })
+
+/** Files live on the user's computer, where this process runs: a tool that reads one gets its text, and one that saves gets its text
+ * written here. The tab never touches the file system. */
+async function withFiles(name: string, args: Record<string, unknown>, call: (args: unknown) => Promise<AgentCallResult>): Promise<AgentCallResult> {
+  if (name === 'ground_motion' && typeof args.file === 'string') {
+    const path = expand(args.file)
+    try {
+      if ((await stat(path)).size > MAX_READ) return errorText(`${path} is larger than 50 MB.`)
+      args = { ...args, text: await readFile(path, 'utf8') }
+    } catch (e) { return errorText(`Could not read ${path}: ${(e as NodeJS.ErrnoException).code ?? e}`) }
+  }
+  const saveTo = typeof args.saveTo === 'string' ? expand(args.saveTo) : null
+  const r = await call(args)
+  if (!saveTo || r.isError) return r
+  const first = r.content.find((c) => c.type === 'text')
+  try {
+    const data = JSON.parse(first && 'text' in first ? first.text : '{}') as Record<string, unknown>
+    const body = typeof data.script === 'string' ? data.script : typeof data.markdown === 'string' ? data.markdown : null
+    if (body === null) return r
+    await writeFile(saveTo, body)
+    return { content: [{ type: 'text', text: JSON.stringify({ ...data, script: undefined, markdown: undefined, saved: saveTo, bytes: Buffer.byteLength(body) }) }] }
+  } catch (e) { return errorText(`Could not write ${saveTo}: ${(e as NodeJS.ErrnoException).code ?? e}`) }
 }
 
 interface Rpc { jsonrpc: '2.0'; id?: number | string | null; method?: string; params?: Record<string, unknown> }
@@ -78,7 +108,7 @@ export function serveMcp(o: McpOptions): Promise<void> {
           if (name === OPEN_STUDIO.name) {
             if (await (await linked()).tab()) r = { content: [{ type: 'text', text: 'A Studio tab is already connected.' }] }
             else { (o.openUrl ?? openUrlDefault)(o.pairUrl); r = { content: [{ type: 'text', text: 'Opened PySees Studio in the user\'s browser. They may need to confirm the pairing in the tab; call status once they have.' }] } }
-          } else r = await (await linked()).call(name, args)
+          } else { const l = await linked(); r = await withFiles(name, (args ?? {}) as Record<string, unknown>, (a) => l.call(name, a)) }
           log(`${name}${r.isError ? ' (error)' : ''}`)
           return result(id, r)
         }

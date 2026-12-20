@@ -5,8 +5,11 @@ import { BUILD_TOOLS } from './tools/build'
 import { ANALYSIS_TOOLS } from './tools/analysis'
 import { RESULTS_TOOLS } from './tools/results'
 import { VIEW_TOOLS } from './tools/view'
+import { WOOD_TOOLS } from './tools/wood'
+import { REPORT_TOOLS } from './tools/report'
+import { MOTION_TOOLS } from './tools/motion'
 
-export const TOOLS: ToolDef<any>[] = [...MODEL_TOOLS, ...BUILD_TOOLS, ...ANALYSIS_TOOLS, ...RESULTS_TOOLS, ...VIEW_TOOLS]
+export const TOOLS: ToolDef<any>[] = [...MODEL_TOOLS, ...BUILD_TOOLS, ...WOOD_TOOLS, ...MOTION_TOOLS, ...ANALYSIS_TOOLS, ...RESULTS_TOOLS, ...REPORT_TOOLS, ...VIEW_TOOLS]
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]))
 
 /** The tool list as MCP's `tools/list` gives it. */

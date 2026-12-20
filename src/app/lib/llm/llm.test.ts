@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { callTool, TOOLS, toolList } from './index'
 import { MemoryHost } from './memoryHost'
+import { parseMotion } from './tools/motion'
 
 /** Calls a tool and returns its JSON, failing the test on an error answer. */
 async function call(h: MemoryHost, name: string, args: unknown = {}): Promise<any> {
@@ -142,5 +143,65 @@ ops.layer('straight', 1, 3, 0.0005, -0.15, -0.15, -0.15, 0.15)
     expect((await call(h, 'describe_model')).ndm).toBe(2)
     const c = await call(h, 'commands', { fn: 'uniaxialMaterial', type: 'Steel02' })
     expect(c.args.map((a: { name: string }) => a.name).slice(0, 3)).toEqual(['matTag', 'fy', 'e0'])
+  })
+
+  it('combinations, a section cut, a history, the report', async () => {
+    const h = new MemoryHost()
+    await portal(h)
+    const top = (await call(h, 'find', { target: { box: [[0, 0, 3], [0, 0, 3]] } })).nodes
+    await call(h, 'define', { script: "ops.timeSeries('Linear', 1)\nops.pattern('Plain', 1, 1)\nops.pattern('Plain', 2, 1)" })
+    await call(h, 'loads', { action: 'member', pattern: 1, target: { kind: 'beams' }, wz: -5 })
+    await call(h, 'loads', { action: 'nodal', pattern: 2, target: { nodes: top }, values: [10, 0, 0, 0, 0, 0] })
+    await call(h, 'set_analysis', { blocks: [{ block: 'whole-model-recorder' }, { block: 'run-gravity-analysis', params: { patterns: [1] } }, { block: 'run-gravity-analysis', params: { patterns: [2] } }] })
+    const cases = (await call(h, 'analysis')).cases.map((c: { id: string }) => c.id)
+    expect(cases).toHaveLength(2)
+    await call(h, 'combos', { action: 'set', combos: [{ name: 'ULS', factors: { [cases[0]]: 1.25, [cases[1]]: 1.5 } }] })
+    expect((await call(h, 'run')).status).toBe('done')
+    const r = await call(h, 'reactions', { combo: 'ULS' })
+    const k = Object.keys(r.sum)
+    expect(r.sum[k[2]]).toBeCloseTo(1.25 * 30, 4)
+    expect(r.sum[k[0]]).toBeCloseTo(-1.5 * 10, 4)
+    // A cut through the columns at mid height carries the lateral load of the second case only.
+    await call(h, 'section_cuts', { action: 'set', cuts: [{ name: 'mid', kind: 'level', at: 1.5 }] })
+    const cut = await call(h, 'section_cuts', { action: 'results', case: cases[1], caseOnly: true })
+    expect(Math.abs(cut.cuts[0].force[0])).toBeCloseTo(10, 4)
+    const hist = await call(h, 'history', { y: [{ kind: 'disp', node: top[0], component: 'dx' }], case: cases[1], save: 'Drift' })
+    expect(hist.rows.length).toBe(hist.steps)
+    expect(hist.rows.at(-1)[1]).toBeGreaterThan(hist.rows[0][1])
+    expect(h.project().report.savedPlots.map((s) => s.name)).toEqual(['Drift'])
+    const rep = await call(h, 'report')
+    expect(rep.markdown).toMatch(/## .*static/)
+  })
+
+  it('stud walls with an opening under a joist floor run and carry the floor load to the base', async () => {
+    const h = new MemoryHost()
+    await call(h, 'new_model', { ndm: 3, units: { length: 'mm', force: 'N' } })
+    await call(h, 'set_layout', { x: [4000], y: [3000], stories: [2700] })
+    const walls = await call(h, 'draw_walls', { level: 'L1', walls: [{ from: [0, 0], to: [4000, 0] }, { from: [4000, 0], to: [4000, 3000] }, { from: [4000, 3000], to: [0, 3000] }, { from: [0, 3000], to: [0, 0] }] })
+    expect(walls.walls).toHaveLength(4)
+    await call(h, 'edit_wall', { wall: walls.walls[0], action: 'add', x0: 1200, width: 900, head: 2000, sill: 900 })
+    expect(h.project().model.elements.get(walls.walls[0])!.args.layout).toMatchObject({ openings: [{ x0: 1200, x1: 2100 }] })
+    const floor = await call(h, 'draw_floors', { level: 'L1', outlines: [[[0, 0], [4000, 0], [4000, 3000], [0, 3000]]], angle: 90 })
+    await call(h, 'define', { script: "ops.timeSeries('Linear', 1)\nops.pattern('Plain', 1, 1)" })
+    await call(h, 'floor_load', { floors: floor.floors, pattern: 1, load: '2 kPa' })
+    await call(h, 'set_analysis', { blocks: [{ block: 'whole-model-recorder' }, { block: 'run-gravity-analysis', params: { patterns: [1] } }] })
+    const chk = await call(h, 'check')
+    expect(chk.errors).toEqual([])
+    expect((await call(h, 'run')).status).toBe('done')
+    const r = await call(h, 'results_summary')
+    expect(Math.abs(Object.values(r.reactionSum as Record<string, number>)[2])).toBeCloseTo(2e-3 * 4000 * 3000, -1)
+  })
+
+  it('ground motions: PEER AT2, two columns, and a Path series in g', async () => {
+    const at2 = 'PEER NGA STRONG MOTION DATABASE RECORD\nTEST\nACCELERATION TIME SERIES IN UNITS OF G\nNPTS=    5, DT=   .0100 SEC\n 0.1 0.2 -0.3\n 0.05 0.0\n'
+    expect(parseMotion(at2)).toEqual({ values: [0.1, 0.2, -0.3, 0.05, 0], dt: 0.01, format: 'PEER AT2' })
+    expect(parseMotion('0 1\n0.02 2\n0.04 3').dt).toBeCloseTo(0.02, 12)
+    const h = new MemoryHost()
+    await portal(h)
+    const g = await call(h, 'ground_motion', { text: at2 })
+    const ts = h.project().model.timeSeries.get(g.timeSeries)!
+    expect(ts.tsType).toBe('Path')
+    expect(g.factor).toBeCloseTo(9.80665, 6)
+    expect(g.points).toBe(5)
   })
 })

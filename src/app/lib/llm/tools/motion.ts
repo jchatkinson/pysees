@@ -1,0 +1,44 @@
+import { S, fail, qty, unitsOf } from '../args'
+import { BUILD_TOOLS } from './build'
+import type { ToolDef } from '../types'
+
+/** A record's accelerations and step: PEER .AT2 (NPTS / DT header), two columns (time, value) or a list of values. */
+export function parseMotion(text: string, dt?: number): { values: number[]; dt: number; format: string } {
+  const lines = text.split(/\r?\n/)
+  const peer = lines.slice(0, 6).findIndex((l) => /NPTS\s*=?\s*\d+.*DT\s*=?\s*[\d.eE+-]+/i.test(l))
+  if (peer >= 0) {
+    const m = /NPTS\s*=?\s*(\d+).*DT\s*=?\s*([\d.eE+-]+)/i.exec(lines[peer])!
+    const values = lines.slice(peer + 1).join(' ').trim().split(/[\s,]+/).filter(Boolean).map(Number)
+    if (values.some((v) => !Number.isFinite(v))) fail('The record has values that are not numbers.')
+    return { values: values.slice(0, Number(m[1])), dt: Number(m[2]), format: 'PEER AT2' }
+  }
+  const rows = lines.map((l) => l.trim()).filter((l) => l && !/^[#%!a-z]/i.test(l)).map((l) => l.split(/[\s,]+/).map(Number))
+  if (rows.length && rows.every((r) => r.length === 2 && r.every(Number.isFinite))) {
+    const t = rows.map((r) => r[0]), step = t[1] - t[0]
+    if (!(step > 0) || t.some((v, i) => i && Math.abs(v - t[i - 1] - step) > 1e-6 * Math.max(1, step))) fail('The time column is not evenly spaced.')
+    return { values: rows.map((r) => r[1]), dt: step, format: 'time, value' }
+  }
+  const values = rows.flat()
+  if (!values.length || values.some((v) => !Number.isFinite(v))) fail('Could not read the record: expected PEER AT2, two columns (time, value) or numbers.')
+  return { values, dt: dt ?? fail('A plain list of values needs dt.'), format: 'values' }
+}
+
+export const MOTION_TOOLS: ToolDef<any>[] = [
+  {
+    name: 'ground_motion',
+    description: 'A ground motion record as a Path time series, for run-earthquake-analysis: from file (a path on the user\'s computer, read by the MCP server: PEER .AT2, two columns time and value, or a list of values with dt) or values. Values in g (default) are converted to the model\'s acceleration units; scale multiplies them.',
+    input: S.obj({ file: S.str('Path of the record on the user\'s computer'), values: S.arr(S.num()), text: S.str('The record\'s text (the MCP server fills this from file)'), dt: S.qty('time step'), units: S.str('Units of the values', ['g', 'model']), scale: S.num(), tag: S.int('Time series tag (default the next free)') }),
+    run: async (a: Record<string, any>, h) => {
+      const m = h.project().model
+      if (a.file && a.text === undefined) fail('Files are read by the MCP server (pysees-mcp); give values or text here.')
+      const rec = a.text !== undefined ? parseMotion(a.text, a.dt === undefined ? undefined : qty(m, a.dt, 'time', 'dt')) : a.values ? { values: a.values as number[], dt: qty(m, a.dt ?? fail('Give dt.'), 'time', 'dt'), format: 'values' } : fail('Give file, text or values.')
+      const g = (a.units ?? 'g') === 'g' ? (unitsOf(m) === 'unitless' ? fail('A unitless model: give units "model" with values already in its acceleration units.') : qty(m, '9.80665 m/s^2', 'acceleration', 'g')) : 1
+      const tag = a.tag ?? m.nextIds.timeSeries, factor = g * (a.scale ?? 1)
+      const define = BUILD_TOOLS.find((t) => t.name === 'define')!
+      const out = await define.run({ script: `ops.timeSeries('Path', ${tag}, '-dt', ${rec.dt}, '-values', ${rec.values.join(', ')}, '-factor', ${factor})` }, h)
+      if (out.error) return out
+      const peak = rec.values.reduce((p, v) => Math.max(p, Math.abs(v)), 0)
+      return { data: { timeSeries: tag, format: rec.format, points: rec.values.length, dt: rec.dt, duration: rec.dt * (rec.values.length - 1), peak: peak * (a.scale ?? 1), factor, units: unitsOf(m), next: `use it in run-earthquake-analysis (analysis_blocks lists its parameters)` } }
+    },
+  },
+]

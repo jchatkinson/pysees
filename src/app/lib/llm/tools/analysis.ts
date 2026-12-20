@@ -155,10 +155,10 @@ export const ANALYSIS_TOOLS: ToolDef<any>[] = [
   {
     name: 'export_script', readOnly: true,
     description: 'The model and analysis as the OpenSeesPy (or Tcl) script PySees exports: a complete, unambiguous dump of the model, and what the user can run in OpenSees.',
-    input: S.obj({ language: S.str(undefined, ['py', 'tcl']), maxChars: S.int('Truncate after this many characters (default 60000)') }),
-    run: (a: { language?: 'py' | 'tcl'; maxChars?: number }, h) => {
+    input: S.obj({ language: S.str(undefined, ['py', 'tcl']), maxChars: S.int('Truncate after this many characters (default 60000)'), saveTo: S.str('A file path on the user\'s computer to write the whole script to (the MCP server writes it)') }),
+    run: (a: { language?: 'py' | 'tcl'; maxChars?: number; saveTo?: string }, h) => {
       const { model, analysis } = h.project()
-      const text = exportScript(model, analysis, a.language ?? 'py'), max = a.maxChars ?? 60000
+      const text = exportScript(model, analysis, a.language ?? 'py'), max = a.saveTo ? Infinity : a.maxChars ?? 60000
       return { data: { units: unitsOf(model), length: text.length, script: text.length > max ? `${text.slice(0, max)}\n# ... truncated (${text.length} characters)` : text } }
     },
   },

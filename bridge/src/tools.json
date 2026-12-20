@@ -1332,6 +1332,511 @@
   }
  },
  {
+  "name": "draw_walls",
+  "description": "Stud walls (wood light frame, Carapace-only; OpenSees export approximates them as shells) along plan lines, each spanning the story below level. A wall type: like an existing wall, or the default (2x6 S-P-F at 16 in, 3-ply ends, double top plate, Ga 2 kN/mm, 15 kN/mm hold-downs) with any of these changed. copyTo repeats on other levels.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "level": {
+     "type": "string",
+     "description": "The level the walls reach (they stand on the level below, or the base)"
+    },
+    "walls": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "description": "A plan point: [x, y] (model units or strings with units) or { grid: [\"A\", \"1\"], offset?: [dx, dy] }"
+       },
+       "to": {
+        "description": "A plan point: [x, y] (model units or strings with units) or { grid: [\"A\", \"1\"], offset?: [dx, dy] }"
+       }
+      },
+      "required": [
+       "from",
+       "to"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "like": {
+     "type": "integer",
+     "description": "Copy the type of this existing wall"
+    },
+    "studSpacing": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "stud spacing (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "sheathingGa": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "sheathing shear stiffness Ga (force per length) (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "holdDownK": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "hold-down tension stiffness (force per length) (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "bearingK": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "bearing stiffness (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "floorDepth": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "floor zone depth at the top (0 for none) (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "floorGa": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "floor zone Ga (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "lumber": {
+     "type": "object",
+     "properties": {
+      "grade": {
+       "type": "string",
+       "description": "Lumber grade",
+       "enum": [
+        "o86-dfl",
+        "o86-dfl-stud",
+        "o86-hf",
+        "o86-hf-stud",
+        "o86-spf",
+        "o86-spf-stud",
+        "o86-north",
+        "o86-north-stud",
+        "nds-dfl",
+        "nds-dfl-stud",
+        "nds-hf",
+        "nds-hf-stud",
+        "nds-spf",
+        "nds-spf-stud",
+        "nds-sp",
+        "nds-sp-stud",
+        "lvl",
+        "lsl",
+        "custom"
+       ]
+      },
+      "e": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        }
+       ],
+       "description": "E for a custom grade (a number in model units, or a string with a unit such as \"12 ft\")"
+      },
+      "stud": {
+       "type": "string",
+       "description": "Stud size",
+       "enum": [
+        "2x3",
+        "2x4",
+        "2x6",
+        "2x8",
+        "2x10",
+        "2x12",
+        "lvl9",
+        "lvl12",
+        "lvl14"
+       ]
+      },
+      "endPlies": {
+       "type": "integer"
+      },
+      "topPlies": {
+       "type": "integer"
+      },
+      "bottomPlies": {
+       "type": "integer"
+      }
+     },
+     "required": [],
+     "additionalProperties": false
+    },
+    "copyTo": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Other levels to repeat on"
+    }
+   },
+   "required": [
+    "level",
+    "walls"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "edit_wall",
+  "description": "A stud wall's openings: add a window or door (left edge x0 from the wall's start, width, head height, sill for a window; header lumber), move one (index with new x0/width/head/sill), or remove one (index). Studs go at the new edges and every member stiffness comes from the framing again. get on the wall element shows its layout.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "wall": {
+     "type": "integer",
+     "description": "Stud wall element id"
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "move",
+      "remove"
+     ]
+    },
+    "index": {
+     "type": "integer",
+     "description": "Opening index (move, remove)"
+    },
+    "x0": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "opening left edge from the wall start (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "width": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "opening width (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "head": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "head height above the base (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "sill": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "window sill height (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "door": {
+     "type": "boolean"
+    },
+    "header": {
+     "type": "string",
+     "description": "Header size",
+     "enum": [
+      "2x3",
+      "2x4",
+      "2x6",
+      "2x8",
+      "2x10",
+      "2x12",
+      "lvl9",
+      "lvl12",
+      "lvl14"
+     ]
+    },
+    "headerPlies": {
+     "type": "integer"
+    },
+    "jackPlies": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "wall",
+    "action"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "draw_floors",
+  "description": "Joist floors (Carapace-only) through plan outlines at a level: joists at a direction and spacing bear on the walls and beams under their ends. A floor type: like an existing floor or the default (2x10 S-P-F at 16 in, simple spans, 19 mm subfloor) with any of these changed. Loads go on with floor_load.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "level": {
+     "type": "string",
+     "description": "The level the floors are on"
+    },
+    "outlines": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "description": "A plan point: [x, y] (model units or strings with units) or { grid: [\"A\", \"1\"], offset?: [dx, dy] }"
+      }
+     },
+     "description": "Each floor's outline, three or more plan points"
+    },
+    "like": {
+     "type": "integer",
+     "description": "Copy an existing floor"
+    },
+    "angle": {
+     "type": "number",
+     "description": "Joist direction, degrees from +X"
+    },
+    "spacing": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "joist spacing (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "joist": {
+     "type": "object",
+     "properties": {
+      "grade": {
+       "type": "string",
+       "enum": [
+        "o86-dfl",
+        "o86-dfl-stud",
+        "o86-hf",
+        "o86-hf-stud",
+        "o86-spf",
+        "o86-spf-stud",
+        "o86-north",
+        "o86-north-stud",
+        "nds-dfl",
+        "nds-dfl-stud",
+        "nds-hf",
+        "nds-hf-stud",
+        "nds-spf",
+        "nds-spf-stud",
+        "nds-sp",
+        "nds-sp-stud",
+        "lvl",
+        "lsl",
+        "custom"
+       ]
+      },
+      "size": {
+       "type": "string",
+       "description": "Lumber size or I-joist key"
+      },
+      "plies": {
+       "type": "integer"
+      }
+     },
+     "required": [],
+     "additionalProperties": false
+    },
+    "continuity": {
+     "type": "string",
+     "enum": [
+      "simple",
+      "continuous"
+     ]
+    },
+    "subfloor": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "subfloor thickness (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "joists": {
+     "type": "string",
+     "description": "static: reactions on rigid supports; elements: joist stiffness too",
+     "enum": [
+      "static",
+      "elements"
+     ]
+    },
+    "label": {
+     "type": "string"
+    },
+    "copyTo": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "level",
+    "outlines"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "floor_load",
+  "description": "An area load (force per area, downward positive as the floor card shows it) on joist floors in a pattern; 0 removes it. Other patterns' loads on the floor are kept.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "floors": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "pattern": {
+     "type": "integer"
+    },
+    "load": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "area load (a number in model units, or a string with a unit such as \"12 ft\")"
+    }
+   },
+   "required": [
+    "floors",
+    "pattern",
+    "load"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "ground_motion",
+  "description": "A ground motion record as a Path time series, for run-earthquake-analysis: from file (a path on the user's computer, read by the MCP server: PEER .AT2, two columns time and value, or a list of values with dt) or values. Values in g (default) are converted to the model's acceleration units; scale multiplies them.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "string",
+     "description": "Path of the record on the user's computer"
+    },
+    "values": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "text": {
+     "type": "string",
+     "description": "The record's text (the MCP server fills this from file)"
+    },
+    "dt": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "time step (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "units": {
+     "type": "string",
+     "description": "Units of the values",
+     "enum": [
+      "g",
+      "model"
+     ]
+    },
+    "scale": {
+     "type": "number"
+    },
+    "tag": {
+     "type": "integer",
+     "description": "Time series tag (default the next free)"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "analysis",
   "description": "The analysis sequence: its blocks in order (with parameters, disabled ones marked) and the cases (stage ids) they produce, which results tools take as case.",
   "inputSchema": {
@@ -1548,6 +2053,10 @@
     "maxChars": {
      "type": "integer",
      "description": "Truncate after this many characters (default 60000)"
+    },
+    "saveTo": {
+     "type": "string",
+     "description": "A file path on the user's computer to write the whole script to (the MCP server writes it)"
     }
    },
    "required": [],
@@ -1575,6 +2084,10 @@
     "caseOnly": {
      "type": "boolean",
      "description": "A static case's change over its stage instead of the running total"
+    },
+    "combo": {
+     "type": "string",
+     "description": "A load combination by name (combos lists them), or an envelope as \"name:max\" / \"name:min\", instead of case and step"
     }
    },
    "required": [],
@@ -1610,6 +2123,10 @@
     "caseOnly": {
      "type": "boolean",
      "description": "A static case's change over its stage instead of the running total"
+    },
+    "combo": {
+     "type": "string",
+     "description": "A load combination by name (combos lists them), or an envelope as \"name:max\" / \"name:min\", instead of case and step"
     },
     "page": {
      "type": "integer"
@@ -1647,6 +2164,10 @@
     "caseOnly": {
      "type": "boolean",
      "description": "A static case's change over its stage instead of the running total"
+    },
+    "combo": {
+     "type": "string",
+     "description": "A load combination by name (combos lists them), or an envelope as \"name:max\" / \"name:min\", instead of case and step"
     },
     "page": {
      "type": "integer"
@@ -1687,6 +2208,10 @@
     "caseOnly": {
      "type": "boolean",
      "description": "A static case's change over its stage instead of the running total"
+    },
+    "combo": {
+     "type": "string",
+     "description": "A load combination by name (combos lists them), or an envelope as \"name:max\" / \"name:min\", instead of case and step"
     },
     "page": {
      "type": "integer"
@@ -1730,6 +2255,255 @@
   },
   "annotations": {
    "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "combos",
+  "description": "Load combinations and envelopes over the static analysis cases (results tools then take combo: name). list; set (combos [{ name, factors: { caseId: factor } }], envelopes [{ name, combos: [names] }], replacing those of the same name); remove (names); caseTypes ({ caseId: D | L | S | W | E | - }); nbc2020 (generate NBC 2020 Table 4.1.3.2.-A combinations from the case types).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "list",
+      "set",
+      "remove",
+      "caseTypes",
+      "nbc2020"
+     ]
+    },
+    "combos": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "factors": {
+        "type": "object"
+       }
+      },
+      "required": [
+       "name",
+       "factors"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "envelopes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "combos": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "name",
+       "combos"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "names": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "caseTypes": {
+     "type": "object"
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "section_cuts",
+  "description": "Section cuts: resultant forces through a plane (story shears, wall or pier forces, diaphragm chord forces). list; set (cuts [{ name, kind: level | x | y | line, at (coordinate of the plane), line ([[x, y], ...] plan polyline), elements (only these) }], replacing those of the same name); remove (names); results (each cut's force and moment in global and local axes at a case and step or a combination).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "list",
+      "set",
+      "remove",
+      "results"
+     ]
+    },
+    "cuts": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "level",
+         "x",
+         "y",
+         "line"
+        ]
+       },
+       "at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         }
+        ],
+        "description": "plane coordinate (a number in model units, or a string with a unit such as \"12 ft\")"
+       },
+       "line": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "string"
+           }
+          ],
+          "description": "coordinate (a number in model units, or a string with a unit such as \"12 ft\")"
+         }
+        }
+       },
+       "elements": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        }
+       },
+       "shells": {
+        "type": "string",
+        "enum": [
+         "edges",
+         "interior"
+        ]
+       }
+      },
+      "required": [
+       "name",
+       "kind"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "names": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "case": {
+     "type": "string"
+    },
+    "step": {
+     "type": "integer"
+    },
+    "caseOnly": {
+     "type": "boolean"
+    },
+    "combo": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "history",
+  "description": "A response history over the run's steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to at most points rows. save: also save it as a plot in the project's report (Report tab), under this name.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "y": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "description": "{ type: \"step\" | \"time\" }, or a response: { kind: disp | vel | accel | reaction | force, component (dx, dy, dz, rx, Fx, Mz, Mzi, ...), node | element | nodes (summed) | elements, difference: true with two nodes (a - b), scale (e.g. -1, or 1/h for drift) }"
+     }
+    },
+    "x": {
+     "type": "object",
+     "description": "{ type: \"step\" | \"time\" }, or a response: { kind: disp | vel | accel | reaction | force, component (dx, dy, dz, rx, Fx, Mz, Mzi, ...), node | element | nodes (summed) | elements, difference: true with two nodes (a - b), scale (e.g. -1, or 1/h for drift) }"
+    },
+    "case": {
+     "type": "string",
+     "description": "Only this case's steps"
+    },
+    "points": {
+     "type": "integer",
+     "description": "Rows at most (default 200)"
+    },
+    "save": {
+     "type": "string",
+     "description": "Save as a plot with this name"
+    }
+   },
+   "required": [
+    "y"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "report",
+  "description": "A Markdown report of the model and its results: units, extent and counts, analysis cases, and for each static or time-history case the reaction sums, peak displacements and peak member forces at its last step, the modes, and the combinations. The text comes back (the MCP server can also write it to a file: saveTo).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string"
+    },
+    "saveTo": {
+     "type": "string",
+     "description": "A file path on the user's computer to write the report to"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
    "destructiveHint": false
   }
  },

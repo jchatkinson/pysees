@@ -36,6 +36,8 @@ export interface RunResults {
   getSince(step: number, base: number | null): Promise<StepFrame | null>
   descriptive(): number[]
   stageEnds?(stageIndex: number): Promise<{ initial: Float64Array; last: Float64Array } | null>
+  /** Every step's pseudo-time and stage, and the values of these row indices (histories). */
+  history(rowIndices: number[]): Promise<{ pseudoTime: Float64Array; stage: Uint16Array; data: Float64Array[] }>
   /** Modal results: node tags of the mode shapes and each modal (or response spectrum) stage's modes. */
   modal(): Promise<{ nodeTags: number[]; stages: ModalStageResult[] }>
 }
