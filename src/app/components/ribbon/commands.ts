@@ -3,7 +3,7 @@ import {
   Paintbrush, Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
-  Crop, FunnelX, Orbit, Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
+  Crop, FunnelX, Orbit, Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, FileJson, FolderClock, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -16,7 +16,7 @@ import { formatChord } from '@/app/lib/hotkeys'
 import { opContext } from '@/app/store/useAppStore'
 import { opDef, opDefaults, opEnabled, type OpId } from '@/app/lib/ops/registry'
 import { selectQuery } from '@/app/lib/ops/select'
-import { exportScriptFile, openScriptFile, saveProject } from '@/app/lib/fileActions'
+import { exportCarapaceInput, exportScriptFile, openScriptFile, saveProject } from '@/app/lib/fileActions'
 
 /**
  * Every command in one table: the ribbon, the hotkeys, the key tips, the palette and the context menu read from here, so a command
@@ -150,6 +150,7 @@ const COMMAND_TABLE = {
   fileSave: { id: 'fileSave', label: 'Save', icon: Save, tip: 'Save the project (.py)', hotkey: ['mod+s'], op: 'project.save', enabled: hasModel, run: () => saveProject() },
   fileImport: { id: 'fileImport', label: 'Import', icon: FileInput, tip: 'Import an OpenSees .tcl / .py script, or a Perform-3D model from its ECHO.txt (select ECHO001.txt too for loads)', hotkey: ['mod+i'], run: () => { void openScriptFile('.tcl,.py,.txt') } },
   fileExportTcl: { id: 'fileExportTcl', label: 'Export .tcl', icon: FileOutput, tip: 'Export an OpenSees .tcl script', hotkey: ['mod+e'], op: 'project.export', enabled: hasModel, run: () => exportScriptFile('tcl') },
+  fileExportCarapace: { id: 'fileExportCarapace', label: 'Export input', icon: FileJson, tip: 'Export the model as Carapace input (.json) to run natively: carapace run --store <folder> model.carapace.json, then Results › Runs › Open results folder', enabled: hasModel, run: () => { void exportCarapaceInput() } },
   fileExportPy: { id: 'fileExportPy', label: 'Export .py', icon: FileCode, tip: 'Export a plain OpenSeesPy script (no PySees annotations)', hotkey: ['mod+shift+e'], op: 'project.export', enabled: hasModel, run: () => exportScriptFile('py') },
 
   editMove: { ...dialog('move', 'Move', Move, ['m']), keytip: 'M' },
@@ -227,6 +228,7 @@ const COMMAND_TABLE = {
     run: (s) => { if (s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running') s.cancelCarapaceRun(); else void s.runCarapace() },
   },
   combos: { id: 'combos', label: 'Combos', icon: ListPlus, tip: 'Load combinations and envelopes of the static cases', hotkey: ['alt+c'], enabled: hasModel, run: (s) => s.setCombosDialogOpen(true) },
+  runs: { id: 'runs', label: 'Runs', icon: FolderClock, tip: 'Stored runs: show one, open the project it was made from, delete, or open a results folder', run: (s) => s.setRunsDialogOpen(true) },
   clearResults: { id: 'clearResults', label: 'Clear', icon: Eraser, tip: 'Delete the stored results', hotkey: ['shift+f5'], enabled: (s) => hasRun(s) || s.carapaceRun.status !== 'idle', run: (s) => s.clearResults() },
   resultNone: resultType('none', 'None', CircleOff, 'Show no results', '0'),
   resultDeformed: resultType('deformed', 'Deformed', Spline, 'Deformed shape', '1'),
@@ -276,7 +278,7 @@ export interface RibbonGroupDef { label: string; commands?: CommandId[]; grid?: 
 export interface RibbonTabDef { id: string; label: string; groups: RibbonGroupDef[] }
 
 export const RIBBON_TABS: RibbonTabDef[] = [
-  { id: 'file', label: 'File', groups: [{ label: 'Project', commands: ['fileNew', 'fileOpen', 'fileSave'] }, { label: 'Script', commands: ['fileImport', 'fileExportTcl', 'fileExportPy'] }, { label: 'Keyboard', commands: ['shortcuts', 'palette'] }] },
+  { id: 'file', label: 'File', groups: [{ label: 'Project', commands: ['fileNew', 'fileOpen', 'fileSave'] }, { label: 'Script', commands: ['fileImport', 'fileExportTcl', 'fileExportPy', 'fileExportCarapace'] }, { label: 'Keyboard', commands: ['shortcuts', 'palette'] }] },
   { id: 'model', label: 'Model', groups: [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'History', commands: ['undo', 'redo'] },
@@ -306,7 +308,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
   ] },
   { id: 'results', label: 'Results', groups: [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
-    { label: 'Analysis', commands: ['runAnalysis', 'clearResults'] },
+    { label: 'Analysis', commands: ['runAnalysis', 'runs', 'clearResults'] },
     { label: 'Case', custom: 'case' },
     { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
     { label: 'Wood frame', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },

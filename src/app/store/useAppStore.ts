@@ -243,6 +243,13 @@ export interface AppStore {
   /** Load combinations and envelopes (combined from stored results; saved in the project, not part of the model). */
   comboSet: ComboSet
   combosDialogOpen: boolean
+  runsDialogOpen: boolean
+  setRunsDialogOpen: (open: boolean) => void
+  /** Shows a stored run (one made from the current model), as a finished run is shown. */
+  showRun: (run: { runId: string; sampleCount: number; modalStageCount?: number }) => void
+  /** A run to show once the project being opened (its own, from the run list) has replaced the current one. */
+  pendingRun: { runId: string; sampleCount: number; modalStageCount?: number } | null
+  setPendingRun: (run: { runId: string; sampleCount: number; modalStageCount?: number } | null) => void
   tablesOpen: boolean
   massSourceOpen: boolean
   setMassSourceOpen: (open: boolean) => void
@@ -645,6 +652,17 @@ export const useAppStore = create<AppStore>((set, get) => {
   nextSavedPlotId: 1,
   comboSet: EMPTY_COMBO_SET,
   combosDialogOpen: false,
+  runsDialogOpen: false,
+  setRunsDialogOpen: (open) => set({ runsDialogOpen: open }),
+  showRun: ({ runId, sampleCount, modalStageCount = 0 }) => set((s) => ({
+    carapaceRun: IDLE_CARAPACE_RUN,
+    resultsView: sampleCount > 0
+      ? { ...s.resultsView, runId, caseStage: null, step: sampleCount - 1, stepFrac: 0, playing: false, type: s.resultsView.type === 'none' || s.resultsView.type === 'mode' ? 'deformed' : s.resultsView.type }
+      : modalStageCount > 0 ? { ...s.resultsView, runId, step: 0, stepFrac: 0, mode: 0, caseStage: null, playing: false, type: 'mode' } : s.resultsView,
+    ...(sampleCount > 0 || modalStageCount > 0 ? { activeRightPanel: 'results' as const } : {}),
+  })),
+  pendingRun: null,
+  setPendingRun: (pendingRun) => set({ pendingRun }),
   tablesOpen: false,
   massSourceOpen: false,
   setMassSourceOpen: (massSourceOpen) => set({ massSourceOpen }),
@@ -845,7 +863,10 @@ useAppStore.subscribe((s, prev) => {
 // show a shape that no longer matches. The run itself stays in the run list (with the project it was made from). Display
 // preferences (type, scales, toggles) are kept.
 useAppStore.subscribe((s, prev) => {
+  // A project opened from the run list shows its run once it has replaced the current one (or not at all if the preview was cancelled).
+  if (s.pendingRun && s.model === prev.model && prev.importPreview && !s.importPreview) { useAppStore.setState({ pendingRun: null }); return }
   if (s.model === prev.model && s.analysisHistory === prev.analysisHistory) return
+  if (s.pendingRun) { const run = s.pendingRun; useAppStore.setState({ pendingRun: null }); s.showRun(run); return }
   if (s.carapaceRun.status === 'running' || s.carapaceRun.status === 'compiling') s.cancelCarapaceRun()
   if (s.carapaceRun.status === 'idle' && s.resultsView.runId === null) return
   useAppStore.setState({

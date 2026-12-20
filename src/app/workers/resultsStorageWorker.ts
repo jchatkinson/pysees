@@ -1,5 +1,6 @@
 import type { RunMetadata, StorageReply, StorageRequest } from '@/app/types/resultsStorage'
-import { deleteRunDir, OpfsSource, readText, RUN_INFO, runDir, runIds } from '@/app/lib/resultsStore/opfs'
+import { deleteRunDir, FilesSource, OpfsSource, readText, RUN_INFO, RUN_PROJECT, runDir, runIds } from '@/app/lib/resultsStore/opfs'
+import { StoreReader } from '@/app/lib/resultsStore/reader'
 import { StoreRun, type PyseesRunInfo } from '@/app/lib/resultsStore/storeRun'
 
 /** The results worker: reads runs' results stores from OPFS (`lib/resultsStore/`) and answers the main thread's queries as
@@ -32,10 +33,17 @@ async function storeRun(runId: string): Promise<StoreRun | null> {
   return run
 }
 
+/** A run's metadata with what the run list shows: its modal stage count and whether its project is stored. */
+async function listed(run: StoreRun, dir?: FileSystemDirectoryHandle): Promise<RunMetadata> {
+  const modal = await run.modal().catch(() => ({ stages: [] }))
+  const hasProject = dir ? (await readText(dir, RUN_PROJECT)) !== null : false
+  return { ...run.metadata(), modalStageCount: modal.stages.length, hasProject, ...(run.info.label ? { label: run.info.label } : {}) }
+}
+
 async function listRuns(): Promise<RunMetadata[]> {
   const runs: RunMetadata[] = []
   for (const runId of await runIds()) {
-    try { const run = await storeRun(runId); if (run) runs.push(run.metadata()) } catch { /* not a readable run: skipped */ }
+    try { const run = await storeRun(runId); if (run) runs.push(await listed(run, await runDir(runId))) } catch { /* not a readable run: skipped */ }
   }
   return runs.sort((a, b) => b.startedAt - a.startedAt)
 }
@@ -59,6 +67,17 @@ async function handle(request: StorageRequest): Promise<StorageReply> {
       const old = ids.filter((id) => !request.except.includes(id)).sort((a, b) => started.get(b)! - started.get(a)!).slice(Math.max(0, request.keep))
       for (const id of old) await deleteRun(id)
       return { type: 'pruneRunsAck', requestId, deleted: old }
+    }
+    case 'openFolder': {
+      const source = new FilesSource(request.files)
+      const own = source.text(RUN_INFO)
+      const info = (own ? JSON.parse(await own) : request.info) as PyseesRunInfo | null
+      if (!info) throw new Error('This folder has no pysees.json, and there is no model to read it with.')
+      const manifest = (await StoreReader.open(source)).manifest
+      if (!own && manifest.inputHash && manifest.inputHash !== info.run.modelHash) throw new Error('These results were run on a different model (its input hash differs from the current model\'s).')
+      const run = await StoreRun.open(source, { ...info, run: { ...info.run, runId: request.runId } })
+      open.set(request.runId, Promise.resolve(run))
+      return { type: 'openFolderResult', requestId, runId: request.runId, run: await listed(run) }
     }
     default: break
   }

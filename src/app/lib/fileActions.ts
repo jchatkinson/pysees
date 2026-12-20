@@ -1,6 +1,7 @@
 import { useAppStore } from '@/app/store/useAppStore'
 import { readImportFiles } from '@/app/lib/project/open'
 import { captureProject } from '@/app/lib/project/types'
+import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 
 /** Ask for a file (works from a click or a hotkey: both count as a user gesture). Resolves null when the picker is dismissed. */
 export function pickFile(accept: string): Promise<File | null> {
@@ -54,4 +55,15 @@ export function saveProject() {
 export function exportScriptFile(lang: 'py' | 'tcl') {
   const r = useAppStore.getState().runOp('project.export', { lang })
   if (r.output !== undefined) downloadText(r.output, `model.${lang}`, lang === 'py' ? 'text/x-python' : 'text/plain')
+}
+
+/** File › Export input: the compiled model as Carapace input, to run natively (`carapace run --store <folder> <file>`). The file is
+ * exactly the text PySees hashes, so the store's input hash (the CLI hashes the file by default) matches the model. */
+export async function exportCarapaceInput() {
+  const s = useAppStore.getState()
+  const { input } = compileInputV1(s.model, s.analysisHistory)
+  if (!input) return s.setStatus('The model does not compile: see Analysis › diagnostics.')
+  const name = `${s.projectFileName.replace(/\.[^.]*$/, '') || 'model'}.carapace.json`
+  downloadText(JSON.stringify(input), name, 'application/json')
+  s.setStatus(`Exported ${name}. Run it with: carapace run --store <folder> --threads 0 ${name}, then open the folder from Results › Runs.`)
 }

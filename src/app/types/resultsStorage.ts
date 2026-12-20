@@ -31,10 +31,14 @@ export interface RunMetadata {
   columnCount?: number
   /** Every model node tag in input node-table order (ascending) — what a `ModalStageResult` shape's node-major layout is indexed by. Absent on older runs. */
   nodeTags?: number[]
-  /** Modal stages whose modes are stored (see `queryModal`). Set by `writeModal`; a modal-only run has `sampleCount` 0. */
+  /** Modal stages whose modes are stored (see `queryModal`); a modal-only run has `sampleCount` 0. */
   modalStageCount?: number
   /** Samples committed so far — shared across every node, since they're recorded on one timeline. */
   sampleCount: number
+  /** A label for the run list. */
+  label?: string
+  /** The project the run was made from is stored with it (`project.pysees.py`). */
+  hasProject?: boolean
 }
 
 // stages([runId, stageIndex])
@@ -117,6 +121,9 @@ export type StorageRequest =
   | { type: 'queryColumns'; requestId: string; runId: string; columns: number[] }
   /** A stage's first and last rows, from its summary. */
   | { type: 'queryStageEnds'; requestId: string; runId: string; stageIndex: number }
+  /** Opens a results store from files the user picked (read in place, for this session only) as run `runId`. Its own
+   * `pysees.json` if it has one, else `info` (the current model's), which the store's input hash must match. */
+  | { type: 'openFolder'; requestId: string; runId: string; files: File[]; info: unknown }
 
 // Every reply carries the requestId of the StorageRequest it answers. `storageError` can be sent in place of any other reply.
 export type StorageReply =
@@ -136,4 +143,5 @@ export type StorageReply =
    * All buffers are transferred. */
   | { type: 'queryColumnsResult'; requestId: string; runId: string; sampleCount: number; pseudoTime: Float64Array; stage: Uint16Array; data: Float64Array[] }
   | { type: 'queryStageEndsResult'; requestId: string; runId: string; ends: { initial: Float64Array; last: Float64Array } | null }
+  | { type: 'openFolderResult'; requestId: string; runId: string; run: RunMetadata }
   | { type: 'storageError'; requestId: string; runId: string; detail: string }

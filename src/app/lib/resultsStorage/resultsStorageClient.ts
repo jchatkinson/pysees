@@ -78,6 +78,11 @@ export function queryRunExtents(runId: string, range?: { first: number; last: nu
   return send<Extract<StorageReply, { type: 'queryRunExtentsResult' }>>({ type: 'queryRunExtents', requestId: nextRequestId(), runId, firstSample: range?.first, lastSample: range?.last, kinds })
 }
 
+/** Opens a results store from picked files (this session only) as run `runId`. */
+export function openFolder(runId: string, files: File[], info: unknown) {
+  return send<Extract<StorageReply, { type: 'openFolderResult' }>>({ type: 'openFolder', requestId: nextRequestId(), runId, files, info })
+}
+
 /** A stage's first and last rows (pseudo-time NaN), from the store's summary; null when it has none. */
 export function queryStageEnds(runId: string, stageIndex: number) {
   return send<Extract<StorageReply, { type: 'queryStageEndsResult' }>>({ type: 'queryStageEnds', requestId: nextRequestId(), runId, stageIndex })
