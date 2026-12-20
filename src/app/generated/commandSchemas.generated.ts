@@ -19662,7 +19662,7 @@ export const GENERATED_COMMAND_SCHEMAS: GeneratedCommandSchema[] = [
               description: "initial curvature parameter R0 controlling the elastic-to-plastic transition (typically 10-20)",
               kind: "float",
               name: "r0",
-              required: true
+              required: false
             },
             {
               defaultSource: "curated",
@@ -19670,7 +19670,7 @@ export const GENERATED_COMMAND_SCHEMAS: GeneratedCommandSchema[] = [
               description: "curvature degradation parameter cR1 (typically 0.925)",
               kind: "float",
               name: "cr1",
-              required: true
+              required: false
             },
             {
               defaultSource: "curated",
@@ -19678,7 +19678,7 @@ export const GENERATED_COMMAND_SCHEMAS: GeneratedCommandSchema[] = [
               description: "curvature degradation parameter cR2 (typically 0.15)",
               kind: "float",
               name: "cr2",
-              required: true
+              required: false
             },
             {
               defaultSource: "curated",
@@ -19686,7 +19686,7 @@ export const GENERATED_COMMAND_SCHEMAS: GeneratedCommandSchema[] = [
               description: "isotropic hardening parameter, increase of compression yield envelope as proportion of yield strength after a plastic strain of",
               kind: "float",
               name: "a1",
-              required: true
+              required: false
             },
             {
               defaultSource: "curated",
