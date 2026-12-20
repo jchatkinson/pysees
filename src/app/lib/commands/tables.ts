@@ -31,6 +31,9 @@ export const ELEMENTS: ElementSpec[] = [
   // Per-direction materials: `-mat` tags pair with `-dir` DOFs (1-based). Friction is PySees-only (`args.friction`) and is not written to the script.
   { eleType: 'zeroLength', opsName: 'zeroLength', args: [], flags: { '-mat': { key: 'mat', vec: true }, '-dir': { key: 'dir', vec: true }, '-orient': { key: 'orient', vec: true } } },
   { eleType: 'zeroLengthSection', opsName: 'zeroLengthSection', args: ['secTag'], flags: { '-orient': { key: 'orient', vec: true } } },
+  // Carapace-only Perform-3D style shear-wall panel (`lib/fiberWalls.ts`): nodes in ring order (I J L K of Perform), a Fiber section across
+  // the panel (y from its centre toward the second node, z 0), G·t shear, E·t horizontal, and the out-of-plane plate. Not an OpenSees command.
+  { eleType: 'FiberWall', opsName: 'FiberWall', nodeCount: 4, args: ['secTag', 'Gt', 'Et', 'tb', 'Eoop', 'tt', 'nu'], exact: true, flags: { '-pDelta': { key: 'pDelta', bool: true } } },
 ]
 /** Number of nodes an element type connects. */
 export const elementNodeCount = (spec: ElementSpec | undefined) => spec?.nodeCount ?? 2

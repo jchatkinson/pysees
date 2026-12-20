@@ -8,6 +8,7 @@ import type { SectionCut } from '@/app/lib/sectionCuts'
 import type { SavedPlot } from '@/app/types/savedPlot'
 import type { ModelDeletableKind } from '@/app/lib/modelWrite'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
+import type { ViewFilter } from '@/app/lib/editor/viewFilter'
 import type { ProjectDisplay } from '@/app/lib/project/types'
 import type { UnitPrefs } from '@/app/lib/units/units'
 import type { NumberFormat } from '@/app/lib/formatResult'
@@ -43,7 +44,8 @@ export interface Selection {
 /** A selection change an operation asks for; the store applies it through its own selection rules. */
 export interface SelectionIntent { scene?: SceneSelection; entity?: EntitySelection; analysis?: Partial<Selection['analysis']> }
 
-export interface OpContext { project: ProjectState; selection: Selection; view: ViewMode }
+/** `viewFilter`: what the viewport filters out (display state; only Select › In view reads it). */
+export interface OpContext { project: ProjectState; selection: Selection; view: ViewMode; viewFilter?: ViewFilter }
 
 /**
  * How the store records an operation:

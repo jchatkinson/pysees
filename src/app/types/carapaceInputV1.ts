@@ -49,6 +49,9 @@ export interface Shell3Table { nodeIds: number[]; section: number[] }
 export interface ShellT3Table { nodeIds: number[]; section: number[]; /** Per-row integration rule: `full` (default) or `reduced` (OpenSees `-reducedIntegration`, for compatibility). */ integration?: ('full' | 'reduced')[]; /** Per-row user local x axis (OpenSees `-local`), projected onto the plane; empty or one per row. */ localX?: [number, number, number][] }
 /** 4-node MITC4 shells: `nodeIds` has stride 4 (the node order fixes the normal), `section` indexes `shellSections`. */
 export interface Shell4Table { nodeIds: number[]; section: number[] }
+/** Perform-3D style wall panels (Carapace `FiberWallTable`): nodes `I J K L` (stride 4), a fiber section across the panel, `G t`, horizontal
+ * `E t`, out of plane `[bending thickness, modulus, torsion thickness, Poisson ratio]`, optional P-delta. */
+export interface FiberWallTable { nodeIds: number[]; fiberSection: number[]; shearStiffness: number[]; transverseStiffness: number[]; outOfPlane: [number, number, number, number][]; pDelta?: boolean[] }
 export interface FiberTable { sectionOffsets: number[]; y: number[]; z?: number[]; area: number[]; material: number[] }
 
 /** Identity multi-point constraints (`core::Domain::equal_dof`): row `i` ties `constrained[i]`'s
@@ -69,7 +72,7 @@ export type TimeSeriesSpec = { kind: 'constant' } | { kind: 'linear'; slope: num
 export interface LoadPatternTable { series: TimeSeriesSpec[]; scaleFactor: number[] }
 export interface NodalLoadTable { pattern: number[]; node: number[]; dof: number[]; value: number[]; stage: number[] }
 
-export type ElementKind = 'truss' | 'elasticBeamColumn2d' | 'elasticBeamColumn3d' | 'dispBeamColumn2d' | 'dispBeamColumn3d' | 'forceBeamColumn2d' | 'forceBeamColumn3d' | 'zeroLength' | 'zeroLengthSection' | 'tri3' | 'quad4' | 'shell3' | 'shellT3' | 'shell4' | 'studWall' | 'diaphragm' | 'joistFloor'
+export type ElementKind = 'truss' | 'elasticBeamColumn2d' | 'elasticBeamColumn3d' | 'dispBeamColumn2d' | 'dispBeamColumn3d' | 'forceBeamColumn2d' | 'forceBeamColumn3d' | 'zeroLength' | 'zeroLengthSection' | 'tri3' | 'quad4' | 'shell3' | 'shellT3' | 'shell4' | 'studWall' | 'diaphragm' | 'joistFloor' | 'fiberWall'
 /** Uniform load per length in the element's local axes: `wx` along the member, `wy` (and, in 3D, `wz`) transverse.
  * Shells take a pressure per area along the local normal, or a body acceleration in global axes (force per area `rho h b`). */
 export type ElementLoadSpec = { kind: 'uniform'; wx: number; wy: number; wz?: number } | { kind: 'shellPressure'; pressure: number } | { kind: 'shellBody'; bx: number; by: number; bz: number } | { kind: 'wallLoad'; load: WallLoadSpec } | { kind: 'floorPressure'; pressure: number }
@@ -90,6 +93,7 @@ export type MaterialSpec =
   | { kind: 'series'; children: number[] }
   | { kind: 'minMax'; inner: number; minStrain: number; maxStrain: number }
   | { kind: 'hysteretic'; mom1p: number; rot1p: number; mom2p: number; rot2p: number; mom3p: number; rot3p: number; mom1n: number; rot1n: number; mom2n: number; rot2n: number; mom3n: number; rot3n: number; pinchX: number; pinchY: number; damfc1: number; damfc2: number; beta: number }
+  | { kind: 'hystereticSm'; posEnv: [number, number][]; negEnv?: [number, number][]; pinch?: [number, number]; damage?: [number, number]; beta?: number; degEnv?: [number, number]; rotY?: [number, number] }
   | { kind: 'pinching4'; stress1p: number; strain1p: number; stress2p: number; strain2p: number; stress3p: number; strain3p: number; stress4p: number; strain4p: number; stress1n: number; strain1n: number; stress2n: number; strain2n: number; stress3n: number; strain3n: number; stress4n: number; strain4n: number; rDispP: number; rForceP: number; uForceP: number; rDispN: number; rForceN: number; uForceN: number; gammaKParams: [number, number, number, number]; gammaKLimit: number; gammaDParams: [number, number, number, number]; gammaDLimit: number; gammaFParams: [number, number, number, number]; gammaFLimit: number; gammaE: number; dmgCyc: 'energyBased' | 'cycleBased' }
 
 export type IntegratorSpec =
@@ -117,6 +121,7 @@ export type StageSpec =
   | { kind: 'responseSpectrum'; id: string; modes: number; direction: number; series: TimeSeriesSpec; scaleFactor: number }
   | { kind: 'reset'; id: string }
   | { kind: 'installSheathing'; id: string }
+  | { kind: 'installStaged'; id: string }
   | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec }
 /** Recorder channels stored by the browser results worker. Acceleration and velocity are relative to the ground. */
 export type RecorderSpecWire =
@@ -198,6 +203,9 @@ export interface CarapaceInputV1 {
   shell3s?: Shell3Table
   shellT3s?: ShellT3Table
   shell4s?: Shell4Table
+  fiberWalls?: FiberWallTable
+  /** Elements left out until an `installStaged` stage (3D). */
+  stagedElements?: { elementKind: ElementKind[]; elementIndex: number[] }
   loadPatterns?: LoadPatternTable
   nodalLoads?: NodalLoadTable
   elementLoads?: ElementLoadTable

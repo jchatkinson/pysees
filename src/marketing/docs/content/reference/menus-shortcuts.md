@@ -11,7 +11,7 @@ keywords: ribbon file model edit view results tab keyboard shortcut hotkey escap
 | Model | [Views](/docs/viewport/views) (first on Model, Edit, View and Results), Undo / Redo, [drawing tools](/docs/model/drawing-tools), selection, Define: [Grids & levels](/docs/model/grids-levels), [Underlays](/docs/viewport/underlays), [Units](/docs/viewport/units) |
 | Edit | Undo / Redo, selection and Isolate, [Move, Copy, Mirror, Divide, Merge, assign loads](/docs/model/editing) |
 | View | Views, stories, zoom and the [display toggles](/docs/viewport/view-menu) |
-| Results | Result type, playback, reactions, values, the [Display panel](/docs/results/display-panel), [section cuts](/docs/results/section-cuts) and [plots](/docs/results/plots) |
+| Results | Run, [Run natively](/docs/analysis/native-runs), [Options](/docs/analysis/run-progress-options#run-options), [Runs](/docs/results/storage#results--runs), result type, playback, reactions, values, the [Display panel](/docs/results/display-panel), [section cuts](/docs/results/section-cuts) and [plots](/docs/results/plots) |
 
 ## Keyboard
 

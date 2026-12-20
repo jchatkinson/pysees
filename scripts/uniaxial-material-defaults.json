@@ -24,6 +24,12 @@
     ],
     "Steel01Thermal": [
       "a1"
+    ],
+    "Steel02": [
+      "r0",
+      "cr1",
+      "cr2",
+      "a1"
     ]
   },
   "byMaterial": {

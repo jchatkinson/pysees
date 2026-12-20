@@ -9,7 +9,9 @@ import type { ResultsView } from '@/app/types/resultsView'
 import type { ComboSet } from '@/app/types/combos'
 import type { SectionCut } from '@/app/lib/sectionCuts'
 import type { UnitPrefs } from '@/app/lib/units/units'
+import { isFilterActive, type ViewFilter } from '@/app/lib/editor/viewFilter'
 import { DEFAULT_NUMBER_FORMAT, type NumberFormat } from '@/app/lib/formatResult'
+import { DEFAULT_RUN_OPTIONS, type RunOptions } from '@/app/lib/carapace/runOptions'
 
 /** Display preferences worth keeping: nothing here depends on a run (no selection, step, playback or open panels). */
 export interface ProjectDisplay {
@@ -19,6 +21,10 @@ export interface ProjectDisplay {
   /** Significant figures for displayed results. */
   numberFormat: NumberFormat
   hiddenLoadPatterns: number[]
+  /** Absent in projects saved before the view filter. */
+  viewFilter?: ViewFilter
+  /** How runs are made (precision, recording interval, native threads); absent = the defaults. */
+  runOptions?: RunOptions
   resultsView: Partial<ResultsView>
   plotView: Partial<PlotView>
 }
@@ -64,6 +70,8 @@ export interface ProjectSource {
   unitPrefs: UnitPrefs
   numberFormat?: NumberFormat
   hiddenLoadPatterns: number[]
+  viewFilter?: ViewFilter
+  runOptions?: RunOptions
   resultsView: ResultsView
   plotView: PlotView
 }
@@ -87,6 +95,6 @@ export function captureProject(s: ProjectSource): ProjectDocument {
     savedPlots: s.savedPlots, nextSavedPlotId: s.nextSavedPlotId, activeSavedPlotId: s.activeSavedPlotId,
     ...(s.comboSet && (s.comboSet.combos.length || s.comboSet.envelopes.length || Object.keys(s.comboSet.caseTypes).length) ? { comboSet: structuredClone(s.comboSet) } : {}),
     ...(s.sectionCuts?.length ? { sectionCuts: structuredClone(s.sectionCuts) } : {}),
-    display: { viewSettings: { ...s.viewSettings }, unitPrefs: { ...s.unitPrefs }, numberFormat: { ...(s.numberFormat ?? DEFAULT_NUMBER_FORMAT) }, hiddenLoadPatterns: [...s.hiddenLoadPatterns], resultsView, plotView: { ...pick(s.plotView, PLOT_PREF_KEYS), open: false } },
+    display: { viewSettings: { ...s.viewSettings }, unitPrefs: { ...s.unitPrefs }, numberFormat: { ...(s.numberFormat ?? DEFAULT_NUMBER_FORMAT) }, hiddenLoadPatterns: [...s.hiddenLoadPatterns], ...(s.viewFilter && isFilterActive(s.viewFilter) ? { viewFilter: s.viewFilter } : {}), ...(s.runOptions && JSON.stringify(s.runOptions) !== JSON.stringify(DEFAULT_RUN_OPTIONS) ? { runOptions: { ...s.runOptions } } : {}), resultsView, plotView: { ...pick(s.plotView, PLOT_PREF_KEYS), open: false } },
   }
 }

@@ -3,10 +3,11 @@ import {
   Paintbrush, Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
-  Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
+  Crop, FunnelX, Orbit, Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, FileJson, FolderClock, Cpu, SlidersHorizontal, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
+import { EMPTY_VIEW_FILTER, isFilterActive } from '@/app/lib/editor/viewFilter'
 import type { ResultType } from '@/app/types/resultsView'
 import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 import { isShell } from '@/app/lib/commands/tables'
@@ -15,7 +16,8 @@ import { formatChord } from '@/app/lib/hotkeys'
 import { opContext } from '@/app/store/useAppStore'
 import { opDef, opDefaults, opEnabled, type OpId } from '@/app/lib/ops/registry'
 import { selectQuery } from '@/app/lib/ops/select'
-import { exportScriptFile, openScriptFile, saveProject } from '@/app/lib/fileActions'
+import { askRunNotifications } from '@/app/lib/carapace/runAttention'
+import { exportCarapaceInput, exportScriptFile, openScriptFile, saveProject } from '@/app/lib/fileActions'
 
 /**
  * Every command in one table: the ribbon, the hotkeys, the key tips, the palette and the context menu read from here, so a command
@@ -122,12 +124,19 @@ const COMMAND_TABLE = {
   selectInvert: { id: 'selectInvert', label: 'Invert', icon: FlipVertical2, tip: 'Select everything not selected', hotkey: ['alt+i'], enabled: (s) => hasModel(s) && s.nodePickMode === 'none', run: (s) => s.setSceneSelection(selectQuery.invert(opContext(s))) },
   selectPrevious: { id: 'selectPrevious', label: 'Previous', icon: History, tip: 'Bring back the selection before the last change', hotkey: ['alt+p'], enabled: (s) => s.previousSelection !== null && s.nodePickMode === 'none', run: (s) => { const p = selectQuery.previous(opContext(s)); if (p) s.setSceneSelection(p) } },
   selectInView: {
-    id: 'selectInView', label: 'In view', icon: ScanLine, tip: 'Select everything in the current plan (the story) or elevation', hotkey: ['alt+v'], enabled: (s) => currentView(s).kind !== '3d' && s.nodePickMode === 'none',
+    id: 'selectInView', label: 'In view', icon: ScanLine, tip: 'Select everything shown: the current plan (the story) or elevation, as the view filter narrows it', hotkey: ['alt+v'], enabled: (s) => (currentView(s).kind !== '3d' || isFilterActive(s.viewFilter)) && s.nodePickMode === 'none',
     run: (s) => { const v = selectQuery.inView(opContext(s)); if (v) s.setSceneSelection(v) },
   },
   isolate: { id: 'isolate', label: 'Isolate', icon: Focus, tip: 'Show only the selected objects', hotkey: ['i'], enabled: (s) => s.isolated !== null || hasSelection(s), isActive: (s) => s.isolated !== null, run: (s) => { if (s.isolated) s.setIsolated(null); else { s.setIsolated({ nodes: [...s.selectedNodeIds], elements: [...s.selectedElementIds] }); s.requestViewportAction('fit') } } },
   showAll: { id: 'showAll', label: 'Show all', icon: Eye, tip: 'Show every object again', hotkey: ['shift+i'], enabled: (s) => s.isolated !== null, run: (s) => s.setIsolated(null) },
   palette: { id: 'palette', label: 'Commands', icon: Command, tip: 'Search all commands', hotkey: ['mod+k'], run: (s) => s.setPaletteOpen(true) },
+  showSprings: {
+    id: 'showSprings', label: 'Springs', icon: Orbit, tip: 'Zero-length springs and links (a glyph each: hide them to see the frame of a model with many hinges)',
+    isActive: (s) => !s.viewFilter.hiddenCategories.includes('springs'),
+    run: (s) => s.setViewFilter((f) => ({ ...f, hiddenCategories: f.hiddenCategories.includes('springs') ? f.hiddenCategories.filter((c) => c !== 'springs') : [...f.hiddenCategories, 'springs'] })),
+  },
+  sectionBox: { id: 'sectionBox', label: 'Box', icon: Crop, tip: 'Section box: show only what lies within x, y and z limits (one limit is a cutting plane)', run: (s) => s.setSectionBoxOpen(true) },
+  clearViewFilter: { id: 'clearViewFilter', label: 'Clear', icon: FunnelX, tip: 'Clear the view filter: show every category, element type and story, and no section box', enabled: (s) => isFilterActive(s.viewFilter), run: (s) => s.setViewFilter(EMPTY_VIEW_FILTER) },
   sceneStyle: { id: 'sceneStyle', label: 'Appearance', icon: Paintbrush, tip: 'Theme presets (light, dark, One Dark, Solarized), the interface theme, and the viewport colours, opacities and sizes', run: (s) => s.setSceneStyleOpen(true) },
   shortcuts: { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard, tip: 'Keyboard shortcuts: see and change them', hotkey: ['mod+/'], run: (s) => s.setShortcutsOpen(true) },
   clearSelection: { id: 'clearSelection', label: 'Clear', icon: SquareDashed, tip: 'Clear the selection', hotkey: ['escape'], enabled: (s) => s.selectedNodeIds.length + s.selectedElementIds.length > 0, run: (s) => s.clearSceneSelection() },
@@ -140,8 +149,9 @@ const COMMAND_TABLE = {
   fileNew: { id: 'fileNew', label: 'New', icon: FilePlus, tip: 'New model', hotkey: ['mod+alt+n'], op: 'project.new', run: (s) => { if (s.model.config) s.setNewModelConfirmOpen(true); else s.runOp('project.new') } },
   fileOpen: { id: 'fileOpen', label: 'Open', icon: FolderOpen, tip: 'Open a saved project (.py)', hotkey: ['mod+o'], run: () => { void openScriptFile('.py,.txt') } },
   fileSave: { id: 'fileSave', label: 'Save', icon: Save, tip: 'Save the project (.py)', hotkey: ['mod+s'], op: 'project.save', enabled: hasModel, run: () => saveProject() },
-  fileImport: { id: 'fileImport', label: 'Import', icon: FileInput, tip: 'Import an OpenSees .tcl / .py script', hotkey: ['mod+i'], run: () => { void openScriptFile('.tcl,.py,.txt') } },
+  fileImport: { id: 'fileImport', label: 'Import', icon: FileInput, tip: 'Import an OpenSees .tcl / .py script, or a Perform-3D model from its ECHO.txt (select ECHO001.txt too for loads)', hotkey: ['mod+i'], run: () => { void openScriptFile('.tcl,.py,.txt') } },
   fileExportTcl: { id: 'fileExportTcl', label: 'Export .tcl', icon: FileOutput, tip: 'Export an OpenSees .tcl script', hotkey: ['mod+e'], op: 'project.export', enabled: hasModel, run: () => exportScriptFile('tcl') },
+  fileExportCarapace: { id: 'fileExportCarapace', label: 'Export input', icon: FileJson, tip: 'Export the model as Carapace input (.json) to run natively: carapace run --store <folder> model.carapace.json, then Results › Runs › Open results folder', enabled: hasModel, run: () => { void exportCarapaceInput() } },
   fileExportPy: { id: 'fileExportPy', label: 'Export .py', icon: FileCode, tip: 'Export a plain OpenSeesPy script (no PySees annotations)', hotkey: ['mod+shift+e'], op: 'project.export', enabled: hasModel, run: () => exportScriptFile('py') },
 
   editMove: { ...dialog('move', 'Move', Move, ['m']), keytip: 'M' },
@@ -216,9 +226,17 @@ const COMMAND_TABLE = {
     id: 'runAnalysis', label: 'Run', icon: Play, tip: 'Run the analysis in Carapace (again while running: cancel)', hotkey: ['f5'],
     isActive: (s) => s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running',
     enabled: (s) => s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running' || s.analysisHistory.commands.length > 0,
-    run: (s) => { if (s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running') s.cancelCarapaceRun(); else void s.runCarapace() },
+    run: (s) => { if (s.carapaceRun.status === 'compiling' || s.carapaceRun.status === 'running') s.cancelCarapaceRun(); else { askRunNotifications(); void s.runCarapace() } },
   },
   combos: { id: 'combos', label: 'Combos', icon: ListPlus, tip: 'Load combinations and envelopes of the static cases', hotkey: ['alt+c'], enabled: hasModel, run: (s) => s.setCombosDialogOpen(true) },
+  runNative: {
+    id: 'runNative', label: 'Run natively', icon: Cpu,
+    tip: 'Run on this computer with native Carapace (all cores, no browser memory limit) through the pysees-mcp companion: start it (node bridge/src/main.ts) and open the pairing link it prints. The run goes on if the tab closes.',
+    enabled: (s) => s.nativeReady && s.analysisHistory.commands.length > 0 && s.carapaceRun.status !== 'running' && s.carapaceRun.status !== 'compiling',
+    run: (s) => { askRunNotifications(); void s.runNative() },
+  },
+  runOptions: { id: 'runOptions', label: 'Options', icon: SlidersHorizontal, tip: 'Run options: precision, steps kept, native threads; the size of the results', enabled: hasModel, run: (s) => s.setRunOptionsOpen(true) },
+  runs: { id: 'runs', label: 'Runs', icon: FolderClock, tip: 'Stored runs: show one, open the project it was made from, delete, or open a results folder', run: (s) => s.setRunsDialogOpen(true) },
   clearResults: { id: 'clearResults', label: 'Clear', icon: Eraser, tip: 'Delete the stored results', hotkey: ['shift+f5'], enabled: (s) => hasRun(s) || s.carapaceRun.status !== 'idle', run: (s) => s.clearResults() },
   resultNone: resultType('none', 'None', CircleOff, 'Show no results', '0'),
   resultDeformed: resultType('deformed', 'Deformed', Spline, 'Deformed shape', '1'),
@@ -258,16 +276,17 @@ export const CUSTOM_PARTS: Record<NonNullable<RibbonGroupDef['custom']>, { id: s
   playback: [{ id: 'playback.first', label: 'First' }, { id: 'playback.prev', label: 'Back' }, { id: 'playback.play', label: 'Play' }, { id: 'playback.next', label: 'Next' }, { id: 'playback.last', label: 'Last' }, { id: 'playback.mode', label: 'Mode' }],
   case: [{ id: 'case.pick', label: 'Case' }, { id: 'case.only', label: 'Only' }, { id: 'combos', label: 'Combos' }],
   selectBy: [{ id: 'selectBy.pick', label: 'Select by' }],
+  viewFilter: [{ id: 'viewFilter.pick', label: 'Filter' }],
 }
 
 
 /** A group is a row of commands, or a custom control (see `Ribbon.tsx`) for things a button can't express (pickers, playback). */
 /** `grid`: a condensed group, its commands a row of small icon buttons over its custom control (or alone), one large button high. */
-export interface RibbonGroupDef { label: string; commands?: CommandId[]; grid?: boolean; custom?: 'stories' | 'loadPatterns' | 'playback' | 'case' | 'selectBy' }
+export interface RibbonGroupDef { label: string; commands?: CommandId[]; grid?: boolean; custom?: 'stories' | 'loadPatterns' | 'playback' | 'case' | 'selectBy' | 'viewFilter' }
 export interface RibbonTabDef { id: string; label: string; groups: RibbonGroupDef[] }
 
 export const RIBBON_TABS: RibbonTabDef[] = [
-  { id: 'file', label: 'File', groups: [{ label: 'Project', commands: ['fileNew', 'fileOpen', 'fileSave'] }, { label: 'Script', commands: ['fileImport', 'fileExportTcl', 'fileExportPy'] }, { label: 'Keyboard', commands: ['shortcuts', 'palette'] }] },
+  { id: 'file', label: 'File', groups: [{ label: 'Project', commands: ['fileNew', 'fileOpen', 'fileSave'] }, { label: 'Script', commands: ['fileImport', 'fileExportTcl', 'fileExportPy', 'fileExportCarapace'] }, { label: 'Keyboard', commands: ['shortcuts', 'palette'] }] },
   { id: 'model', label: 'Model', groups: [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'History', commands: ['undo', 'redo'] },
@@ -288,6 +307,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'Stories', custom: 'stories' },
     { label: 'Zoom', commands: ['zoomIn', 'zoomOut', 'fit'] },
     { label: 'Show', commands: ['showExtruded', 'showAnalysisMesh', 'showNodes', 'showElements', 'showSupports'] },
+    { label: 'Filter', custom: 'viewFilter', commands: ['showSprings', 'sectionBox', 'clearViewFilter'] },
     { label: 'Isolate', commands: ['isolate', 'showAll'] },
     { label: 'Loads', commands: ['showNodalLoads', 'showElementLoads', 'showLoadValues'], custom: 'loadPatterns' },
     { label: 'Labels', commands: ['showNodeIds', 'showElementIds'] },
@@ -296,7 +316,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
   ] },
   { id: 'results', label: 'Results', groups: [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
-    { label: 'Analysis', commands: ['runAnalysis', 'clearResults'] },
+    { label: 'Analysis', commands: ['runAnalysis', 'runNative', 'runOptions', 'runs', 'clearResults'] },
     { label: 'Case', custom: 'case' },
     { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
     { label: 'Wood frame', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },

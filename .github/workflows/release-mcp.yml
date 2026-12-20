@@ -1,0 +1,63 @@
+name: Release pysees-mcp
+# On a pysees-mcp-vX.Y.Z tag: pysees-mcp as one executable per platform (Node's --build-sea), each zipped with the Carapace CLI of the
+# release the Studio bundles (src/app/carapace/wasm/build-info.json), and pysees.mcpb for Claude Desktop. Published as a GitHub release.
+on:
+  push:
+    tags: ['pysees-mcp-v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, name: linux-x64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 26, cache: npm }
+      - run: npm ci
+      - name: Tag matches bridge/package.json
+        run: test "pysees-mcp-v$(node -p "require('./bridge/package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npx vitest run bridge
+      - run: bridge/release/build.sh sea
+      - name: Carapace CLI of the bundled release
+        run: |
+          release=$(node -p "require('./src/app/carapace/wasm/build-info.json').release")
+          [ "$release" != null ] || { echo "The bundled wasm is a development build: fetch a Carapace release first (scripts/fetch-carapace.sh)."; exit 1; }
+          gh release download "$release" -R jchatkinson/carapace -p "carapace-cli-$release-${{ matrix.target }}.*" -D dist/cli
+          cd dist/cli && for f in *; do case "$f" in *.zip) 7z x -bd "$f" > /dev/null ;; *.tar.gz) tar xzf "$f" ;; esac; done
+      - name: Package
+        run: |
+          version=${GITHUB_REF_NAME#pysees-mcp-v}; name="pysees-mcp-$version-${{ matrix.name }}"
+          mkdir -p "dist/$name" && cp dist/mcp/pysees-mcp* "dist/$name/" && rm -f "dist/$name"/*.cjs "dist/$name"/*.json
+          cp dist/cli/carapace-cli-*/carapace* "dist/$name/" && cp bridge/README.md "dist/$name/"
+          cd dist && if [ "${{ runner.os }}" = Windows ]; then 7z a -bd "$name.zip" "$name" > /dev/null; else tar czf "$name.tar.gz" "$name"; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.name }}', path: 'dist/pysees-mcp-*.*' }
+  mcpb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 26, cache: npm }
+      - run: npm ci
+      - run: VERSION=${GITHUB_REF_NAME#pysees-mcp-v} bridge/release/build.sh mcpb
+      - uses: actions/upload-artifact@v4
+        with: { name: mcpb, path: dist/mcp/pysees.mcpb }
+  publish:
+    needs: [build, mcpb]
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: cd out && sha256sum * > SHA256SUMS
+      - run: |
+          gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --title "pysees-mcp ${GITHUB_REF_NAME#pysees-mcp-v}" \
+            --notes "pysees-mcp: native runs and AI agents for PySees Studio. Download the archive for your computer (it holds pysees-mcp and Carapace), or pysees.mcpb for Claude Desktop. See https://pysees.app/docs/getting-started/connect-an-ai."

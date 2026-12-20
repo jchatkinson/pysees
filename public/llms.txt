@@ -1,0 +1,125 @@
+# PySees
+
+> PySees is a web studio for building, running and post-processing structural models (OpenSees-style: nodes, elements, materials,
+> sections, load patterns). Analysis runs in the browser on Carapace, a finite-element engine that follows OpenSees.
+
+There are two ways for an LLM to work with PySees:
+
+1. **Agent tools (MCP).** pysees-mcp connects an MCP client (Claude Desktop, Claude Code, others) to the Studio open in the user's
+   browser: the agent builds, runs and checks the model while the user watches. Setup: https://pysees.app/docs/getting-started/connect-an-ai
+2. **A script the user opens.** Write an OpenSeesPy script (`import openseespy.opensees as ops`, `ops.model('basic', '-ndm', 3, '-ndf', 6)`,
+   then model commands). File › Import reads it statically: constants and arithmetic are evaluated; loops, functions and conditionals are
+   skipped and reported, so write every command out. Analysis commands are ignored on import: set the analysis in the Studio.
+
+## Docs
+
+- [Documentation](https://pysees.app/docs): the Studio, modelling, analysis and results
+- [Supported features](https://pysees.app/docs/carapace/supported-features): what Carapace runs
+- [Verification](https://pysees.app/verification): Carapace against OpenSees, case by case
+
+## Guide: overview
+
+PySees is a structural modelling GUI; the user is watching the model you build in their browser tab. Analysis runs on Carapace,
+a finite-element engine that follows OpenSees (same commands, same element and material formulations for what it supports).
+
+Workflow: status → describe_model → (new_model | apply_template | import_script) → set_layout → define (materials, sections,
+transforms, patterns, loads as OpenSeesPy lines) → draw_members / draw_areas → assign (supports, properties, releases, diaphragms)
+→ loads → set_analysis → check → run → results_summary / displacements / reactions / member_forces / modes → screenshot to look.
+
+Every change is undoable by the user. Writes return the ids they created. Results answer with the case, step and ids used.
+Use screenshot often: after drawing, to check geometry; after a run, to check the deformed shape.
+
+## Guide: units
+
+The model is stored in one consistent unit system (status → units, e.g. kN, m, s). Every number you send or receive is in those
+units unless it is a string with a unit: "12 ft", "25 MPa", "3.5 kN/m", "200 GPa". Unitless models take plain numbers only.
+Replies state their units. Never assume: check status first. Masses are force·time²/length (with kN, m: tonnes).
+
+## Guide: geometry
+
+3D models (ndm 3, ndf 6) are Z-up: plan is X–Y, levels rise in Z. 2D models (ndm 2, ndf 3) are in the X–Y plane with Y up.
+Levels have a label and a story height; grid lines have a label and plan end points. Points are [x, y, z] (3D) or [x, y] (2D), or
+{ grid: ["A", "1"], level: "L2", offset?: [dx, dy, dz] } in 3D ({ grid: ["A"], level } in 2D). Members reuse nodes at the same point.
+A beam's local axes come from its geomTransf vecxz (OpenSees rule: y = vecxz × x, z = x × y); draw_members picks one for you.
+
+## Guide: define
+
+define takes OpenSeesPy commands (ops. prefix optional) and adds them to the open model: uniaxialMaterial, nDMaterial,
+section (with fiber/patch/layer children after a Fiber section), geomTransf, beamIntegration, timeSeries, pattern (with load / eleLoad / sp
+after it), node, fix, mass, element, equalDOF, rigidDiaphragm, rigidLink. Tags are yours: use status → nextIds for free ones. A tag that
+exists is redefined (a warning says so). To add loads to an existing pattern pass pattern: id. commands(fn, type) lists a command's
+arguments with their units. Material arguments use OpenSees order. Variables, arithmetic and math.* are evaluated; loops are not.
+Carapace runs: ElasticBeamColumn, ElasticTimoshenkoBeam, DispBeamColumn (fiber), Truss, ShellMITC4, ShellDKGT, ASDShellT3, zeroLength,
+zeroLengthSection; materials Elastic, ElasticPP, ENT, Steel01, Steel02, Concrete01, Concrete02, Hysteretic, HystereticSM, Pinching4,
+MinMax, Parallel, Series; transforms Linear, PDelta, Corotational (2D). check() reports anything else before you run.
+
+## Guide: analysis
+
+The analysis is a list of blocks run in order; set_analysis replaces it, analysis() reads it. Start with whole-model-recorder
+(results need it). Blocks: run-gravity-analysis (static: patterns, steps, holdLoads), run-pushover-analysis (displacement control on a node
+and DOF), run-eigen-analysis (modes), run-response-spectrum, run-earthquake-analysis (UniformExcitation patterns, dt, steps, damping),
+reset-model, install-sheathing, install-staged. analysis_blocks lists every block's parameters. A gravity block that holds its loads keeps
+them for the later blocks (OpenSees loadConst). Each block that solves is a case named by its stage id; results tools take case: id.
+
+## Guide: results
+
+run() solves in the browser (or natively with engine: "native" when the user's companion runs Carapace). Results belong to the
+model as it was run: editing the model makes them stale (status says so); run again. Cases are stage ids (results_summary lists them);
+step defaults to the case's last. caseOnly: true gives a static case's change over its stage instead of the running total. Combinations
+defined with combos are results too (combo: name). Forces are in each member's local axes (N, Vy, Vz, T, My, Mz); shells give resultants
+per unit length. Check equilibrium after a static run: reactions should balance applied loads.
+
+## Guide: debugging
+
+check() compiles without running: Carapace errors and warnings, plus model lint (free nodes, mechanisms, members without
+sections, unused patterns, no mass for a modal run). After a failed or non-converged run, run_status gives the stage and step it stopped at.
+screenshot shows what the model looks like (view: 3d | plan | elevation; result: deformed, moment, ...). export_script gives the whole model as
+OpenSeesPy, the clearest full dump.
+
+## Agent tools
+
+- `status`: The open project: dimensions and units, entity counts, next free ids, levels and grids, analysis blocks, whether results are current or stale, and any run in progress. Call first.
+- `guide`: How to model in PySees through these tools. Topics: overview, units, geometry, define, analysis, results, debugging. Read overview and units before building.
+- `undo`: Undo the last model changes (yours or the user's), by step; returns what was undone. redo: true to redo instead.
+- `describe_model`: A summary of the model: extent, levels and grids, element counts by type, frame properties with member counts, materials, sections, transforms, supports, constraints, load patterns with their total nodal load, masses and the analysis sequence.
+- `list`: Rows of one kind of entity (optionally only those in a target), paged: nodes, elements, materials, sections, transforms, integrations, supports, masses, constraints, timeSeries, patterns, loads (of one pattern).
+- `get`: Full definitions of entities by kind and id (node, element, material, section with all fibers, transform, integration, timeSeries, pattern with its loads).
+- `find`: Resolve a target selector to node and element ids without changing anything (check what an edit would act on).
+- `commands`: What define accepts: without fn, the command names; with fn, its types (e.g. uniaxialMaterial → Steel02, Concrete02, ...); with fn and type, its arguments in OpenSees order with units in this model's units, defaults and which are required.
+- `analysis_blocks`: The analysis blocks set_analysis takes, with each one's parameters, defaults and choices.
+- `new_model`: Start an empty model (replaces the open one; the user is asked first if it has content). 3D models are Z-up with 6 DOF per node; 2D have 3.
+- `apply_template`: Replace the open model with a starter model. Without name, lists templates and their parameters. Names: frame, frame3d, cantilever, beam, bracedFrame, plate, tower, wallFooting, precastWall, flatPlate, irregularSlab, matFoundation, spreadFootings, coreFooting, strapFooting, precastFrame, momentCurvature, studBuilding, studTests.
+- `import_script`: Replace the open model with one built from a whole OpenSeesPy (or Tcl) script: model commands are read statically (constants and arithmetic evaluated; loops and functions reported and skipped; analysis commands ignored). For adding to the open model use define.
+- `define`: Add OpenSeesPy model commands to the open model, one per line: uniaxialMaterial, nDMaterial, section (then fiber / patch / layer lines), geomTransf, beamIntegration, timeSeries, pattern (then load / eleLoad / sp lines), node, fix, mass, element, equalDOF, rigidDiaphragm, rigidLink. Numbers are in model units. The whole call is refused if any line has an error.
+- `set_layout`: Grid lines and levels. Either spacings (x: bay widths along X, y: bay widths along Y (3D), stories: story heights; grids are numbered 1, 2... along X and lettered A, B... along Y, levels L1, L2...), or explicit grids [{ label, start, end }] (plan coordinates) and levels [{ label, height }] (story heights from the base, bottom up). Replaces the layout.
+- `draw_members`: Frame members (beams, columns, braces, trusses) between points; nodes at the same point are shared, transforms chosen for you. Give an existing frame property (describe_model lists them) or type and args: ElasticBeamColumn { A, E, G, J, Iy, Iz } (2D: A, E, Iz), ElasticTimoshenkoBeam { E, G, A, J, Iy, Iz, Avy, Avz }, DispBeamColumn { integrationTag } (define a beamIntegration first), Truss { A, matTag }. copyTo repeats members drawn on one level onto other levels.
+- `draw_areas`: Area objects (3D: slabs, walls, plates) through outlines, meshed into shells when the model runs. section: an ElasticMembranePlateSection id (define one first); meshSize in model length units. Openings: an outline inside an area.
+- `assign`: Assign to a target: support (preset fixed | pinned | roller, or dofs [1..ndf] fixed), unsupport, property (a frame property to members), releases (end moment releases on elastic members: z and y codes 0 none, 1 end i, 2 end j, 3 both), offsets (rigid end zones: auto from the joints, or lengthI/lengthJ), rigidDiaphragm / flexibleDiaphragm / noDiaphragm (nodes of a floor), frameMesh (split members at intersections or a max length), nodeSpring (a spring to ground: k, dir x|y|z, linear|compression).
+- `loads`: Loads in a pattern: nodal (values per DOF: forces then moments) on target nodes; member (uniform wy, wz, wx along local axes, force per length) on target members; pressure on area objects (force per area, along the area normal; replaces its pressure in that pattern); remove (by index from list loads). Patterns are made with define (ops.timeSeries + ops.pattern).
+- `edit`: Geometry edits on a target: move (offset), copy (offset and count, or onto levels), mirror (axis x|y|z through coordinate at), divide (members into n), merge (coincident nodes), explode (areas into shells), toArea (shells into an area), delete.
+- `delete`: Delete definitions by kind and id (material, section, geomTransf, beamIntegration, timeSeries, pattern, mpConstraint, node, element, fix, mass) and what references them. For geometry by selector use edit delete.
+- `mass_source`: Mass from loads: each listed pattern's gravity loads × factor ÷ g, added at the nodes when the model runs (lateralOnly: horizontal directions only). null clears it.
+- `show`: Select and frame objects in the user's viewport ("here are the overstressed beams"). Changes nothing in the model.
+- `draw_walls`: Stud walls (wood light frame, Carapace-only; OpenSees export approximates them as shells) along plan lines, each spanning the story below level. A wall type: like an existing wall, or the default (2x6 S-P-F at 16 in, 3-ply ends, double top plate, Ga 2 kN/mm, 15 kN/mm hold-downs) with any of these changed. copyTo repeats on other levels.
+- `edit_wall`: A stud wall's openings: add a window or door (left edge x0 from the wall's start, width, head height, sill for a window; header lumber), move one (index with new x0/width/head/sill), or remove one (index). Studs go at the new edges and every member stiffness comes from the framing again. get on the wall element shows its layout.
+- `draw_floors`: Joist floors (Carapace-only) through plan outlines at a level: joists at a direction and spacing bear on the walls and beams under their ends. A floor type: like an existing floor or the default (2x10 S-P-F at 16 in, simple spans, 19 mm subfloor) with any of these changed. Loads go on with floor_load.
+- `floor_load`: An area load (force per area, downward positive as the floor card shows it) on joist floors in a pattern; 0 removes it. Other patterns' loads on the floor are kept.
+- `ground_motion`: A ground motion record as a Path time series, for run-earthquake-analysis: from file (a path on the user's computer, read by the MCP server: PEER .AT2, two columns time and value, or a list of values with dt) or values. Values in g (default) are converted to the model's acceleration units; scale multiplies them.
+- `analysis`: The analysis sequence: its blocks in order (with parameters, disabled ones marked) and the cases (stage ids) they produce, which results tools take as case.
+- `set_analysis`: Replace the analysis sequence with blocks [{ block, params }] in order; missing parameters take their defaults. Blocks: whole-model-recorder, run-gravity-analysis, run-pushover-analysis, run-earthquake-analysis, run-eigen-analysis, run-response-spectrum, reset-model, install-sheathing, install-staged, wipe-analysis. Start with whole-model-recorder. analysis_blocks lists each block's parameters.
+- `analysis_edit`: Change one analysis block: insert (at index, or the end), update (its params, merged), toggle (enable/disable), move (to index), delete.
+- `check`: Compile the model and analysis without running: Carapace errors and warnings (unsupported elements, materials, missing sections), plus model lint (free nodes, zero-length members, no supports, unused patterns, no mass for a modal run, no recorder). Fix errors before run.
+- `run`: Run the analysis in Carapace: engine browser (default, in the user's tab) or native (the user's companion program, all cores; status says if it is available). Waits up to wait seconds (default 60) then returns the run state; long runs keep going, follow them with run_status. Time-history and large runs ask the user first.
+- `run_status`: The current or last run: status, progress (steps, time left, iterations), errors. wait: seconds to wait for it to finish first.
+- `cancel`: Cancel the run in progress; the steps it finished are kept.
+- `export_script`: The model and analysis as the OpenSeesPy (or Tcl) script PySees exports: a complete, unambiguous dump of the model, and what the user can run in OpenSees.
+- `results_summary`: The run's cases, and for one case at a step (default the last case, last step): the largest displacement of each component and its node, the sum of reactions, and the largest member force of each component and its element. Modal cases: periods and mass ratios. Use first after a run.
+- `displacements`: Nodal displacements and rotations at a case and step, for target nodes (or the nodes of target elements); top: only the n largest by translation.
+- `reactions`: Support reactions at a case and step: per supported node (target to restrict) and their sum (which should balance the applied load).
+- `member_forces`: Element end forces in local axes (beams: N, Vy, Vz, T, My, Mz at ends i and j; 2D: N, V, M; trusses: global end forces; shells: resultants per node) at a case and step, for target elements; top: the n with the largest moment (or force).
+- `modes`: Modal results: each mode's period, frequency, mass participation ratios per direction (and their running sums), and with nodes the mode shape at those nodes.
+- `combos`: Load combinations and envelopes over the static analysis cases (results tools then take combo: name). list; set (combos [{ name, factors: { caseId: factor } }], envelopes [{ name, combos: [names] }], replacing those of the same name); remove (names); caseTypes ({ caseId: D | L | S | W | E | - }); nbc2020 (generate NBC 2020 Table 4.1.3.2.-A combinations from the case types).
+- `section_cuts`: Section cuts: resultant forces through a plane (story shears, wall or pier forces, diaphragm chord forces). list; set (cuts [{ name, kind: level | x | y | line, at (coordinate of the plane), line ([[x, y], ...] plan polyline), elements (only these) }], replacing those of the same name); remove (names); results (each cut's force and moment in global and local axes at a case and step or a combination).
+- `history`: A response history over the run's steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to at most points rows. save: also save it as a plot in the project's report (Report tab), under this name.
+- `report`: A Markdown report of the model and its results: units, extent and counts, analysis cases, and for each static or time-history case the reaction sums, peak displacements and peak member forces at its last step, the modes, and the combinations. The text comes back (the MCP server can also write it to a file: saveTo).
+- `screenshot`: An image of the model as the user's viewport draws it: view 3d (default), plan (a level) or elevation (a grid line), optionally framed on a target, optionally with a result (deformed shape, member force diagrams, shell contours, a mode shape, reactions) at a case and step. The user's view is restored afterwards. Use it to check geometry after drawing and the response after a run.

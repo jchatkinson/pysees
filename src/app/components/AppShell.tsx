@@ -15,6 +15,11 @@ import { OpenFromUrl } from '@/app/components/OpenFromUrl'
 import { GridlinesDialog } from '@/app/components/GridlinesDialog'
 import { UnderlaysDialog } from '@/app/components/UnderlaysDialog'
 import { UnitsDialog } from '@/app/components/UnitsDialog'
+import { useRunAttention } from '@/app/lib/carapace/runAttention'
+import { RunsDialog } from '@/app/components/RunsDialog'
+import { AgentQuestions } from '@/app/components/Agent'
+import { CompanionPairing } from '@/app/components/Companion'
+import { RunOptionsDialog } from '@/app/components/RunOptionsDialog'
 import { CombosDialog } from '@/app/components/CombosDialog'
 import { ModelTablesDialog } from '@/app/components/ModelTablesDialog'
 import { MassSourceDialog } from '@/app/components/MassSourceDialog'
@@ -23,6 +28,7 @@ import { CommandPalette } from '@/app/components/ribbon/CommandPalette'
 import { FileDialogs } from '@/app/components/ribbon/FileDialogs'
 import { ShortcutsDialog } from '@/app/components/ribbon/ShortcutsDialog'
 import { SceneStyleDialog } from '@/app/components/SceneStyleDialog'
+import { SectionBoxDialog } from '@/app/components/SectionBoxDialog'
 import { MaterialDialog } from '@/app/components/MaterialDialog'
 import { SectionDialog } from '@/app/components/sections/SectionDialog'
 import { Button } from '@/app/components/ui/button'
@@ -94,6 +100,7 @@ function useUiTheme() {
 
 export function AppShell() {
   useUiTheme()
+  useRunAttention()
   return (
     <div className="flex flex-col h-screen overflow-hidden">
       <InitModal />
@@ -102,6 +109,10 @@ export function AppShell() {
       <UnderlaysDialog />
       <ConnectedUnitsDialog />
       <CombosDialog />
+      <RunsDialog />
+      <CompanionPairing />
+      <AgentQuestions />
+      <RunOptionsDialog />
       <ModelTablesDialog />
       <MassSourceDialog />
       <EditDialog />
@@ -109,6 +120,7 @@ export function AppShell() {
       <FileDialogs />
       <ShortcutsDialog />
       <SceneStyleDialog />
+      <SectionBoxDialog />
       <MaterialDialog />
       <SectionDialog />
       <Ribbon />

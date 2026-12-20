@@ -20,7 +20,9 @@ export function ImportPreviewBody({ preview, replacing }: { preview: ImportPrevi
       <p className="text-sm text-muted-foreground">
         {result.project
           ? <>Saved PySees project, {result.ndm}D with {result.ndf} DOF per node. The whole project is restored (model, analysis sequence, grids, levels, plots and display settings); generated blocks are restored from their annotations, and the script is never run.</>
-          : <>Read as {result.language === 'tcl' ? 'OpenSees Tcl' : 'OpenSeesPy'}, {result.ndm}D with {result.ndf} DOF per node. Model only: no analysis sequence, grids or plots are restored. The script is read, not run: constants and arithmetic are substituted, loops and procedures are skipped.</>}
+          : result.language === 'perform3d'
+            ? <>Read as a Perform-3D structure echo{result.units ? <> in {result.units.force}, {result.units.length}</> : null}. The model, its load patterns and gravity case (from ECHO001.txt) and an eigen analysis are imported; components PySees cannot represent yet are approximated or skipped as listed below.</>
+            : <>Read as {result.language === 'tcl' ? 'OpenSees Tcl' : 'OpenSeesPy'}, {result.ndm}D with {result.ndf} DOF per node. Model only: no analysis sequence, grids or plots are restored. The script is read, not run: constants and arithmetic are substituted, loops and procedures are skipped.</>}
       </p>
       {counts.length > 0 ? (
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">

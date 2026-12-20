@@ -1,4 +1,6 @@
-import type { RecorderKind, RecorderMetadata, ResultBlock, RunMetadata, StageMetadata, StorageReply, StorageRequest } from '@/app/types/resultsStorage'
+import type { RecorderKind, StorageReply, StorageRequest } from '@/app/types/resultsStorage'
+import { companion, useCompanion } from '@/app/lib/companion/client'
+import { isNative } from '@/app/lib/companion/ids'
 
 let worker: Worker | null = null
 /** Requests awaiting a reply, by request id: one listener routes every reply, rather than one listener per request checking each. */
@@ -22,7 +24,7 @@ function nextRequestId(): string {
   return `req-${Date.now()}-${requestCounter++}`
 }
 
-function send<R extends StorageReply>(request: StorageRequest): Promise<R> {
+function post<R extends StorageReply>(request: StorageRequest): Promise<R> {
   const w = getWorker()
   return new Promise((resolve, reject) => {
     pending.set(request.requestId, { resolve: (reply) => resolve(reply as R), reject })
@@ -30,28 +32,34 @@ function send<R extends StorageReply>(request: StorageRequest): Promise<R> {
   })
 }
 
-/** Main-thread client for the results-storage worker (resultsStorageWorker.ts). Stage 4 of
- * carapace/docs/results-storage-indexeddb.md's delivery plan replaces most of this traffic with
- * a direct analysis-worker\<->storage-worker `MessagePort` for writes/progress; this client stays
- * the path for query/delete/export calls the main thread makes on its own. */
-export function beginRun(run: RunMetadata, stages: StageMetadata[], recorders: RecorderMetadata[]) {
-  return send<Extract<StorageReply, { type: 'beginRunAck' }>>({ type: 'beginRun', requestId: nextRequestId(), run, stages, recorders })
+// Native runs are read over the companion's data socket, which the worker opens with a ticket from the tab's control connection.
+let companionReady: Promise<void> | null = null
+function ensureCompanionData(): Promise<void> {
+  companionReady ??= (async () => {
+    const port = useCompanion.getState().port
+    if (port === null || useCompanion.getState().status !== 'paired') throw new Error('The companion is not connected: start pysees-mcp to read native runs.')
+    const ticket = await companion.dataTicket()
+    await post({ type: 'companion', requestId: nextRequestId(), port, ticket })
+  })().catch((e) => { companionReady = null; throw e })
+  return companionReady
 }
 
-export function writeBlocks(runId: string, batchId: string, blocks: ResultBlock[]) {
-  return send<Extract<StorageReply, { type: 'writeBlocksAck' }>>({ type: 'writeBlocks', requestId: nextRequestId(), runId, batchId, blocks })
+async function send<R extends StorageReply>(request: StorageRequest): Promise<R> {
+  if (!('runId' in request) || !isNative(request.runId) || request.type === 'openFolder') return post<R>(request)
+  await ensureCompanionData()
+  try { return await post<R>(request) } catch (e) {
+    if (!String(e).includes('companion not connected')) throw e
+    // The data socket closed (companion restarted): once more with a new one.
+    companionReady = null
+    await ensureCompanionData()
+    return post<R>({ ...request, requestId: nextRequestId() })
+  }
 }
 
+/** Main-thread client of the results worker (resultsStorageWorker.ts), which reads runs' results stores from OPFS. Runs
+ * are written by the Carapace worker directly; nothing here writes results. */
 export function queryModal(runId: string) {
   return send<Extract<StorageReply, { type: 'queryModalResult' }>>({ type: 'queryModal', requestId: nextRequestId(), runId })
-}
-
-export function queryResults(runId: string, recorderId: string, firstSample?: number, limit?: number) {
-  return send<Extract<StorageReply, { type: 'queryResult' }>>({ type: 'query', requestId: nextRequestId(), runId, recorderId, firstSample, limit })
-}
-
-export function finishRun(runId: string, status: 'complete' | 'failed' | 'cancelled' | 'storage-failed', detail?: string) {
-  return send<Extract<StorageReply, { type: 'finishRunAck' }>>({ type: 'finishRun', requestId: nextRequestId(), runId, status, detail })
 }
 
 export function deleteRun(runId: string) {
@@ -60,6 +68,16 @@ export function deleteRun(runId: string) {
 
 export function clearAllRuns() {
   return send<Extract<StorageReply, { type: 'clearAllRunsAck' }>>({ type: 'clearAllRuns', requestId: nextRequestId() })
+}
+
+/** Deletes all but the newest `keep` runs, never one in `except`. */
+export function pruneRuns(keep: number, except: string[]) {
+  return send<Extract<StorageReply, { type: 'pruneRunsAck' }>>({ type: 'pruneRuns', requestId: nextRequestId(), keep, except })
+}
+
+/** Tells the worker a run's writer has finished, so it rereads the run. */
+export function forgetRun(runId: string) {
+  return send<Extract<StorageReply, { type: 'forgetRunAck' }>>({ type: 'forgetRun', requestId: nextRequestId(), runId })
 }
 
 export function listRuns() {
@@ -86,9 +104,22 @@ export function queryRunExtents(runId: string, range?: { first: number; last: nu
   return send<Extract<StorageReply, { type: 'queryRunExtentsResult' }>>({ type: 'queryRunExtents', requestId: nextRequestId(), runId, firstSample: range?.first, lastSample: range?.last, kinds })
 }
 
-/** Hands one side of a `MessageChannel` to the storage worker (see resultsStorageWorker.ts's
- * `{ type: 'connect' }` handling) so the analysis worker, given the other side, can send
- * `writeBlocks` directly instead of relaying every batch through the main thread. */
-export function connect(port: MessagePort) {
-  getWorker().postMessage({ type: 'connect', port }, [port])
+/** Opens a results store from picked files (this session only) as run `runId`. */
+export function openFolder(runId: string, files: File[], info: unknown) {
+  return send<Extract<StorageReply, { type: 'openFolderResult' }>>({ type: 'openFolder', requestId: nextRequestId(), runId, files, info })
+}
+
+/** A stage's first and last rows (pseudo-time NaN), from the store's summary; null when it has none. */
+export function queryStageEnds(runId: string, stageIndex: number) {
+  return send<Extract<StorageReply, { type: 'queryStageEndsResult' }>>({ type: 'queryStageEnds', requestId: nextRequestId(), runId, stageIndex })
+}
+
+/** A run's convergence history so far, from its step table. */
+export function queryConvergence(runId: string) {
+  return send<Extract<StorageReply, { type: 'queryConvergenceResult' }>>({ type: 'queryConvergence', requestId: nextRequestId(), runId })
+}
+
+/** A text file next to a run's store (`project.pysees.py`), browser or native. */
+export function runText(runId: string, file: string) {
+  return send<Extract<StorageReply, { type: 'runTextResult' }>>({ type: 'runText', requestId: nextRequestId(), runId, file })
 }

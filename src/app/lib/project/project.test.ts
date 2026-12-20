@@ -99,6 +99,22 @@ describe('save then open restores the authored project', () => {
     expect(project.analysis.commands).toHaveLength(5)
   })
 
+  it('keeps the view filter in the display directive, and writes none when it is off', () => {
+    const viewFilter = { hiddenCategories: ['springs' as const], hiddenTypes: ['Truss'], stories: [-1, 2], box: { min: [0, null, null], max: [null, null, 6] } }
+    expect(roundTrip(docOf(earthquakeFixture(), { viewFilter })).project.display.viewFilter).toEqual(viewFilter)
+    const off = roundTrip(docOf(earthquakeFixture(), { viewFilter: { hiddenCategories: [], hiddenTypes: [], stories: null, box: null } }))
+    expect(off.text).not.toContain('viewFilter')
+    expect(off.project.display.viewFilter).toBeUndefined()
+  })
+
+  it('keeps run options in the display directive, and writes none at the defaults', () => {
+    const runOptions = { precision: 'f64' as const, transientEvery: 4, threads: 6 }
+    expect(roundTrip(docOf(earthquakeFixture(), { runOptions })).project.display.runOptions).toEqual(runOptions)
+    const plain = roundTrip(docOf(earthquakeFixture(), { runOptions: { precision: 'f32', transientEvery: 1, threads: 0 } }))
+    expect(plain.text).not.toContain('runOptions')
+    expect(plain.project.display.runOptions).toBeUndefined()
+  })
+
   it('keeps load combinations and envelopes in the report directive, and rejects malformed ones', () => {
     const comboSet = { combos: [{ id: 1, name: 'NBC 2: 1.25D + 1.5L', factors: { 'static-load': 1.25, 'static-load-2': 1.5 } }], envelopes: [{ id: 2, name: 'ULS', combos: [1] }], caseTypes: { 'static-load': 'D' as const }, nextId: 3 }
     const doc = docOf(earthquakeFixture(), { comboSet })

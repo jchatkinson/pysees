@@ -37,6 +37,25 @@ describe('memberShape', () => {
     expect(shellThickness(model(), ele('ShellMITC4', { secTag: 3 }, [1, 2, 3, 4]))).toBe(0.2)
   })
 
+  it('a fiber wall is as thick as its fibers\' total area over the panel width, else its bending thickness', () => {
+    const m = model()
+    ;[[0, 0, 0], [2, 0, 0], [2, 0, 3], [0, 0, 3]].forEach((coords, i) => m.nodes.set(i + 1, { id: i + 1, coords }))
+    // Four 0.5 m strips of a 0.25 m wall: concrete 0.125 m² less its steel, plus 0.002 m² of steel each.
+    m.sections.set(4, { id: 4, secType: 'Fiber', args: {}, children: [-0.75, -0.25, 0.25, 0.75].flatMap((y) => [
+      { kind: 'fiber' as const, subType: '', args: { yloc: y, zloc: 0, A: 0.123, matTag: 1 } }, { kind: 'fiber' as const, subType: '', args: { yloc: y, zloc: 0, A: 0.002, matTag: 2 } }]) })
+    expect(shellThickness(m, ele('FiberWall', { secTag: 4, tb: 0.2 }, [1, 2, 3, 4]))).toBeCloseTo(0.25, 12)
+    expect(shellThickness(m, ele('FiberWall', { secTag: 9, tb: 0.2 }, [1, 2, 3, 4]))).toBe(0.2)
+  })
+
+  it('a wide, thin member on a short segment (a slab beam\'s end zone) keeps its rectangle', () => {
+    const m = model()
+    m.nodes.set(1, { id: 1, coords: [0, 0, 0] }); m.nodes.set(2, { id: 2, coords: [12, 0, 0] })
+    const b = 96, d = 10 // in: a slab equivalent beam, 8 ft wide, 10 in deep, on a 12 in segment
+    const s = memberShape(m, ele('ElasticBeamColumn', { A: b * d, Iy: b * d ** 3 / 12, Iz: d * b ** 3 / 12 }))!
+    expect(s.outline.outer[2].y).toBeCloseTo(b / 2, 6)
+    expect(s.outline.outer[2].z).toBeCloseTo(d / 2, 6)
+  })
+
   it('draws the precast wall within its bounds: panels as their fibers\' box, the rigid arms as thin bars', () => {
     const m = TEMPLATE_FIXTURES.find((f) => f.name === 'precast-wall')!.model
     const height = Math.max(...[...m.nodes.values()].map((n) => n.coords[1]))

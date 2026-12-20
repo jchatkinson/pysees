@@ -1,8 +1,10 @@
-# LLM Integration Plan (Deferred)
+# LLM Integration Plan
 
-**Status:** deferred. Builds on `docs/operations-registry-plan.md` (implemented: `lib/ops/`, `runOp`). Revised 2026-12-12: the primary
-connection is a **paired local MCP bridge** that drives an open Studio tab (§3). There is no headless mode (§2): the user is always in the
-loop.
+**Status:** B (the paired MCP bridge) is implemented (2026-12-19): the adapter (`src/app/lib/llm/`, 45 tools), `pysees-mcp mcp`, the tab's
+consent, pause, activity log, turn undo and screenshots, and the release workflow (`.github/workflows/release-mcp.yml`: per-platform
+executables with Carapace, `pysees.mcpb`). Differences from the plan below: screenshots capture the live viewport (view and result set, then
+restored) rather than an off-screen render; distribution is GitHub releases, not npm; the activity log is a status-bar popover. Not done:
+the evaluation with real prompts in clients (§5 step 5), and highlighting changed objects after a turn. C, D and A follow.
 
 ## Goal
 
@@ -188,6 +190,9 @@ until the scripting evaluator (`docs/SCRIPTINGPLAN.md`) lands, LLM-written loops
 documentation.
 
 ### B. Paired MCP bridge (`pysees-mcp`)
+
+> The pairing and transport below are shared with native runs: `docs/native-run-and-bridge-plan.md` (the companion, role `agent`
+> here and `runner` there) is now the plan of record for them.
 
 A small Node program (§3 B, Implementation), installed into Claude Desktop as a `.mcpb` bundle or run with `npx`, that is an ordinary **stdio MCP server** to the client and a **localhost websocket server** to the Studio tab. The client never sees
 the websocket; any client that runs a local stdio server works.

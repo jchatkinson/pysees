@@ -4,6 +4,7 @@ import type { GridlineEntity } from '@/app/types/gridlines'
 import { isStudWall } from '@/app/lib/studWalls'
 import { deriveProperties, templateKey, templateOf } from './properties'
 import { viewSlice, type ViewMode } from './viewSlice'
+import { filterView, type ViewFilter } from './viewFilter'
 
 /** Elements sharing `id`'s property (element type and args minus the member's transform; for a stud wall, its lumber framing). */
 export function similarElements(model: Model, id: number): number[] {
@@ -37,10 +38,13 @@ export function elementMaterials(model: Model, e: ElementEntity): Set<number> {
 
 export const elementsWithMaterial = (model: Model, matTag: number) => [...model.elements.values()].filter((e) => elementMaterials(model, e).has(matTag)).map((e) => e.id)
 
-/** What a plan or elevation view shows (a story, ETABS style: tops in (level below, level]; a grid's slab). Null for the 3D view. */
-export function elementsInView(model: Model, mode: ViewMode, levels: LevelEntity[], grids: GridlineEntity[]): { nodes: number[]; elements: number[] } | null {
-  const slice = viewSlice(mode, model.nodes, model.elements, levels, grids, model.config?.ndm === 3 ? 3 : 2)
-  return slice ? { nodes: [...slice.nodes.keys()], elements: [...slice.elements.keys()] } : null
+/** What a plan or elevation view shows (a story, ETABS style: tops in (level below, level]; a grid's slab), narrowed by the view filter. Null for
+ * the unfiltered 3D view. */
+export function elementsInView(model: Model, mode: ViewMode, levels: LevelEntity[], grids: GridlineEntity[], filter?: ViewFilter): { nodes: number[]; elements: number[] } | null {
+  const ndm = model.config?.ndm === 3 ? 3 : 2
+  const slice = viewSlice(mode, model.nodes, model.elements, levels, grids, ndm)
+  const shown = (filter && filterView(filter, slice?.nodes ?? model.nodes, slice?.elements ?? model.elements, levels, ndm)) || slice
+  return shown ? { nodes: [...shown.nodes.keys()], elements: [...shown.elements.keys()] } : null
 }
 
 /** Every node and element not in the selection. */

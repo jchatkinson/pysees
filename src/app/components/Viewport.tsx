@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { useAppStore } from '@/app/store/useAppStore'
 import { ViewportScene, type ViewportSceneRef } from './r3f/ViewportScene'
+import { CaptureBridge } from './r3f/CaptureBridge'
 import { MaterialPreviewOverlay } from './MaterialPreviewOverlay'
 import { SectionPreviewOverlay } from './SectionPreviewOverlay'
 import { ResultExtremaOverlay } from './ResultExtremaOverlay'
@@ -14,6 +15,7 @@ import { SceneContextMenu } from './SceneContextMenu'
 import { ResultsViewportOverlay } from './ResultsViewportOverlay'
 import { PlotOverlay } from './plot/PlotOverlay'
 import { viewLabel } from '@/app/lib/editor/viewSlice'
+import { EMPTY_VIEW_FILTER, filterSummary, isFilterActive } from '@/app/lib/editor/viewFilter'
 import { currentView } from './ribbon/commands'
 
 type MarqueeRect = { x1: number; y1: number; x2: number; y2: number }
@@ -35,9 +37,15 @@ function ViewLabel() {
   const levels = useAppStore((s) => s.levels)
   const gridlines = useAppStore((s) => s.gridlines)
   const hiddenLabels = useAppStore((s) => s.hiddenLabels)
+  const filter = useAppStore((s) => s.viewFilter)
+  const filtered = isFilterActive(filter)
   return (
     <span className="absolute left-2 top-2 z-30 pointer-events-none rounded-sm border bg-background/90 px-1.5 py-0.5 text-[11px] font-medium">
       {viewLabel(mode, levels, gridlines, (v) => String(Number(v.toPrecision(6))))}
+      {filtered && <span className="ml-1.5 font-normal text-muted-foreground">
+        · filtered: {filterSummary(filter, levels.length)}
+        <button type="button" className="pointer-events-auto ml-1 underline underline-offset-2 hover:text-foreground" onClick={() => useAppStore.getState().setViewFilter(EMPTY_VIEW_FILTER)}>clear</button>
+      </span>}
       {hiddenLabels.length > 0 && <span className="ml-1.5 font-normal text-muted-foreground">· {hiddenLabels.join(', ')} hidden: too many in this view (try a plan or elevation)</span>}
     </span>
   )
@@ -141,6 +149,7 @@ export function Viewport() {
           }}
         >
           <ViewportScene ref={sceneRef} />
+          <CaptureBridge />
         </Canvas>
       </div>
 

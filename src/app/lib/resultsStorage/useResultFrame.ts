@@ -10,7 +10,7 @@ import { useModalResults } from './useModalResults'
 import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
 
 /** What combining needs from a run's results (a `StepFrameSource`, or a test's stand-in). */
-export type ComboSource = Pick<StepFrameSource, 'cases' | 'getSince' | 'descriptive'>
+export type ComboSource = Pick<StepFrameSource, 'cases' | 'getSince' | 'descriptive'> & Partial<Pick<StepFrameSource, 'stageEnds'>>
 
 // Each case's change over its stage, and each combination's row, computed once per source.
 const caches = new WeakMap<ComboSource, Map<string, Promise<Float64Array | null>>>()
@@ -28,6 +28,14 @@ export function caseChange(source: ComboSource, stageId: string): Promise<Float6
   return cached(source, `case:${stageId}`, async () => {
     const c = (await source.cases()).find((x) => x.stageId === stageId && x.kind === 'static')
     if (!c) return null
+    // From the stage's summary when the source has one: no frames read.
+    const ends = await source.stageEnds?.(c.stageIndex)
+    if (ends) {
+      const row = new Float64Array(ends.last.length)
+      for (let i = 1; i < row.length; i++) row[i] = ends.last[i] - ends.initial[i]
+      for (const i of source.descriptive()) row[i] = ends.last[i]
+      return row
+    }
     const f = await source.getSince(c.first + c.count - 1, c.first)
     return f ? f.row.slice() : null
   })

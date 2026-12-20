@@ -9,7 +9,7 @@ const DOCS = 'https://jchatkinson.github.io/carapace/'
 
 const COVERAGE = [
   { title: 'Elements', detail: 'Truss, elastic and fiber (displacement- and force-based) beam-columns, zero-length springs, MITC4 and DKGT shells, and 2D continuum elements, in 2D and 3D where applicable.' },
-  { title: 'Materials', detail: 'Elastic, ElasticPP, Steel01/02, Concrete01/02, Hysteretic, Pinching4, Gap/Ent, plus Parallel, Series and MinMax combinators.' },
+  { title: 'Materials', detail: 'Elastic, ElasticPP, Steel01/02, Concrete01/02, Hysteretic, HystereticSM, Pinching4, Gap/Ent, plus Parallel, Series and MinMax combinators.' },
   { title: 'Analysis', detail: 'Static (load and displacement control, Newton variants, line search, arc-length), eigen (modal) and transient analysis.' },
 ]
 

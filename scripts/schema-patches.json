@@ -563,6 +563,119 @@
       "kind": {
         "otherTag": "int"
       }
+    },
+    "uniaxialMaterial/HystereticSM": {
+      "_why": "HystereticSM is not in the OpenSeesPy docs this generator reads. Its flag form (OpenSees 3.8 documentation): -posEnv and -negEnv take 2 to 7 (stress, strain) pairs; the Hysteretic-compatible positional form is not offered.",
+      "args": [
+        {
+          "kind": "int",
+          "name": "matTag",
+          "description": "integer tag identifying material",
+          "required": true
+        },
+        {
+          "kind": "str",
+          "name": "literal",
+          "literal": "-posEnv"
+        },
+        {
+          "kind": "vec",
+          "name": "posEnv",
+          "length": "dynamic",
+          "description": "positive backbone: 2 to 7 (stress, strain) pairs, strain increasing from a positive first point",
+          "required": true
+        },
+        {
+          "kind": "str",
+          "name": "literal",
+          "literal": "-negEnv"
+        },
+        {
+          "kind": "vec",
+          "name": "negEnv",
+          "length": "dynamic",
+          "description": "negative backbone: 2 to 7 (stress, strain) pairs, strain decreasing from a negative first point (absent: the positive backbone mirrored)"
+        },
+        {
+          "kind": "str",
+          "name": "literal",
+          "literal": "-pinch"
+        },
+        {
+          "kind": "float",
+          "name": "pinchX",
+          "description": "pinching factor for strain (deformation) during reloading",
+          "required": false
+        },
+        {
+          "kind": "float",
+          "name": "pinchY",
+          "description": "pinching factor for stress (force) during reloading",
+          "required": false
+        },
+        {
+          "kind": "str",
+          "name": "literal",
+          "literal": "-damage"
+        },
+        {
+          "kind": "float",
+          "name": "damage1",
+          "description": "damage due to ductility, D1(mu-1); negative counts ductility on both sides",
+          "required": false
+        },
+        {
+          "kind": "float",
+          "name": "damage2",
+          "description": "damage due to energy, D2(Eii/Eult)",
+          "required": false
+        },
+        {
+          "kind": "str",
+          "name": "literal",
+          "literal": "-beta"
+        },
+        {
+          "kind": "float",
+          "name": "beta",
+          "description": "power used to determine the degraded unloading stiffness based on ductility, mu^(-beta)",
+          "required": false
+        },
+        {
+          "kind": "str",
+          "name": "literal",
+          "literal": "-degEnv"
+        },
+        {
+          "kind": "float",
+          "name": "degEnvP",
+          "description": "envelope degradation factor, positive side (negative: stress only)",
+          "required": false
+        },
+        {
+          "kind": "float",
+          "name": "degEnvN",
+          "description": "envelope degradation factor, negative side",
+          "required": false
+        },
+        {
+          "kind": "str",
+          "name": "literal",
+          "literal": "-rotY"
+        },
+        {
+          "kind": "float",
+          "name": "rotYP",
+          "description": "elastic strain (deformation) added to the yield point for ductility, positive side",
+          "required": false
+        },
+        {
+          "kind": "float",
+          "name": "rotYN",
+          "description": "the same, negative side",
+          "required": false
+        }
+      ]
     }
   }
 }

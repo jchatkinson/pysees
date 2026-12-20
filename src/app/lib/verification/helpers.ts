@@ -4,7 +4,7 @@ const E = 'core/src/model/elements', M = 'core/src/model/materials'
 export const SRC = {
   elastic: `${E}/elastic_beam_column.rs`, jointOffset: `${E}/joint_offset.rs`, disp: `${E}/disp_beam_column.rs`, truss: `${E}/truss.rs`, zeroLength: `${E}/zero_length.rs`, shell4: `${E}/shell4.rs`, shell3: `${E}/shell3.rs`, shellT3: `${E}/shell_t3.rs`,
   transform: 'core/src/model/transform.rs', fiber: 'core/src/model/fiber_section.rs', integration: 'core/src/model/integration.rs', constraint: 'core/src/model/constraint.rs',
-  steel01: `${M}/steel01.rs`, steel02: `${M}/steel02.rs`, concrete01: `${M}/concrete01.rs`, concrete02: `${M}/concrete02.rs`, hysteretic: `${M}/hysteretic.rs`, pinching4: `${M}/pinching4.rs`,
+  steel01: `${M}/steel01.rs`, steel02: `${M}/steel02.rs`, concrete01: `${M}/concrete01.rs`, concrete02: `${M}/concrete02.rs`, hysteretic: `${M}/hysteretic.rs`, hystereticSm: `${M}/hysteretic_sm.rs`, pinching4: `${M}/pinching4.rs`,
   elasticLike: `${M}/elastic_like.rs`, composite: `${M}/composite.rs`, shellSection: `${M}/shell_section.rs`,
   transient: 'core/src/analysis/transient.rs', modal: 'core/src/analysis/modal.rs', spectrum: 'input/src/input_v1/session.rs', damping: 'core/src/analysis/damping.rs', groundMotion: 'core/src/analysis/ground_motion.rs',
   algorithm: 'core/src/analysis/algorithm.rs', integrator: 'core/src/analysis/integrator.rs', convergence: 'core/src/analysis/convergence.rs', lineSearch: 'core/src/analysis/line_search.rs', krylov: 'core/src/analysis/krylov.rs',

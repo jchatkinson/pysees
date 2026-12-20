@@ -18,8 +18,8 @@ export const selectQuery = {
   previous: ({ project: { model }, selection: { previous } }: OpContext): SceneSelection | null =>
     previous && { nodes: previous.nodes.filter((id) => model.nodes.has(id)), elements: previous.elements.filter((id) => model.elements.has(id)) },
   /** Everything in the current plan (its story) or elevation; null in the 3D view. */
-  inView: ({ project: { model, layout }, view }: OpContext): SceneSelection | null =>
-    elementsInView(model, validViewMode(view, layout.levels, layout.gridlines, ndmOf(model)), layout.levels, layout.gridlines),
+  inView: ({ project: { model, layout }, view, viewFilter }: OpContext): SceneSelection | null =>
+    elementsInView(model, validViewMode(view, layout.levels, layout.gridlines, ndmOf(model)), layout.levels, layout.gridlines, viewFilter),
   similar: ({ project: { model } }: OpContext, elementId: number): SceneSelection => only(similarElements(model, elementId)),
   ofType: ({ project: { model } }: OpContext, eleType: string): SceneSelection => only(elementsOfType(model, eleType)),
   withMaterial: ({ project: { model } }: OpContext, materialId: number): SceneSelection => only(elementsWithMaterial(model, materialId)),

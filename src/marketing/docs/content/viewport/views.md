@@ -29,7 +29,7 @@ A plan or elevation is a slice: objects outside it are neither drawn nor pickabl
 
 - Fiber sections use their outline. Elastic members are drawn as the rectangle with their area and stiffnesses; trusses as a square of their area.
 - Members that lie in a level (beams, joists) hang from their axis, with their top face on the node line, so they don't stick up through the floor. This is drawing only; the analysis has no offset.
-- Shells are drawn as slabs of their thickness. [Stud walls](/docs/model/stud-walls) are drawn as their framing (studs, posts, plates, headers, sills, see-through sheathing) and [joist floors](/docs/model/joist-floors) as their joists, rims and subfloor.
+- Shells are drawn as slabs of their thickness. [Stud walls](/docs/model/stud-walls) are drawn as their framing (studs, posts, plates, headers, sills, see-through sheathing) and [joist floors](/docs/model/joist-floors) as their joists, rims and subfloor. [Fiber walls](/docs/model/fiber-walls) are slabs of their fibers' total area over the panel's width.
 
 ![The BC Rowhouse in the extruded 3D view: stud wall framing, joists and the roof](/docs/rowhouse-3d.png)
 

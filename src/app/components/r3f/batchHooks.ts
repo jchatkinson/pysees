@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useThree, type RootState } from '@react-three/fiber'
 import { LineMaterial, LineSegments2, LineSegmentsGeometry } from 'three-stdlib'
+import type { InterleavedBufferAttribute } from 'three'
 
 /**
  * Batched drawing helpers for many small things (labels, glyphs). One draw call or one DOM pass per layer, recomputed only when the
@@ -42,8 +43,11 @@ export function useSegmentLines(capacity: number, color: string, widthPx: number
   useEffect(() => { material.resolution.set(size.width, size.height) }, [material, size])
   useEffect(() => () => lines.geometry.dispose(), [lines])
   useEffect(() => () => material.dispose(), [material])
-  /** Rewrite the segment buffer (`fill` gets it in place) and upload it. */
-  const write = (fill: (buf: Float32Array) => void) => { fill(positions); lines.geometry.setPositions(positions) }
+  /** Rewrite the segment buffer (`fill` gets it in place) and upload it. In place: `setPositions` makes a new GPU buffer each call and
+   * three frees the replaced ones only when the geometry is disposed, so calling it per camera change ran the GPU out of memory. */
+  const write = (fill: (buf: Float32Array) => void) => { fill(positions); markForUpload(lines) }
   return { lines, write }
 }
+
+const markForUpload = (lines: LineSegments2) => { (lines.geometry.attributes.instanceStart as InterleavedBufferAttribute).data.needsUpdate = true }
 

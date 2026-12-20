@@ -88,7 +88,7 @@ export class Builder implements DecodeSink {
 }
 
 /** Turns parsed commands into model writes. Anything that cannot be represented is reported, never guessed at. */
-export function buildModel(calls: ParsedCall[], language: 'tcl' | 'py', parseDiagnostics: ImportDiagnostic[], hook?: Builder['hook']): ImportResult {
+export function buildModel(calls: ParsedCall[], language: ImportResult['language'], parseDiagnostics: ImportDiagnostic[], hook?: Builder['hook']): ImportResult {
   const diagnostics = [...parseDiagnostics]
   const config = readConfig(calls)
   if (!config.explicit) diagnostics.push({ severity: 'warning', message: `No "model" command found; assuming ndm=${config.ndm}, ndf=${config.ndf} from the first node.` })

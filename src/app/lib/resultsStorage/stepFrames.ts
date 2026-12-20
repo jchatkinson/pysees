@@ -1,4 +1,4 @@
-import { getRunLayout, queryBlock, queryColumns, queryRunExtents } from './resultsStorageClient'
+import { getRunLayout, queryBlock, queryColumns, queryRunExtents, queryStageEnds } from './resultsStorageClient'
 import type { RecorderKind, RecorderMetadata, ResultBlock, RunExtents, RunMetadata, StageMetadata } from '@/app/types/resultsStorage'
 import { recorderTagOf } from './recorderRows'
 
@@ -51,7 +51,7 @@ export interface StepFrame {
   row: Float64Array
 }
 
-function buildLayout(run: RunMetadata, recorders: RecorderMetadata[], stages: StageMetadata[]): RunLayout {
+export function buildLayout(run: RunMetadata, recorders: RecorderMetadata[], stages: StageMetadata[]): RunLayout {
   const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map(), joistFloor: new Map() }
   for (const rec of recorders) {
     const kind = rec.kind ?? 'disp'
@@ -167,6 +167,15 @@ export class StepFrameSource {
       this.extentsByRange.set(key, promise)
     }
     return promise
+  }
+
+  private endsCache = new Map<number, Promise<{ initial: Float64Array; last: Float64Array } | null>>()
+  /** A stage's first and last rows from the store's summary (pseudo-time NaN), without reading its frames; null when the
+   * stage has no summary. Shared, don't write to them. */
+  stageEnds(stageIndex: number): Promise<{ initial: Float64Array; last: Float64Array } | null> {
+    let p = this.endsCache.get(stageIndex)
+    if (!p) { p = queryStageEnds(this.runId, stageIndex).then((r) => r.ends); p.catch(() => this.endsCache.delete(stageIndex)); this.endsCache.set(stageIndex, p) }
+    return p
   }
 
   /** The run's time-history cases: each stage that produced steps, with its sample range (`first`..`first + count - 1`). */

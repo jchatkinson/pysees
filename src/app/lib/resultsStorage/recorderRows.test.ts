@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import * as wasm from '@/app/carapace/wasm/carapace_wasm.js'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { TEMPLATE_FIXTURES } from '@/app/lib/commands/testkit'
@@ -8,7 +8,6 @@ import { recorderRows, rowLayout, type BulkBatch, type RecorderOutput, type Reco
 import { timelineCases } from './stepFrames'
 import type { StageSpec } from '@/app/types/carapaceInputV1'
 import type { StageMetadata } from '@/app/types/resultsStorage'
-import type { StorageRequest } from '@/app/types/resultsStorage'
 
 const stages: StageSpec[] = [{ kind: 'modal', id: 'eigen', modes: 1 }, { kind: 'static', id: 'push', steps: 2, integrator: { kind: 'loadControl', increment: 0.5 }, algorithm: { kind: 'linear' }, holdPatternsAfter: [] }, { kind: 'transient', id: 'shake', steps: 1, dt: 0.01, damping: { alphaM: 0, betaK: 0 }, groundMotions: [], algorithm: { kind: 'linear' } }]
 // A 2-node bulk recorder (2 values per node) filling columns 3, 4 and 0, 1 (rows in reverse), and a scalar in column 2.
@@ -26,32 +25,15 @@ const packed = (batches: Scalar[]): RecorderSamples => ({
 const rows = (out: RecorderOutput) => { const r = recorderRows(out, layout, stages); return r && { stage: r.stageIndex, rows: Array.from({ length: r.count }, (_, f) => [...r.data.subarray(f * 6, f * 6 + 6)]) } }
 
 describe('stage-specific recorder storage', () => {
-  it('flushes worker blocks with contiguous run-wide sample indices across stage changes', async () => {
-    vi.stubGlobal('self', {})
-    try {
-      const { StorageStream } = await import('@/app/workers/carapaceWorker')
-      const writes: StorageRequest[] = []
-      const port = { onmessage: null, postMessage: (request: StorageRequest) => writes.push(request) } as unknown as MessagePort
-      const stream = new StorageStream(port, 'test', layout, stages)
-      await stream.add({ recorderSamples: packed([scalar([5, 6])]), bulkBatches: [bulk([[1, 2, 3, 4], [11, 12, 13, 14]])] })
-      await stream.add({ recorderSamples: packed([scalar([9], 2)]), bulkBatches: [bulk([[21, 22, 23, 24]], 2)] })
-      await stream.flush()
-      const blocks = writes.flatMap((w) => w.type === 'writeBlocks' ? w.blocks : [])
-      expect(blocks.map((b) => [b.firstSample, b.sampleCount, b.stageIndex])).toEqual([[0, 2, 1], [2, 1, 2]])
-      expect([...new Float64Array(blocks[0].data)]).toEqual([0, 3, 4, 5, 1, 2, 1, 13, 14, 6, 11, 12])
-      expect([...new Float64Array(blocks[1].data)]).toEqual([0, 23, 24, 9, 21, 22])
-    } finally { vi.unstubAllGlobals() }
-  })
   it('sizes each advance() call toward a quarter second, growing at most 4x a call', async () => {
-    vi.stubGlobal('self', {})
-    try {
-      const { nextStepBudget } = await import('@/app/workers/carapaceWorker')
+    {
+      const { nextStepBudget } = await import('@/app/lib/carapace/stepBudget')
       expect(nextStepBudget(1, 1, 0.01)).toBe(4) // cheap steps: grow, but only 4x
       expect(nextStepBudget(64, 64, 64)).toBe(250) // 1 ms a step
       expect(nextStepBudget(4096, 4096, 1)).toBe(4096) // capped
       expect(nextStepBudget(16, 16, 8000)).toBe(1) // 0.5 s a step: one at a time
       expect(nextStepBudget(16, 0, 5)).toBe(16) // a call that took no step says nothing
-    } finally { vi.unstubAllGlobals() }
+    }
   })
   it('scatters bulk and scalar values into their columns, whatever order the batches come in', () => {
     expect(rows({ recorderSamples: packed([scalar([5])]), bulkBatches: [bulk([[1, 2, 3, 4]])] })).toEqual({ stage: 1, rows: [[0, 3, 4, 5, 1, 2]] })

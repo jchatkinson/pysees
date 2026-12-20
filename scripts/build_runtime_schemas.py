@@ -348,6 +348,10 @@ def build_command_schema(fn: str, variants: list[dict[str, Any]], docs_meta: dic
         mapped_args = expand_vec_args(mapped_args, lit, curated_defaults)
       by_option.setdefault(lit, []).append(mapped_args)
     yields = {lit: stable_unique_args(merge_variants(lists)) for lit, lists in by_option.items()}
+    for key, patch in patches.items():  # a type the docs lack, given whole by its patch
+      lit = key.partition("/")[2]
+      if key.startswith(f"{fn}/") and lit not in yields and "args" in patch:
+        yields[lit] = []
     for lit in yields:
       if f"{fn}/{lit}" in patches:
         yields[lit] = apply_patch(yields[lit], patches[f"{fn}/{lit}"])

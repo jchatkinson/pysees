@@ -8,10 +8,11 @@ import type { ModelWrite } from '@/app/lib/modelWrite'
 import { deriveProperties, sectionName, templateKey, templateName, type DrawTemplate } from '@/app/lib/editor/properties'
 import { isFrameTemplate } from '@/app/lib/editor/draw'
 import { useUnits } from '@/app/lib/units/useUnits'
-import type { BaseUnits, Category } from '@/app/lib/units/units'
+import type { Category } from '@/app/lib/units/units'
 import { isStudWall, studWallArgs, studWallTemplateOf, type StudWallTemplate } from '@/app/lib/studWalls'
-import { CUSTOM, framingStiffness, GRADE_ITEMS, JOIST_ITEMS, lumberScale, sizeOf, STUD_ITEMS, type WallFraming } from '@/app/lib/lumber'
+import { CUSTOM, GRADE_ITEMS, JOIST_ITEMS, sizeOf, STUD_ITEMS } from '@/app/lib/lumber'
 import { isJoistFloor, joistFloorArgs, type JoistFloorArgs } from '@/app/lib/floors'
+import { defaultFloor, defaultWall, WALL_FIELDS, wallTemplateFrom, type WallField, type WallLumber } from '@/app/lib/woodDefaults'
 import { UnderlayPickPanel } from './UnderlayPickPanel'
 
 const HINTS: Record<Exclude<ToolId, 'select'>, string> = {
@@ -227,10 +228,7 @@ function FloorOptions() {
   const setTemplate = useAppStore((s) => s.setFloorTemplate)
   const units = useUnits()
   const floors = useMemo(() => [...model.elements.values()].filter((e) => isJoistFloor(e.eleType)).sort((a, b) => a.id - b.id), [model])
-  const fallback = useMemo((): JoistFloorArgs => {
-    const mm = lumberScale(model.config?.units, 2400).mm, imperial = ['in', 'ft'].includes(model.config?.units?.length ?? '')
-    return { angle: 0, spacing: Number((406 * mm).toPrecision(6)), joist: { grade: imperial ? 'nds-spf' : 'o86-spf', size: '2x10', plies: 1 }, continuity: 'simple', subfloor: Number((19 * mm).toPrecision(6)) }
-  }, [model.config?.units])
+  const fallback = useMemo(() => defaultFloor(model.config?.units), [model.config?.units])
   useEffect(() => { if (!template) { const f = floors[0]; const { label: _label, ...rest } = f ? joistFloorArgs(f.args) : fallback; void _label; setTemplate(rest) } }, [template, floors, fallback, setTemplate])
   const [spacing, setSpacing] = useState<string | null>(null)
   if (!template) return null
@@ -255,43 +253,6 @@ function FloorOptions() {
       {label('Grade', pick(template.joist.grade, (v) => set({ joist: { ...template.joist, grade: v } }), GRADE_ITEMS))}
     </div>
   )
-}
-
-type WallField = 'spacing' | 'ga' | 'depth' | 'floorGa' | 'tension' | 'bearing'
-const WALL_FIELDS: [WallField, string, Category, boolean?][] = [
-  ['spacing', 'Stud spacing', 'length'], ['ga', 'Sheathing Ga', 'forcePerLength'], ['depth', 'Floor depth', 'length', true], ['floorGa', 'Floor Ga', 'forcePerLength', true],
-  ['tension', 'Hold-down k', 'forcePerLength'], ['bearing', 'Bearing k', 'forcePerLength'],
-]
-interface WallLumber { grade: string; e?: number; stud: string; endPlies: number; topPlies: number; bottomPlies: number }
-
-/**
- * A starting wall in model units: 2x6 studs at 16 in (406 mm), 3-ply end posts, double top plate, Ga 2 kN/mm (about 7/16 in OSB), a 254 mm
- * floor zone with the stud-building template's band Ga, and its hold-down (15 kN/mm, bearing 1000 kN/mm).
- */
-function defaultWall(units: BaseUnits | undefined): { values: Record<WallField, number>; lumber: WallLumber } {
-  const s = lumberScale(units, 2400), fpl = s.mm * s.mpa // N/mm in model force per length
-  const imperial = ['in', 'ft'].includes(units?.length ?? '')
-  return {
-    values: { spacing: (imperial ? 16 * 25.4 : 406) * s.mm, ga: 2000 * fpl, depth: 254 * s.mm, floorGa: 10000 * fpl, tension: 15000 * fpl, bearing: 1e6 * fpl },
-    lumber: { grade: imperial ? 'nds-spf' : 'o86-spf', stud: '2x6', endPlies: 3, topPlies: 2, bottomPlies: 1 },
-  }
-}
-
-/** The tool's wall template from field values; null when a member stiffness comes out non-positive. */
-function wallTemplateFrom(v: Record<WallField, number>, l: WallLumber, units: BaseUnits | undefined): StudWallTemplate | null {
-  const depth = v.depth > 0 ? v.depth : 0
-  const custom = l.grade === CUSTOM ? { e: l.e ?? NaN } : {}
-  const framing: WallFraming = {
-    grade: l.grade, ...custom, stud: l.stud, endPlies: l.endPlies, topPlies: l.topPlies, bottomPlies: l.bottomPlies,
-    headerGrade: l.grade, ...(l.grade === CUSTOM ? { headerE: l.e ?? NaN } : {}), openings: [], ...(depth ? { rim: { size: 'rim32', plies: 1, grade: l.grade, ...custom } } : {}),
-  }
-  // A unitless model is taken as N–mm here; drawing re-derives from the storey height.
-  const k = framingStiffness(framing, lumberScale(units, 2400), depth || undefined)
-  if (![k.studEa, k.endEa, k.topEa, k.bottomEa].every((x) => x > 0)) return null
-  return {
-    spacing: v.spacing, studEa: k.studEa, endEa: k.endEa, topEa: k.topEa, topEi: k.topEi, topDistribution: 'beam', bottomEa: k.bottomEa, bottomEi: k.bottomEi,
-    law: { kind: 'linear', ga: v.ga }, ...(depth ? { floor: { depth, ga: v.floorGa, rimEa: k.rimEa ?? 0 } } : {}), holdDown: { tension: v.tension, k: v.bearing }, framing,
-  }
 }
 
 /** The stud-wall tool's wall type: like an existing wall, the default wall, or one edited here (every field starts at the default). */

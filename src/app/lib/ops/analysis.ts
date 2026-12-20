@@ -11,6 +11,12 @@ export const analysisPush = op<{ command: AnalysisCommand }>({
   },
 })
 
+/** Replace the whole sequence (the agent's `set_analysis`). */
+export const analysisSet = op<{ commands: AnalysisCommand[] }>({
+  id: 'analysis.set', label: 'Set analysis sequence', history: 'none', internal: true,
+  apply: (_c, p) => ({ project: { analysis: { commands: [...p.commands], cursor: p.commands.length - 1 } }, selection: { analysis: { index: null, insertAt: null } } }),
+})
+
 /** Insert at `at` among the active commands (the end when null); inactive commands after the cursor are dropped. */
 export const analysisInsert = op<{ command: AnalysisCommand; at: number | null }>({
   id: 'analysis.insert', label: 'Insert analysis command', history: 'none', internal: true,

@@ -12,6 +12,7 @@ import { isStudWall } from '@/app/lib/studWalls'
 import { studWallExport, wallLoadNodal } from '@/app/lib/studWallExport'
 import { floorJoistLoads } from '@/app/lib/joistElements'
 import { isDiaphragm } from '@/app/lib/diaphragms'
+import { isFiberWall, mvlemCalls } from '@/app/lib/fiberWalls'
 import { isJoistFloor } from '@/app/lib/floors'
 import { isArea } from '@/app/lib/areas'
 import { isMeshPiece, meshOwner } from '@/app/lib/autoMesh'
@@ -34,7 +35,7 @@ export interface EncodeAnnotation { authored: Model }
 const generated = (header: Record<string, unknown>, enclosed: Call[]): Call[] => [directive('generated', header, 'begin'), ...enclosed, directive('generated', undefined, 'end')]
 
 /** Element args only PySees reads (not part of any OpenSees command): saved in the element's entity annotation. */
-const APP_ARGS = ['autoMesh', 'soil'] as const
+const APP_ARGS = ['autoMesh', 'soil', 'staged'] as const
 
 const byId = <T extends { id: number }>(m: Map<number, T>) => [...m.values()].sort((a, b) => a.id - b.id)
 
@@ -244,8 +245,18 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
   }
   for (const bi of byId(model.beamIntegrations)) calls.push(schemaCall('beamIntegration', bi.intType, bi.args, ctx))
   const studWalls = studWallExport(model)
+  // Materials the export adds (a fiber wall's MVLEM_3D shear spring), numbered after the model's own.
+  let nextExtraMaterial = Math.max(model.nextIds.material, ...[...model.materials.keys()].map((k) => k + 1))
   const derivedOwners = new Set([...model.elements.values()].filter(isMeshPiece).map(meshOwner))
   for (const e of byId(model.elements)) {
+    if (isFiberWall(e.eleType)) {
+      // OpenSees has no FiberWall: written as MVLEM_3D (approximate, with its own shear material); a project keeps the panel as authored.
+      const { calls: mv, warnings } = mvlemCalls(model, e, () => nextExtraMaterial++)
+      const out: Call[] = mv
+      if (out[1]) out[1].comment = `WARNING: fiber wall ${e.id} is Carapace-only; written as MVLEM_3D, an approximation.${warnings.length ? ' ' + warnings.join(' ') : ''}`
+      calls.push(...(annotate ? generated({ kind: 'carapaceOnly', writes: [{ kind: 'element', entity: annotate.authored.elements.get(e.id) ?? e }] }, out) : out))
+      continue
+    }
     if (isStudWall(e.eleType) || isDiaphragm(e.eleType) || isJoistFloor(e.eleType)) {
       // A joist floor has no OpenSees counterpart (it is written as its joists); a project keeps it, as authored, in a generated block.
       const shells = studWalls?.walls.get(e.id) ?? []
@@ -265,6 +276,7 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
     // PySees-only args (auto mesh, soil springs) ride in the element's annotation.
     const app = Object.fromEntries(APP_ARGS.filter((k) => e.args[k] !== undefined).map((k) => [k, e.args[k]]))
     if (annotate && Object.keys(app).length) call.before = [directive('entity', { kind: 'element', id: e.id, args: app })]
+    if (e.args.staged === true) call.comment = [call.comment, 'WARNING: staged in PySees (installed unstressed by an Install Staged Elements block); OpenSees has it from the start.'].filter(Boolean).join(' ')
     // Coulomb friction is a Carapace feature (shear that slides against the normal force on the same element); OpenSees' zeroLength has none.
     if (e.eleType === 'zeroLength' && e.args.friction !== undefined && e.args.friction !== null) {
       if (annotate) {

@@ -9,7 +9,7 @@ import { useResultFormat } from '@/app/lib/useResultFormat'
 import { DataTable } from '@/app/components/ui/data-table'
 import { columnFilterFn } from '@/app/components/ui/column-filter'
 import { modeFrequencyHz, modePeriod } from '@/app/lib/modal'
-import { getRunLayout, listRuns, queryJointDisplacements, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { getRunLayout, queryJointDisplacements, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
 import { ResultsDisplaySettings, ResultsStudWalls } from '@/app/components/ResultsDisplaySettings'
 import { SectionCutsPanel } from '@/app/components/SectionCutsPanel'
 import type { RecorderKind } from '@/app/types/resultsStorage'
@@ -71,6 +71,7 @@ export function ResultsPanel() {
   const [componentLabels, setComponentLabels] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [thinned, setThinned] = useState<string | null>(null)
   const [sorting, setSorting] = useState<SortingState>([])
   const [globalFilter, setGlobalFilter] = useState('')
   const [caseFilter, setCaseFilter] = useState<string>('all')
@@ -82,16 +83,19 @@ export function ResultsPanel() {
   const modalTable = isModalTable(resultType)
   const modelNdm = useAppStore((s) => s.model.config?.ndm ?? 2)
   const [modalRows, setModalRows] = useState<ModalRow[]>([])
+  const shownRunId = useAppStore((s) => s.resultsView.runId)
 
   const load = () => {
     setLoading(true)
     setError(null)
     void (async () => {
       try {
-        const { runs: allRuns } = await listRuns()
+        // The run on screen, browser or native (other runs are in the run list).
+        const shown = shownRunId ? (await getRunLayout(shownRunId)).run : null
+        const allRuns = shown ? [shown] : []
         if (modalTable) {
           const m0 = Array.from({ length: modelNdm }, () => 0)
-          const withModal = allRuns.filter((r) => (r.modalStageCount ?? 0) > 0)
+          const withModal = allRuns
           const rows: ModalRow[] = []
           for (const run of withModal) {
             const { nodeTags, stages } = await queryModal(run.runId)
@@ -133,6 +137,8 @@ export function ResultsPanel() {
         })
         setRows(nextRows)
         setComponentLabels(labels)
+        const stepsShown = results[0]?.stepsShown ?? 0, total = withData[0]?.sampleCount ?? 0
+        setThinned(stepsShown < total ? `Evenly spaced steps and each case's first and last (${stepsShown} of ${total}): plots give whole histories.` : null)
       } catch (e) {
         setError(String(e))
       } finally {
@@ -141,7 +147,8 @@ export function ResultsPanel() {
     })()
   }
 
-  useEffect(() => { setCaseFilter('all'); load() }, [kind, resultType])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load reads the current state each call
+  useEffect(() => { setCaseFilter('all'); load() }, [kind, resultType, shownRunId])
 
   const columns = useMemo<ColumnDef<DisplacementRow>[]>(() => {
     const base: ColumnDef<DisplacementRow>[] = [
@@ -249,6 +256,7 @@ export function ResultsPanel() {
         </div>
       </div>
       {error && <p className="shrink-0 px-2 py-1 text-[11px] text-destructive">{error}</p>}
+      {thinned && !modalTable && <p className="shrink-0 px-2 py-1 text-[11px] text-muted-foreground">{thinned}</p>}
       <div className="min-h-0 flex-1">
         {modalTable
           ? <DataTable table={modalTableInstance} emptyMessage={loading ? 'Loading…' : 'No modal results — run an Eigen Analysis first.'} />
