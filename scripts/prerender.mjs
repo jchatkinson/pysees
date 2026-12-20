@@ -22,6 +22,8 @@ for (const p of PRERENDER_PATHS) {
 }
 await out(path.join(dist, '404.html'), page(NOT_FOUND, ''))
 await out(path.join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SITEMAP_PATHS.map(p => `  <url><loc>${SITE}${p === '/' ? '/' : p}</loc></url>`).join('\n')}\n</urlset>\n`)
-await out(path.join(dist, '_redirects'), [`/docs ${FLAT[0].path} 301`, `/docs/ ${FLAT[0].path} 301`, '/signup/* /studio 301', '/login/* /studio 301', '/app /studio 301', ''].join('\n'))
+await out(path.join(dist, '_redirects'), [`/docs ${FLAT[0].path} 301`, `/docs/ ${FLAT[0].path} 301`, '/signup/* /studio 301', '/login/* /studio 301', '/app /studio 301',
+  // The Claude Desktop extension: the newest pysees-mcp release (this repository publishes only pysees-mcp releases).
+  '/download/pysees.mcpb https://github.com/jchatkinson/pysees/releases/latest/download/pysees.mcpb 302', ''].join('\n'))
 await rm(ssr, { recursive: true, force: true })
 console.log(`prerendered ${PRERENDER_PATHS.length} pages, ${SITEMAP_PATHS.length} in sitemap`)
