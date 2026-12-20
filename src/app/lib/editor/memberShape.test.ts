@@ -37,6 +37,16 @@ describe('memberShape', () => {
     expect(shellThickness(model(), ele('ShellMITC4', { secTag: 3 }, [1, 2, 3, 4]))).toBe(0.2)
   })
 
+  it('a fiber wall is as thick as its fibers\' total area over the panel width, else its bending thickness', () => {
+    const m = model()
+    ;[[0, 0, 0], [2, 0, 0], [2, 0, 3], [0, 0, 3]].forEach((coords, i) => m.nodes.set(i + 1, { id: i + 1, coords }))
+    // Four 0.5 m strips of a 0.25 m wall: concrete 0.125 m² less its steel, plus 0.002 m² of steel each.
+    m.sections.set(4, { id: 4, secType: 'Fiber', args: {}, children: [-0.75, -0.25, 0.25, 0.75].flatMap((y) => [
+      { kind: 'fiber' as const, subType: '', args: { yloc: y, zloc: 0, A: 0.123, matTag: 1 } }, { kind: 'fiber' as const, subType: '', args: { yloc: y, zloc: 0, A: 0.002, matTag: 2 } }]) })
+    expect(shellThickness(m, ele('FiberWall', { secTag: 4, tb: 0.2 }, [1, 2, 3, 4]))).toBeCloseTo(0.25, 12)
+    expect(shellThickness(m, ele('FiberWall', { secTag: 9, tb: 0.2 }, [1, 2, 3, 4]))).toBe(0.2)
+  })
+
   it('draws the precast wall within its bounds: panels as their fibers\' box, the rigid arms as thin bars', () => {
     const m = TEMPLATE_FIXTURES.find((f) => f.name === 'precast-wall')!.model
     const height = Math.max(...[...m.nodes.values()].map((n) => n.coords[1]))

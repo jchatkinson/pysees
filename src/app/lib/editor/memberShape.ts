@@ -1,3 +1,4 @@
+import { isFiberWall } from '@/app/lib/fiberWalls'
 import type { ElementEntity, Model, SectionEntity } from '@/app/types/model'
 import type { SectionOutline } from '@/app/lib/sections/types'
 import { sectionOutline } from '@/app/lib/sections/outline'
@@ -74,6 +75,21 @@ export function memberShape(model: Model, e: ElementEntity): MemberShape | null 
 
 /** A shell's thickness from its `ElasticMembranePlateSection`, or null. */
 export function shellThickness(model: Model, e: ElementEntity): number | null {
+  if (isFiberWall(e.eleType)) return fiberWallThickness(model, e)
   if (!isShell(e.eleType) && e.eleType !== 'area') return null
   return positive(model.sections.get(Number(e.args.secTag))?.args.h)
+}
+
+/** A fiber wall's thickness: its section's fibers tile the panel's width (concrete and steel), so their total area over the mean of the
+ * bottom and top edges; else its out-of-plane bending thickness `tb`. */
+export function fiberWallThickness(model: Model, e: ElementEntity): number | null {
+  const xyz = e.nodes.slice(0, 4).map((n) => model.nodes.get(n)?.coords)
+  const fibers = (model.sections.get(Number(e.args.secTag))?.children ?? []).filter((c) => c.kind === 'fiber')
+  const area = fibers.reduce((s, c) => s + (Number(c.args.A) || 0), 0)
+  if (xyz.every(Boolean) && area > 0) {
+    const d = (a: number[], b: number[]) => Math.hypot(...a.map((x, k) => x - (b[k] ?? 0)))
+    const width = 0.5 * (d(xyz[1]!, xyz[0]!) + d(xyz[2]!, xyz[3]!))
+    if (width > 0) return area / width
+  }
+  return positive(e.args.tb)
 }
