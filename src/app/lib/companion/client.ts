@@ -27,10 +27,13 @@ export function engineMismatch(info: CompanionInfo | null): string | null {
   if (!info) return 'No companion paired.'
   const c = info.carapace
   if (!c) return info.reason ?? 'The companion has no Carapace binary.'
-  const wasm = buildInfo as { release: string | null }
+  const wasm = buildInfo as { release: string | null; commit?: string | null }
   if (wasm.release) return c.release === wasm.release ? null : `The companion's Carapace is ${c.release ?? 'a development build'}; this Studio needs ${wasm.release}.`
   if (c.release) return `This Studio runs a development Carapace build; the companion's is ${c.release}.`
-  return c.storeVersion === 1 ? null : `The companion's Carapace writes store version ${c.storeVersion}.`
+  if (c.storeVersion !== 1) return `The companion's Carapace writes store version ${c.storeVersion}.`
+  // Two development builds: the same commit (uncommitted changes on either side can't be compared, and are allowed).
+  if (wasm.commit && c.commit && wasm.commit !== c.commit) return `The companion's Carapace is commit ${c.commit.slice(0, 7)}; this Studio's wasm is ${wasm.commit.slice(0, 7)}. Rebuild one of them.`
+  return null
 }
 
 type Stored = { port: number; token: string }

@@ -27,7 +27,7 @@ export function findCarapace(flag?: string): string | null {
 export function carapaceVersion(path: string): Promise<CarapaceBinary> {
   return new Promise((ok, fail) => execFile(path, ['version'], { timeout: 10_000 }, (err, stdout) => {
     if (err) return fail(err)
-    try { const v = JSON.parse(stdout); ok({ path, release: v.release ?? null, commit: v.commit ?? null, engineVersion: v.engineVersion, storeVersion: v.storeVersion, features: v.features ?? [] }) } catch (e) { fail(e) }
+    try { const v = JSON.parse(stdout); ok({ path, release: v.release ?? null, commit: v.commit ?? null, dirty: v.dirty === true, engineVersion: v.engineVersion, storeVersion: v.storeVersion, features: v.features ?? [] }) } catch (e) { fail(e) }
   }))
 }
 

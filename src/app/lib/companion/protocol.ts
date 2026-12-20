@@ -14,6 +14,8 @@ export interface CarapaceBinary {
   path: string
   release: string | null
   commit: string | null
+  /** A development build from a tree with uncommitted changes. */
+  dirty?: boolean
   engineVersion: string
   storeVersion: number
   features: string[]

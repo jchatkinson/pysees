@@ -53,7 +53,7 @@ export function CompanionStatus() {
           {status === 'paired' ? 'Paired.' : status === 'connecting' ? 'Connecting…' : 'Not reachable: start it again (the Studio reconnects on its own).'}
           {error ? ` ${error}` : ''}
         </p>
-        {info?.carapace && <p className="text-muted-foreground break-all">Carapace {info.carapace.release ?? 'development build'}: {info.carapace.path}</p>}
+        {info?.carapace && <p className="text-muted-foreground break-all">Carapace {info.carapace.release ?? `development build ${info.carapace.commit?.slice(0, 7) ?? ''}${info.carapace.dirty ? ' (uncommitted changes)' : ''}`}: {info.carapace.path}</p>}
         {mismatch && status === 'paired' && <p className="text-amber-600">{mismatch}</p>}
         {info && <p className="text-muted-foreground break-all">Runs in {info.root} · {info.cores} cores · {info.maxRuns} run(s) at a time</p>}
         <Button size="sm" variant="outline" onClick={() => forget()}><Unplug className="size-3.5" />Forget this companion</Button>
