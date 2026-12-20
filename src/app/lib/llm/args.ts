@@ -102,7 +102,7 @@ export function point(p: ProjectState, v: unknown, name = 'point'): [number, num
 export const TARGET_SCHEMA: JsonSchema = {
   type: 'object',
   description: 'Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: "ElasticBeamColumn" }, '
-    + '{ property: "name or key" }, { material: id }, { kind: "columns" | "beams" | "braces" | "walls" | "floors" | "springs" | "other" }, { story: "level label" }, '
+    + '{ property: "name or key" }, { material: id }, { kind: "columns" | "beams" | "braces" | "walls" | "floors" | "springs" | "other" }, { level: "label" } (the nodes at that level\'s elevation and the members, floors and slabs lying there), { story: "level label" } (the story below that level: its columns, walls and braces with the floor at the level), '
     + '{ box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }.',
 }
 
@@ -134,8 +134,16 @@ export function resolveTarget(p: ProjectState, scene: SceneSelection, t: unknown
       return els((e) => elementCategory(e, model.nodes, ndm) === o.kind)
     }
     case 'story': {
-      const r = elementsInView(model, { kind: 'plan', level: levelIndex(layout.levels, o.story) }, layout.levels, layout.gridlines)
-      return r ? { nodes: [], elements: r.elements } : { nodes: [], elements: [] }
+      const i = levelIndex(layout.levels, o.story)
+      if (ndm === 3) { const r = elementsInView(model, { kind: 'plan', level: i }, layout.levels, layout.gridlines); return r ? { nodes: [], elements: r.elements } : { nodes: [], elements: [] } }
+      // 2D: what lies between the level below (or the base) and this one, the floor at this level included.
+      const top = planElevation(layout.levels, i), bottom = i ? planElevation(layout.levels, i - 1) : -Infinity, tol = 1e-6 * Math.max(1, Math.abs(top))
+      return els((e) => { const ys = e.nodes.map((n) => model.nodes.get(n)?.coords[1] ?? NaN); return ys.length > 0 && ys.every((y) => y <= top + tol && y >= bottom - tol) && ys.some((y) => y > bottom + tol) })
+    }
+    case 'level': {
+      const z = planElevation(layout.levels, levelIndex(layout.levels, o.level)), up = ndm - 1, tol = 1e-6 * Math.max(1, Math.abs(z))
+      const nodes = [...model.nodes.values()].filter((n) => Math.abs((n.coords[up] ?? 0) - z) <= tol).map((n) => n.id), set = new Set(nodes)
+      return { nodes, elements: [...model.elements.values()].filter((e) => e.nodes.length > 1 && e.nodes.every((n) => set.has(n))).map((e) => e.id) }
     }
     case 'supports': return { nodes: [...model.fixes.keys()].filter((id) => model.nodes.has(id)), elements: [] }
     case 'box': {

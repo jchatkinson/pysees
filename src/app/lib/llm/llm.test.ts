@@ -210,4 +210,91 @@ ops.layer('straight', 1, 3, 0.0005, -0.15, -0.15, -0.15, 0.15)
     expect(g.factor).toBeCloseTo(9.80665, 6)
     expect(g.points).toBe(5)
   })
+
+  it('MCP test fixes: unit strings stored as numbers, global member loads, loads follow deleted members, define checks', async () => {
+    const h = new MemoryHost()
+    await call(h, 'new_model', { ndm: 3, units: { length: 'm', force: 'kN' } })
+    await call(h, 'set_layout', { x: [6], y: [5], stories: [3] })
+    const cols = await call(h, 'draw_members', { type: 'ElasticBeamColumn', args: { ...COLUMN.args, E: '25 GPa' }, members: [{ from: { grid: ['1', 'A'] }, to: { grid: ['1', 'A'], level: 'L1' } }, { from: { grid: ['2', 'A'] }, to: { grid: ['2', 'A'], level: 'L1' } }] })
+    expect(h.project().model.elements.get(cols.elements[0])!.args.E).toBeCloseTo(25e6, 3)
+    expect(cols.localAxes).toBeDefined()
+    const beam = (await call(h, 'draw_members', { ...COLUMN, members: [{ from: { grid: ['1', 'A'], level: 'L1' }, to: { grid: ['2', 'A'], level: 'L1' } }] })).elements
+    await call(h, 'assign', { what: 'support', target: { box: [[-1, -1, 0], [10, 10, 0]] }, preset: 'fixed' })
+    // Property args edited in place; the level selector finds the beam.
+    expect((await call(h, 'find', { target: { level: 'L1' } })).elements).toEqual(beam)
+    await call(h, 'assign', { what: 'propertyArgs', target: { elements: beam }, args: { Iy: '1e9 mm^4' } })
+    expect(h.project().model.elements.get(beam[0])!.args.Iy).toBeCloseTo(1e-3, 9)
+    expect(await callErr(h, 'assign', { what: 'propertyArgs', target: { elements: beam }, args: { Ix: 1 } })).toMatch(/no Ix/)
+
+    // define: unit strings converted, loads on missing nodes refused.
+    const d = await call(h, 'define', { script: "ops.uniaxialMaterial('Elastic', 1, '200 GPa')\nops.timeSeries('Linear', 1)\nops.pattern('Plain', 1, 1)\nops.pattern('Plain', 2, 1)" })
+    expect(d.converted[0]).toMatch(/200 GPa → 200000000/)
+    expect(await callErr(h, 'define', { script: "ops.pattern('Plain', 9, 1)\nops.load(999, 1, 0, 0, 0, 0, 0)" })).toMatch(/no node 999/)
+
+    // Gravity in global axes on the beam: it lands as local load summing to 6 × 5 = 30 kN down.
+    const g = await call(h, 'loads', { action: 'member', pattern: 1, target: { elements: beam }, global: [0, 0, '-5 kN/m'] })
+    expect(g.local).toHaveLength(1)
+    await call(h, 'set_analysis', { blocks: [{ block: 'whole-model-recorder' }, { block: 'run-gravity-analysis', params: { patterns: [1] } }, { block: 'wipe-analysis' }] })
+    const chk = await call(h, 'check')
+    expect(chk.errors).toEqual([])
+    expect(chk.warnings.join(' ')).not.toMatch(/Wipe/)
+    expect((await call(h, 'run')).status).toBe('done')
+    const r = await call(h, 'reactions')
+    expect(r.sum[Object.keys(r.sum)[2]]).toBeCloseTo(30, 4)
+    // Results name cases by their patterns and take the name.
+    const sum = await call(h, 'results_summary')
+    expect(sum.cases[0].id).toBeDefined()
+
+    // Deleting the beam takes its load with it.
+    await call(h, 'edit', { action: 'delete', target: { elements: beam } })
+    expect(h.project().model.patterns.get(1)!.children.filter((c) => c.kind === 'eleLoad')).toHaveLength(0)
+  })
+
+  it('MCP test fixes: area edge supports, coincident nodal loads, ; statements, commands', async () => {
+    const h = new MemoryHost()
+    await call(h, 'new_model', { ndm: 3, units: { length: 'm', force: 'kN' } })
+    await call(h, 'define', { script: "ops.section('ElasticMembranePlateSection', 1, 30e6, 0.2, 0.2, 0)" })
+    const wall = (await call(h, 'draw_areas', { areas: [{ points: [[0, 0, 0], [4, 0, 0], [4, 0, 3], [0, 0, 3]], section: 1, meshSize: 1 }] })).areas[0]
+    const es = await call(h, 'assign', { what: 'edgeSupport', target: { elements: [wall] }, from: [0, 0, 0], to: [4, 0, 0], preset: 'fixed' })
+    expect(es.areas[0].edges).toHaveLength(1)
+    const { withAnalysisModel } = await import('@/app/lib/analysisModel')
+    const am = withAnalysisModel(h.project().model).model
+    expect([...am.fixes.values()].filter((f) => f.dofs.length === 6).length).toBe(5)
+    expect(await callErr(h, 'assign', { what: 'edgeSupport', target: { elements: [wall] }, from: [0, 0, 3], to: [0, 0, 9] })).toMatch(/No outline edge/)
+
+    // Two nodes at one point take one load.
+    await call(h, 'define', { script: "ops.node(100, 9, 9, 0); ops.node(101, 9, 9, 0)\nops.timeSeries('Linear', 1)\nops.pattern('Plain', 1, 1)" })
+    expect(h.project().model.nodes.has(101)).toBe(true)
+    const l = await call(h, 'loads', { action: 'nodal', pattern: 1, target: { nodes: [100, 101] }, values: [1, 0, 0, 0, 0, 0] })
+    expect(l.coincident).toMatch(/101/)
+    expect(h.project().model.patterns.get(1)!.children.filter((c) => c.kind === 'load')).toHaveLength(1)
+
+    const cmds = await call(h, 'commands')
+    expect(cmds.commands).not.toContain('block2D')
+    const steel = await call(h, 'commands', { fn: 'uniaxialMaterial', type: 'Steel02' })
+    const fy = steel.args.find((x: { name: string }) => /^fy$/i.test(x.name))
+    expect(fy.default).toBeUndefined()
+    expect(fy.example).toBeDefined()
+  })
+
+  it('MCP test fixes: underlay placement by grid intersections', async () => {
+    const h = new MemoryHost()
+    await call(h, 'new_model', { ndm: 3, units: { length: 'm', force: 'kN' } })
+    await call(h, 'set_layout', { x: [5, 5], y: [5], stories: [3] })
+    h.op('underlay.add', { entity: { name: 'Plan', file: 'x', fileName: 'plan.pdf', page: 1, pageSize: [1191, 842], level: null, origin: [0, 0], scale: 0.01, rotation: 0, opacity: 0.6, knockout: true, visible: true } })
+    expect((await call(h, 'status')).layout.underlays).toEqual(['1 Plan'])
+    // Grid 1/A printed at (100, 100), 3/B at (667, 383) (1:100: 10 m and 5 m are 283.5 and 141.7 points).
+    const pl = await call(h, 'underlay', { action: 'place', align: [{ page: [100, 100], to: { grid: ['1', 'A'] } }, { page: [383.46, 241.73], to: { grid: ['3', 'B'] } }] })
+    expect(pl.alignCheck[0].lands[0]).toBeCloseTo(0, 6)
+    expect(pl.alignCheck[1].lands[0]).toBeCloseTo(10, 4)
+    expect(pl.alignCheck[1].lands[1]).toBeCloseTo(5, 4)
+    expect(pl.drawingScale).toMatch(/^1:100\.0|^1:99\.9/)
+    const sc = await call(h, 'underlay', { action: 'place', scale: '1:50' })
+    expect(sc.drawingScale).toBe('1:50')
+    expect(await callErr(h, 'underlay', { action: 'add', file: 'a.pdf' })).toMatch(/not read/)
+    await call(h, 'underlay', { action: 'update', crop: [0, 0, 600, 400], opacity: 0.3 })
+    expect(h.project().layout.underlays[0].crop).toEqual([0, 0, 600, 400])
+    await call(h, 'underlay', { action: 'remove' })
+    expect(h.project().layout.underlays).toHaveLength(0)
+  })
 })

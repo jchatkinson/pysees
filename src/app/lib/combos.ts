@@ -39,7 +39,7 @@ export const caseType = (set: ComboSet, c: ComboCase): LoadType => set.caseTypes
 
 const round = (v: number) => Math.round(v * 1000) / 1000
 function termText(factors: Record<string, number>, cases: ComboCase[]): string {
-  return cases.filter((c) => factors[c.stageId]).map((c) => `${c.spectrum ? '±' : ''}${round(factors[c.stageId])}${c.name}`).join(' + ').replace(/\+ -/g, '- ')
+  return cases.filter((c) => factors[c.stageId]).map((c) => `${c.spectrum ? '±' : ''}${round(factors[c.stageId])}${/\s|^\d/.test(c.name) ? ' × ' : ''}${c.name}`).join(' + ').replace(/\+ -/g, '- ')
 }
 
 /**

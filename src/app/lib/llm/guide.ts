@@ -38,6 +38,38 @@ per unit length. Check equilibrium after a static run: reactions should balance 
 sections, unused patterns, no mass for a modal run). After a failed or non-converged run, run_status gives the stage and step it stopped at.
 screenshot shows what the model looks like (view: 3d | plan | elevation; result: deformed, moment, ...). export_script gives the whole model as
 OpenSeesPy, the clearest full dump.`,
+  loads: `loads adds to a Plain pattern (make one with define: ops.timeSeries('Linear', 1) then ops.pattern('Plain', 1, 1)). nodal: values per
+DOF (forces then moments, global axes); nodes at one point are loaded once. member: global: [wx, wy, wz] in global axes (gravity in 3D is
+[0, 0, -w], in 2D [0, -w]), turned into each member's local components; or wy, wz, wx along its local axes (draw_members returns them).
+pressure: on area objects, force per area; positive pushes down on a horizontal area, along +normal otherwise. A pattern no analysis
+block lists is applied in the first static block (as in OpenSees), with a warning: list every pattern in a block, or delete it.
+describe_model's nodalLoadTotal counts nodal loads only; after a static run, reactions give the whole applied load.`,
+  areas: `draw_areas makes area objects (slabs, walls) that are meshed into shells each time the model runs: give an outline, an
+ElasticMembranePlateSection id and meshSize. Only the outline's corners are model nodes, so assign support on an area fixes just those:
+for a wall base or a slab edge use assign edgeSupport with from–to along the edge (every mesh node on it is fixed when the model runs).
+Members meeting an area are split where they cross its mesh. Shell results are resultants per unit length in the shells' local axes
+(Nx, Ny, Nxy, Mx, My, Mxy, Qx, Qy); member_forces on an area gives the largest of each over its mesh; screenshot result contour draws them.`,
+  wood: `Light-frame wood (Carapace only; the OpenSees export approximates it): draw_walls (stud walls along plan lines, each under a level, with
+a wall type: lumber, stud spacing, sheathing Ga, hold-downs), edit_wall (openings), draw_floors (joist floors bearing on the walls and
+beams under them), floor_load (force per area on a joist floor, downward positive), assign
+flexibleDiaphragm (ga, chordEa) or rigidDiaphragm on a floor's nodes. After a run, wall_forces gives each wall's pier forces (P, V, M),
+segment shear flow and chord forces, and with takedown: true the gravity takedown along its line. apply_template studBuilding or
+rowhouse shows a complete building.`,
+  combos: `combos defines load combinations over static cases (factors by case id) and envelopes over combinations; results tools then
+take combo: name. caseTypes assigns D, L, S, W, E to cases (guessed from pattern names) and nbc2020 generates the NBC 2020 combinations
+from them. A response spectrum case (run-response-spectrum) is stored mode by mode: results tools give its modes combined (CQC or SRSS,
+as the block says) when no step is given, unsigned, and combinations treat it as ± both ways. results_summary lists cases with their
+patterns; case also accepts the pattern name.`,
+  dynamics: `Modes: run-eigen-analysis needs mass (assign masses with define ops.mass, or mass_source to make mass from gravity
+patterns; a rigid diaphragm's mass is gathered at its centre of mass). Time history: ground_motion reads a record (AT2, two-column
+or values; file is read on the user's computer) into a Path time series in g, and with direction also makes the UniformExcitation
+pattern; then set_analysis with a gravity block (holdLoads) and run-earthquake-analysis. results_summary on a time-history case gives
+the peaks over all its steps (overCase) as well as the chosen step; history gives a response against time.`,
+  underlays: `underlay puts a PDF drawing under a level's plan to trace over. add (file: a path on the user's computer, page, level,
+scale "1:100" or '1/8" = 1'-0"'); page_text lists the page's words with page points and where they land in the model now, so you can
+find grid bubbles or intersections; place with align: [{ page: [x, y], to: { grid: ["A", "1"] } }, { page: ..., to: ... }] moves,
+rotates and scales the sheet so those page points sit on those model points (keepScale to rotate only); calibrate rescales from a known
+dimension; update crops, fades or hides it. screenshot view plan frames the drawing with the model: check the alignment there.`,
 }
 
 export const GUIDE_TOPICS = Object.keys(GUIDE)

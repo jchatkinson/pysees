@@ -478,6 +478,18 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   for (const tag of claimedStage.keys()) {
     if (!model.patterns.has(tag)) diagnostics.push({ severity: 'warning', message: `Analysis stage references load pattern ${tag}, which does not exist in the model`, commandIndex: -1 })
   }
+  // A pattern no stage lists ramps with the first static stage (OpenSees applies every pattern that exists when an analysis runs). Where
+  // that stage lists its own patterns, the extra one is almost always a leftover (a deleted pushover's load): say so.
+  const first = staticStages[0]
+  if (first?.patterns?.length) {
+    const dcTags = new Set([...dcStageByNodeDof.keys()].map((k) => Number(k.split(':')[0])))
+    for (const id of patternIds) {
+      const p = model.patterns.get(id)!
+      if (claimedStage.has(id) || !p.children.some((c) => c.kind !== 'sp')) continue
+      if (p.children.every((c) => c.kind === 'load' && dcTags.has(Number((c.args as { nodeTag: number }).nodeTag)))) continue
+      diagnostics.push({ severity: 'warning', message: `Pattern ${id}${p.name ? ` (${p.name})` : ''} is listed by no analysis block, so it is applied in the first static stage, ${first.id}, with patterns ${first.patterns.join(', ')} (OpenSees applies every pattern that exists). List it in a block, or delete it.`, commandIndex: -1 })
+    }
+  }
 
   const nodalLoads: W.NodalLoadTable = { pattern: [], node: [], dof: [], value: [], stage: [] }
   for (const id of patternIds) {

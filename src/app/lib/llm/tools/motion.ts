@@ -27,7 +27,7 @@ export const MOTION_TOOLS: AnyTool[] = [
   {
     name: 'ground_motion',
     description: 'A ground motion record as a Path time series, for run-earthquake-analysis: from file (a path on the user\'s computer, read by the MCP server: PEER .AT2, two columns time and value, or a list of values with dt) or values. Values in g (default) are converted to the model\'s acceleration units; scale multiplies them.',
-    input: S.obj({ file: S.str('Path of the record on the user\'s computer'), values: S.arr(S.num()), text: S.str('The record\'s text (the MCP server fills this from file)'), dt: S.qty('time step'), units: S.str('Units of the values', ['g', 'model']), scale: S.num(), tag: S.int('Time series tag (default the next free)') }),
+    input: S.obj({ file: S.str('Path of the record on the user\'s computer'), values: S.arr(S.num()), text: S.str('The record\'s text (the MCP server fills this from file)'), dt: S.qty('time step'), units: S.str('Units of the values', ['g', 'model']), scale: S.num(), tag: S.int('Time series tag (default the next free)'), direction: S.int('Also make the UniformExcitation pattern that shakes the base along this DOF (1 = X, 2 = Y, 3 = Z)') }),
     run: async (a: Args, h) => {
       const m = h.project().model
       if (a.file && a.text === undefined) fail('Files are read by the MCP server (pysees-mcp); give values or text here.')
@@ -37,8 +37,18 @@ export const MOTION_TOOLS: AnyTool[] = [
       const define = BUILD_TOOLS.find((t) => t.name === 'define')!
       const out = await define.run({ script: `ops.timeSeries('Path', ${tag}, '-dt', ${rec.dt}, '-values', ${rec.values.join(', ')}, '-factor', ${factor})` }, h)
       if (out.error) return out
-      const peak = rec.values.reduce((p, v) => Math.max(p, Math.abs(v)), 0)
-      return { data: { timeSeries: tag, format: rec.format, points: rec.values.length, dt: rec.dt, duration: rec.dt * (rec.values.length - 1), peak: peak * (a.scale ?? 1), factor, units: unitsOf(m), next: `use it in run-earthquake-analysis (analysis_blocks lists its parameters)` } }
+      const peak = rec.values.reduce((p, v) => Math.max(p, Math.abs(v)), 0) * (a.scale ?? 1)
+      let pattern: number | undefined
+      if (a.direction !== undefined) {
+        pattern = h.project().model.nextIds.pattern
+        const made = await define.run({ script: `ops.pattern('UniformExcitation', ${pattern}, ${a.direction}, '-accel', ${tag})` }, h)
+        if (made.error) return { error: `The time series ${tag} was made, but not the pattern: ${made.error}` }
+      }
+      const peakText = (a.units ?? 'g') === 'g' ? `${Number(peak.toPrecision(6))} g` : `${Number(peak.toPrecision(6))} (model acceleration units)`
+      return { data: {
+        timeSeries: tag, ...(pattern !== undefined ? { pattern } : {}), format: rec.format, points: rec.values.length, dt: rec.dt, duration: rec.dt * (rec.values.length - 1), peak: peakText, factor, units: unitsOf(m),
+        next: pattern !== undefined ? `set_analysis with run-earthquake-analysis (pattern ${pattern}; analysis_blocks lists its parameters), after a gravity block if the model has gravity loads.` : `A ground motion acts through a UniformExcitation pattern: call again with direction, or define ops.pattern('UniformExcitation', <tag>, <dof>, '-accel', ${tag}); then set_analysis with run-earthquake-analysis.`,
+      } }
     },
   },
 ]

@@ -23,6 +23,7 @@ import { GridlinesLayer } from './Gridlines'
 import { LevelsLayer } from './Levels'
 import { UnderlaysLayer } from './Underlays'
 import { levelElevations } from '@/app/lib/levels'
+import { pdfToWorld, type P2 } from '@/app/lib/underlays/transform'
 import { buildSceneIndex, isClosed } from './sceneIndex'
 import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
 import { DisplayBuffers } from './displayBuffers'
@@ -218,9 +219,15 @@ export const ViewportScene = forwardRef<ViewportSceneRef, object>(function Viewp
     if (mode.kind === 'plan') {
       const zz = planElevation(levels, mode.level)
       for (const g of gridlines) { box.expandByPoint(new Vector3(g.start[0] ?? 0, g.start[1] ?? 0, zz)); box.expandByPoint(new Vector3(g.end[0] ?? 0, g.end[1] ?? 0, zz)) }
+      // The drawings under this plan, as shown (cropped).
+      const levelId = mode.level < 0 ? null : levels[mode.level]?.id
+      for (const u of underlays) if (u.visible !== false && u.level === levelId) {
+        const [x0, y0, x1, y1] = u.crop ?? [0, 0, u.pageSize[0], u.pageSize[1]]
+        for (const c of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] as P2[]) { const w = pdfToWorld(u, c); box.expandByPoint(new Vector3(w[0], w[1], zz)) }
+      }
     }
     return box.isEmpty() ? bounds : box
-  }, [filtered, slice, bounds, mode, levels, gridlines])
+  }, [filtered, slice, bounds, mode, levels, gridlines, underlays])
   const radius = bounds.isEmpty() ? 2 : Math.max(bounds.getSize(new Vector3()).length(), 1) * 0.5 // bounding sphere
   const center = useMemo(() => (bounds.isEmpty() ? new Vector3() : bounds.getCenter(new Vector3())), [bounds])
   // Fly mode is a 3D perspective thing: an orthographic camera or a plan / elevation ends it.

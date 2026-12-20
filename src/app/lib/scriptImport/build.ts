@@ -9,7 +9,7 @@ import { flatten } from '@/app/lib/scriptImport/expr'
 import type { ImportDiagnostic, ImportResult, ParsedCall } from '@/app/lib/scriptImport/types'
 
 /** Known OpenSees commands PySees has no model entity for: reported, not silently dropped. */
-const UNSUPPORTED_MODEL = new Set(['fixX', 'fixY', 'fixZ', 'frictionModel', 'block2D', 'block3D', 'mesh', 'remesh', 'DiscretizeMember', 'groundMotion', 'imposedMotion', 'parameter', 'updateParameter', 'addToParameter'])
+export const UNSUPPORTED_MODEL = new Set(['fixX', 'fixY', 'fixZ', 'frictionModel', 'block2D', 'block3D', 'mesh', 'remesh', 'DiscretizeMember', 'groundMotion', 'imposedMotion', 'parameter', 'updateParameter', 'addToParameter'])
 /** Stand-in call a saved project's parser leaves where a generated block begins. */
 export const PROJECT_HOOK = '__pysees__'
 const OPENSEES_FNS = new Set(GENERATED_COMMAND_SCHEMAS.map((s) => s.fn))

@@ -4,7 +4,7 @@ import type { ImportDiagnostic, ParsedCall, ParseResult } from '@/app/lib/script
 /** Python statements whose body is only reached by running the script. */
 const BLOCK_START = /^(for|while|if|elif|else|def|class|with|try|except|finally)\b/
 
-/** Joins physical lines into logical statements (open brackets / `\` continuations), dropping comments. */
+/** Joins physical lines into logical statements (open brackets / `\` continuations) and splits `;`-separated ones, dropping comments. */
 function logicalLines(text: string): { src: string; line: number; indent: number; comment?: string }[] {
   const out: { src: string; line: number; indent: number; comment?: string }[] = []
   let comment: { text: string; line: number } | undefined
@@ -20,6 +20,14 @@ function logicalLines(text: string): { src: string; line: number; indent: number
       const c = raw[i]
       if (quote) { code += c; if (c === '\\') code += raw[++i] ?? ''; else if (c === quote) quote = ''; continue }
       if (c === '#') break
+      // `a; b` on one line: two statements.
+      if (c === ';' && depth <= 0) {
+        if (!buf) { start = idx + 1; indent = raw.length - raw.trimStart().length }
+        const src = (buf ? `${buf} ` : '') + code.trim()
+        if (src.trim()) out.push({ src: src.trim(), line: start, indent, comment: attached })
+        buf = ''; code = ''; attached = undefined
+        continue
+      }
       if (c === '"' || c === "'") quote = c
       else if ('([{'.includes(c)) depth++
       else if (')]}'.includes(c)) depth--

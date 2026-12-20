@@ -2,6 +2,7 @@ import type { Model } from '@/app/types/model'
 import { deriveProperties } from '@/app/lib/editor/properties'
 import { elementCategory } from '@/app/lib/editor/viewFilter'
 import { planElevation } from '@/app/lib/editor/viewSlice'
+import { UNSUPPORTED_MODEL } from '@/app/lib/scriptImport/build'
 import { getAvailableSchemas } from '@/app/lib/commandSchemas'
 import { ANALYSIS_BLOCKS } from '@/app/lib/analysisBlocks'
 import { GUIDE, GUIDE_TOPICS } from '../guide'
@@ -16,6 +17,17 @@ function nodalTotals(model: Model, patternId: number): number[] {
   return tot.map(r6)
 }
 
+/** The loads nodalLoadTotal leaves out (member, area and floor loads, prescribed displacements), counted by kind; a run's reactions total them. */
+function otherLoads(model: Model, patternId: number) {
+  const n: Record<string, number> = {}
+  for (const c of model.patterns.get(patternId)?.children ?? []) {
+    if (c.kind === 'load') continue
+    const k = c.kind === 'eleLoad' ? `eleLoad ${String(c.args.type ?? c.args.eleLoadType ?? '').replace(/^-/, '')}`.trim() : c.kind
+    n[k] = (n[k] ?? 0) + 1
+  }
+  return Object.keys(n).length ? { notInNodalTotal: n } : {}
+}
+
 export function resultsState(h: Host): 'none' | 'current' | 'stale' {
   const s = h.runState()
   return !s.runId ? 'none' : h.resultsStale() ? 'stale' : 'current'
@@ -28,7 +40,7 @@ export function statusOf(h: Host) {
     model: model.config ? { ndm: model.config.ndm, ndf: model.config.ndf, units: unitsOf(model) } : 'no model yet: new_model or apply_template',
     counts: { nodes: model.nodes.size, elements: model.elements.size, materials: model.materials.size, sections: model.sections.size, transforms: model.geomTransfs.size, integrations: model.beamIntegrations.size, supports: model.fixes.size, masses: model.masses.size, constraints: model.mpConstraints.size, timeSeries: model.timeSeries.size, patterns: model.patterns.size },
     nextIds: model.nextIds,
-    layout: { levels: layout.levels.length, grids: layout.gridlines.length },
+    layout: { levels: layout.levels.length, grids: layout.gridlines.length, ...(layout.underlays.length ? { underlays: layout.underlays.map((u) => `${u.id} ${u.name}`) } : {}) },
     analysisBlocks: analysis.commands.slice(0, analysis.cursor + 1).length,
     results: resultsState(h), run: { status: run.status, runId: run.runId, ...(run.progress ? { progress: run.progress } : {}), ...(run.error ? { error: run.error } : {}) },
   }
@@ -54,7 +66,7 @@ export const MODEL_TOOLS: AnyTool[] = [
   },
   {
     name: 'undo', destructive: true,
-    description: 'Undo the last model changes (yours or the user\'s), by step; returns what was undone. redo: true to redo instead.',
+    description: 'Undo the last model changes (yours or the user\'s), by step; returns what was undone. Your calls close together (within 20 s, with nothing of the user\'s between) are one step, as the user sees them. Past the first step, undo restores a project that new_model, apply_template or import_script replaced. redo: true to redo instead.',
     input: S.obj({ steps: S.int('How many steps (default 1)'), redo: S.bool('Redo instead') }),
     run: (a: { steps?: number; redo?: boolean }, h) => { const n = Math.max(1, a.steps ?? 1); const done = a.redo ? h.redo(n) : h.undo(n); return { data: { [a.redo ? 'redone' : 'undone']: done } } },
   },
@@ -78,6 +90,7 @@ export const MODEL_TOOLS: AnyTool[] = [
         extent: model.nodes.size ? { min: lo.slice(0, model.config.ndm).map(r6), max: hi.slice(0, model.config.ndm).map(r6) } : null,
         levels: layout.levels.map((l, i) => ({ label: l.label, elevation: r6(planElevation(layout.levels, i)), height: l.height })),
         grids: layout.gridlines.map((g) => ({ label: g.label, start: g.start, end: g.end })),
+        ...(layout.underlays.length ? { underlays: layout.underlays.map((u) => ({ id: u.id, name: u.name, level: u.level === null ? 'base' : layout.levels.find((l) => l.id === u.level)?.label, visible: u.visible, note: 'underlay list for placement' })) } : {}),
         elementsByType: byType,
         frameProperties: deriveProperties(model).map((p) => ({ name: p.name, kind: p.kind, type: p.eleType, members: p.elementIds.length, key: p.key })),
         materials: [...model.materials.values()].map((m) => ({ id: m.id, type: m.matType, args: m.args, ...(m.usage ? { usage: m.usage } : {}) })),
@@ -85,7 +98,7 @@ export const MODEL_TOOLS: AnyTool[] = [
         transforms: [...model.geomTransfs.values()].map((t) => ({ id: t.id, type: t.transfType, args: t.args })),
         integrations: [...model.beamIntegrations.values()].map((b) => ({ id: b.id, type: b.intType, args: b.args })),
         supports, constraints: model.mpConstraints.size,
-        patterns: [...model.patterns.values()].map((p) => ({ id: p.id, ...(p.name ? { name: p.name } : {}), type: p.patternType, loads: p.children.length, nodalLoadTotal: nodalTotals(model, p.id) })),
+        patterns: [...model.patterns.values()].map((p) => ({ id: p.id, ...(p.name ? { name: p.name } : {}), type: p.patternType, loads: p.children.length, nodalLoadTotal: nodalTotals(model, p.id), ...otherLoads(model, p.id) })),
         timeSeries: [...model.timeSeries.values()].map((t) => ({ id: t.id, type: t.tsType })),
         nodalMassTotal: massTot.map(r6), ...(model.massSource ? { massSource: model.massSource } : {}),
         analysis: analysis.commands.slice(0, analysis.cursor + 1).map((c, i) => ({ index: i, ...(c.type === 'ANALYSIS_BLOCK' ? { block: c.blockId, params: c.params } : c.type === 'ANALYSIS_OPS' ? { ops: c.fn } : { script: true }), ...(c.disabled ? { disabled: true } : {}) })),
@@ -143,7 +156,7 @@ export const MODEL_TOOLS: AnyTool[] = [
     input: S.obj({ fn: S.str('An OpenSees command: uniaxialMaterial, nDMaterial, section, element, geomTransf, beamIntegration, timeSeries, pattern, patch, layer, fiber, ...'), type: S.str('A type of that command, e.g. Steel02') }),
     run: (a: { fn?: string; type?: string }, h) => {
       const m = h.project().model, ndm = m.config?.ndm ?? 3
-      const schemas = getAvailableSchemas(ndm).filter((s) => s.domain === 'model' || !s.domain)
+      const schemas = getAvailableSchemas(ndm).filter((s) => (s.domain === 'model' || !s.domain) && !UNSUPPORTED_MODEL.has(s.fn))
       if (!a.fn) return { data: { commands: [...new Set(schemas.map((s) => s.fn))] } }
       const s = schemas.find((x) => x.fn.toLowerCase() === a.fn!.toLowerCase()) ?? fail(`No model command ${a.fn}.`)
       const choice = s.args[0]?.kind === 'choice' ? s.args[0] : null

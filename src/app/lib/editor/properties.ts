@@ -50,8 +50,10 @@ export function templateName(model: Model, t: DrawTemplate): string {
     const integ = model.beamIntegrations.get(Number(a.integrationTag))
     return integ ? sectionName(model, integ.args.secTag) : `${t.eleType} I${String(a.integrationTag)}`
   }
-  if (t.eleType === 'ElasticBeamColumn') return `Elastic A=${num(a.A)} I=${num(a.Iz)}`
-  if (t.eleType === 'ElasticTimoshenkoBeamColumn') return `Timoshenko A=${num(a.A)} I=${num(a.Iz)} Av=${num(a.Avy)}`
+  // 3D members bend about two axes: both inertias, named.
+  const I = model.config?.ndm === 3 ? `Iy=${num(a.Iy)} Iz=${num(a.Iz)}` : `I=${num(a.Iz)}`
+  if (t.eleType === 'ElasticBeamColumn') return `Elastic A=${num(a.A)} ${I}`
+  if (t.eleType === 'ElasticTimoshenkoBeamColumn') return `Timoshenko A=${num(a.A)} ${I} Av=${num(a.Avy)}`
   if (t.eleType === 'Truss') return `Truss A=${num(a.A)} M${String(a.matTag)}`
   if (isShell(t.eleType)) return `${sectionName(model, a.secTag)} (${t.eleType})`
   if (t.eleType === 'zeroLengthSection') return `Spring ${sectionName(model, a.secTag)}`

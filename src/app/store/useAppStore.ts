@@ -14,6 +14,7 @@ import { validateUniaxialMaterialValues } from '@/app/lib/commandSchemas'
 import { previewDeleteEntity, type ModelDeletableKind } from '@/app/lib/modelWrite'
 import { runMaterialPreview as runCarapaceMaterialPreview } from '@/app/lib/carapace/materialPreview'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
+import { runErrorText } from '@/app/lib/carapace/runError'
 import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carapaceWorkerClient'
 import { deleteRun, getRunLayout, queryConvergence, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
 import { companion, engineMismatch, isNative, nativeId, useCompanion } from '@/app/lib/companion/client'
@@ -565,7 +566,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     try {
       const result = await promise
       set((s) => ({
-        carapaceRun: { status: result.error ? 'error' : 'done', diagnostics, result, error: result.error ? JSON.stringify(result.error) : null, progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId },
+        carapaceRun: { status: result.error ? 'error' : 'done', diagnostics, result, error: result.error ? runErrorText(result.error, nodeTags, stagePlan(input).map((p) => p.id)) : null, progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId },
         // Show the finished run at its last step on the deformed shape (or the result shown before), with the right panel on its Results tab.
         // A run with only modal stages has no steps: it opens on the first mode shape instead.
         resultsView: result.sampleCount > 0
@@ -577,7 +578,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     } catch (error) {
       const cancelled = error instanceof Error && error.message === 'cancelled'
       // Views showing this run (Show latest step) reopen it as it was left.
-      set((s) => ({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics, result: null, error: cancelled ? null : String(error), progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId }, ...(s.resultsView.runId === runId ? { resultsEpoch: s.resultsEpoch + 1 } : {}) }))
+      set((s) => ({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics, result: null, error: cancelled ? null : runErrorText(error, nodeTags), progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId }, ...(s.resultsView.runId === runId ? { resultsEpoch: s.resultsEpoch + 1 } : {}) }))
     } finally {
       activeCarapaceCancel = null
     }
@@ -605,7 +606,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       await companion.runStart({ runId, input, info, project, inputHash: hash, threads: o.threads, precision: o.precision, recordEvery: recordEvery(input, o), label: options.label })
     } catch (e) {
       stop()
-      set({ carapaceRun: { status: 'error', diagnostics, result: null, error: e instanceof Error ? e.message : String(e), progress: null, runId: id, engine: 'native' } })
+      set({ carapaceRun: { status: 'error', diagnostics, result: null, error: runErrorText(e, compiled.nodeTags), progress: null, runId: id, engine: 'native' } })
     }
   },
 
@@ -633,7 +634,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       stop()
       if (!mine()) return
       if (run.status !== 'complete') {
-        set((s) => ({ carapaceRun: { ...s.carapaceRun, status: run.status === 'cancelled' ? 'cancelled' : 'error', error: run.status === 'cancelled' ? null : run.error ?? run.status }, ...(s.resultsView.runId === id ? { resultsEpoch: s.resultsEpoch + 1 } : {}) }))
+        set((s) => ({ carapaceRun: { ...s.carapaceRun, status: run.status === 'cancelled' ? 'cancelled' : 'error', error: run.status === 'cancelled' ? null : runErrorText(run.error ?? run.status, compileInputV1(get().model, get().analysisHistory).nodeTags, s.carapaceRun.progress?.plan.map((p) => p.id) ?? []) }, ...(s.resultsView.runId === id ? { resultsEpoch: s.resultsEpoch + 1 } : {}) }))
         return
       }
       try {

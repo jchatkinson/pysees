@@ -53,7 +53,7 @@ export function compileAnalysisSequence(history: AnalysisHistory, model: Model):
     if (block.toStage) {
       const stage = block.toStage(cmd.params, model)
       stages.push({ ...stage, id: dedupeId(stage.id, stageIds) })
-    } else if (!block.toRecorders) {
+    } else if (!block.toRecorders && block.id !== 'wipe-analysis') { // Carapace starts every stage with fresh analysis objects: a wipe is already what it does
       diagnostics.push({ severity: 'warning', message: `Block "${block.label}" has no Carapace equivalent and was skipped`, commandIndex: index })
     }
     if (block.toRecorders) {

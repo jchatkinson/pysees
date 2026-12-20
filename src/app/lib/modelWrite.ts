@@ -203,9 +203,10 @@ export function deleteTimeSeriesCascade(model: Model, tsId: number): Model {
 }
 
 export function deleteEntity(model: Model, kind: ModelDeletableKind, id: number): Model {
-  if (kind === 'node') return deleteNodeCascade(model, id)
-  if (kind === 'material') return deleteMaterialCascade(model, id)
-  if (kind === 'section') return deleteSectionCascade(model, id)
+  if (kind === 'node') return withoutDanglingLoads(deleteNodeCascade(model, id), model)
+  if (kind === 'material') return withoutDanglingLoads(deleteMaterialCascade(model, id), model)
+  if (kind === 'section') return withoutDanglingLoads(deleteSectionCascade(model, id), model)
+  if (kind === 'element') return withoutDanglingLoads({ ...model, elements: new Map([...model.elements].filter(([k]) => k !== id)) }, model)
   if (kind === 'timeSeries') return deleteTimeSeriesCascade(model, id)
   const map = mapFor(model, kind)
   const next = new Map(map as Map<number, unknown>)
@@ -217,6 +218,25 @@ export function deleteEntity(model: Model, kind: ModelDeletableKind, id: number)
     if (patterns.length || model.massSource.exclude?.length || model.massSource.lateralOnly) out.massSource = { ...model.massSource, patterns }; else delete out.massSource
   }
   return out
+}
+
+/** The loads of `next` that pointed at a node or element `prev` had and `next` does not, removed (an element load keeps its other elements). */
+function withoutDanglingLoads(next: Model, prev: Model): Model {
+  const gone = (map: 'nodes' | 'elements', id: unknown) => prev[map].has(Number(id)) && !next[map].has(Number(id))
+  let patterns: Map<number, PatternEntity> | null = null
+  for (const p of next.patterns.values()) {
+    const children = p.children.flatMap((c): LoadAssignment[] => {
+      if ((c.kind === 'load' || c.kind === 'sp') && gone('nodes', c.args.nodeTag)) return []
+      if (c.kind === 'floorLoad' && gone('elements', c.args.floor)) return []
+      if (c.kind === 'eleLoad' && Array.isArray(c.args.eleTags) && c.args.eleTags.some((t) => gone('elements', t))) {
+        const tags = (c.args.eleTags as number[]).filter((t) => !gone('elements', t))
+        return tags.length ? [{ ...c, args: { ...c.args, eleTags: tags } }] : []
+      }
+      return [c]
+    })
+    if (children.length !== p.children.length || children.some((c, i) => c !== p.children[i])) (patterns ??= new Map(next.patterns)).set(p.id, { ...p, children })
+  }
+  return patterns ? { ...next, patterns } : next
 }
 
 /** Preview of what deleting an entity would also remove, for a confirmation dialog. */

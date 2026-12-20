@@ -3,7 +3,7 @@ import type { OpId, OutputOf, ParamsOf } from '@/app/lib/ops/registry'
 import type { OpResult, ProjectState, Selection } from '@/app/lib/ops/types'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
 import type { CaseInfo, RunLayout, StepFrame } from '@/app/lib/resultsStorage/stepFrames'
-import type { ModalStageResult } from '@/app/types/resultsStorage'
+import type { ModalStageResult, RecorderKind } from '@/app/types/resultsStorage'
 import type { RunOptions } from '@/app/lib/carapace/runOptions'
 
 /** A JSON Schema object, as MCP's `inputSchema` (draft 2020-12 subset). */
@@ -46,6 +46,8 @@ export interface RunResults {
   stageEnds?(stageIndex: number): Promise<{ initial: Float64Array; last: Float64Array } | null>
   /** Every step's pseudo-time and stage, and the values of these row indices (histories). */
   history(rowIndices: number[]): Promise<{ pseudoTime: Float64Array; stage: Uint16Array; data: Float64Array[] }>
+  /** Max |value| per kind and component label over samples first..last (inclusive), from the store's stage summaries. */
+  extents?(range: { first: number; last: number }, kinds: RecorderKind[]): Promise<Record<string, Record<string, number>>>
   /** Modal results: node tags of the mode shapes and each modal (or response spectrum) stage's modes. */
   modal(): Promise<{ nodeTags: number[]; stages: ModalStageResult[] }>
 }
@@ -64,7 +66,7 @@ export interface RunState {
 /** A view to show or capture: 3D, a story plan (level name or index) or a grid elevation (grid label). */
 export interface ViewSpec { view?: '3d' | 'plan' | 'elevation'; level?: string | number; grid?: string; target?: { nodes: number[]; elements: number[] } }
 /** A result drawn on a capture. */
-export interface ResultSpec { type: 'deformed' | 'axial' | 'shear' | 'moment' | 'torsion' | 'contour' | 'mode' | 'reactions'; case?: string; step?: number; mode?: number; component?: string; combo?: string }
+export interface ResultSpec { type: 'deformed' | 'axial' | 'shear' | 'moment' | 'torsion' | 'contour' | 'mode' | 'reactions'; case?: string; step?: number; mode?: number; component?: string; combo?: string; scale?: number }
 
 /** What tools act on: the tab's store, or an in-memory project in tests. Every model change goes through `op` (the registry), so the user's
  * undo, selection and validation rules apply. */
@@ -95,6 +97,12 @@ export interface Host {
   screenshot(view: ViewSpec, result: ResultSpec | null, size: number): Promise<ToolImage | null>
   /** Selects and frames objects in the user's viewport. */
   show(target: { nodes: number[]; elements: number[] }): void
+  /** PDF underlays (browser only): stores a PDF's bytes in this browser and gives its hash and page sizes in points; a page's text
+   * with each run's position in page points (origin bottom left, as the underlay's placement takes them). */
+  pdf?: {
+    store(bytes: ArrayBuffer, name: string): Promise<{ hash: string; pages: [number, number][] }>
+    text(hash: string, page: number): Promise<{ size: [number, number]; items: { str: string; x: number; y: number; h: number }[] } | null>
+  }
   /** Reads a file under the companion's root (ground motions); null when there is no companion. */
   readFile?(path: string): Promise<string | null>
   /** Writes a file under the companion's root (reports, exports); the path written, or null without a companion. */

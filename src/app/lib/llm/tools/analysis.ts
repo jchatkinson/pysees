@@ -2,6 +2,8 @@ import type { AnalysisCommand } from '@/app/types/analysisCommands'
 import type { Model } from '@/app/types/model'
 import { ANALYSIS_BLOCKS } from '@/app/lib/analysisBlocks'
 import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
+import { carapaceWasmSync } from '@/app/lib/carapace/wasm'
+import { runErrorText } from '@/app/lib/carapace/runError'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { exportScript } from '@/app/lib/exportScript'
@@ -40,6 +42,12 @@ export function lint(model: Model, h: Host): string[] {
   for (const e of model.elements.values()) for (const n of e.nodes) used.add(n)
   for (const c of model.mpConstraints.values()) for (const v of Object.values(c.args)) (Array.isArray(v) ? v : [v]).forEach((x) => typeof x === 'number' && used.add(x))
   const free = [...model.nodes.keys()].filter((id) => !used.has(id) && !model.fixes.has(id))
+  // A property that is text or NaN (a unit string stored raw) makes every run diverge.
+  const bad = (args: Record<string, unknown>) => Object.entries(args).filter(([, v]) => (typeof v === 'number' && !Number.isFinite(v)) || (typeof v === 'string' && /^\s*-?\d/.test(v))).map(([k]) => k)
+  for (const [kind, map] of [['element', model.elements], ['material', model.materials], ['section', model.sections]] as const) {
+    const hits = [...map.values()].flatMap((e) => { const b = bad(e.args as Record<string, unknown>); return b.length ? [`${e.id} (${b.join(', ')})`] : [] })
+    if (hits.length) out.push(`${hits.length} ${kind}(s) have args that are not numbers: ${hits.slice(0, 8).join('; ')}. Give numbers in model units.`)
+  }
   if (free.length) out.push(`${free.length} node(s) belong to no element, support or constraint: ${free.slice(0, 10).join(', ')}${free.length > 10 ? ', ...' : ''}. A free node makes the stiffness singular.`)
   const zero = [...model.elements.values()].filter((e) => e.nodes.length === 2 && (() => { const [a, b] = e.nodes.map((n) => model.nodes.get(n)?.coords); return a && b && Math.hypot(...a.map((v, i) => v - (b[i] ?? 0))) === 0 && !/^zeroLength/.test(e.eleType) })())
   if (zero.length) out.push(`${zero.length} member(s) have zero length: ${zero.slice(0, 10).map((e) => e.id).join(', ')}.`)
@@ -51,7 +59,7 @@ export function lint(model: Model, h: Host): string[] {
   const plain = [...model.patterns.values()].filter((p) => p.patternType === 'Plain' && p.children.length)
   const gravityAll = blocks.some((b) => (b.blockId === 'run-gravity-analysis' || b.blockId === 'run-pushover-analysis') && !(b.params.patterns as number[] | undefined)?.length)
   const unused = plain.filter((p) => !listed.has(p.id))
-  if (unused.length && !gravityAll) out.push(`Pattern(s) ${unused.map((p) => p.id).join(', ')} have loads but no analysis block uses them.`)
+  if (unused.length && !gravityAll) out.push(`Pattern(s) ${unused.map((p) => p.id).join(', ')} are listed by no analysis block: OpenSees and Carapace apply them in the first static stage, if there is one.`)
   if (blocks.some((b) => b.blockId === 'run-eigen-analysis' || b.blockId === 'run-earthquake-analysis' || b.blockId === 'run-response-spectrum') && !model.masses.size && !model.massSource)
     out.push('A modal or dynamic block runs but the model has no nodal masses or mass source (element mass, if any, is the only mass).')
   return out
@@ -101,7 +109,7 @@ export const ANALYSIS_TOOLS: AnyTool[] = [
   },
   {
     name: 'check', readOnly: true,
-    description: 'Compile the model and analysis without running: Carapace errors and warnings (unsupported elements, materials, missing sections), plus model lint (free nodes, zero-length members, no supports, unused patterns, no mass for a modal run, no recorder). Fix errors before run.',
+    description: 'Compile the model and analysis and have Carapace read it, without running: errors and warnings (unsupported elements, materials, missing sections), plus model lint (free nodes, zero-length members, no supports, unused patterns, no mass for a modal run, no recorder). Fix errors before run.',
     input: S.obj({}),
     run: (_a, h) => {
       const { model, analysis } = h.project()
@@ -109,9 +117,14 @@ export const ANALYSIS_TOOLS: AnyTool[] = [
       const c = compileInputV1(model, analysis)
       const am = withAnalysisModel(model)
       const stages = c.input?.sequence.stages ?? []
+      const errors = c.diagnostics.filter((d) => d.severity === 'error').map((d) => d.message)
+      // What Carapace itself refuses when it reads the model (constraints, masses, element data), short of running it.
+      if (c.input) {
+        try { carapaceWasmSync().decodeInput(c.input).free() } catch (e) { errors.push(`Carapace refuses the model: ${runErrorText(e, c.nodeTags)}`) }
+      }
       return { data: {
-        ok: !c.diagnostics.some((d) => d.severity === 'error'),
-        errors: c.diagnostics.filter((d) => d.severity === 'error').map((d) => d.message).slice(0, 30),
+        ok: !errors.length,
+        errors: errors.slice(0, 30),
         warnings: c.diagnostics.filter((d) => d.severity !== 'error').map((d) => d.message).slice(0, 30),
         lint: lint(model, h),
         analysisModel: { nodes: am.model.nodes.size, elements: am.model.elements.size },
@@ -150,7 +163,13 @@ export const ANALYSIS_TOOLS: AnyTool[] = [
   {
     name: 'cancel',
     description: 'Cancel the run in progress; the steps it finished are kept.',
-    input: S.obj({}), run: (_a, h) => { h.cancelRun(); return { data: runOut(h.runState()) } },
+    input: S.obj({}), run: async (_a, h) => {
+      if (!['running', 'compiling'].includes(h.runState().status)) return { data: { ...runOut(h.runState()), note: 'No run in progress.' } }
+      h.cancelRun()
+      // The run stops at its next chunk boundary; wait for it briefly so the reply says how it ended.
+      const s = await h.waitRun(5000)
+      return { data: { ...runOut(s), ...(s.status === 'running' ? { note: 'Cancelling: the run stops at its next chunk; run_status shows when.' } : {}) } }
+    },
   },
   {
     name: 'export_script', readOnly: true,

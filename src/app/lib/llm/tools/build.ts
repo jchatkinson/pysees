@@ -1,6 +1,6 @@
 import type { ModelWrite } from '@/app/lib/modelWrite'
 import type { BaseUnits } from '@/app/lib/units/units'
-import { parseBaseUnits } from '@/app/lib/units/units'
+import { CATEGORY_IDS, makeUnitContext, parseBaseUnits } from '@/app/lib/units/units'
 import { parsePython } from '@/app/lib/scriptImport/python'
 import { parseTcl } from '@/app/lib/scriptImport/tcl'
 import { Builder } from '@/app/lib/scriptImport/build'
@@ -9,6 +9,12 @@ import { importScript } from '@/app/lib/scriptImport'
 import { initParamsOf } from '@/app/lib/project/open'
 import { deriveProperties, type DrawTemplate } from '@/app/lib/editor/properties'
 import { gridTemplate } from '@/app/lib/gridTemplate'
+import { memberFrame } from '@/app/lib/memberFrame'
+import { supportDofs } from '@/app/lib/editor/draw'
+import { areaArgs, areaLoops } from '@/app/lib/areas'
+import type { Model } from '@/app/types/model'
+import { QTY_RULES } from '@/app/lib/units/quantities'
+import type { Category } from '@/app/lib/units/units'
 import { levelIndex, POINT_SCHEMA, S, TARGET_SCHEMA, fail, point, qty, resolveTarget, targetNodes, unitsOf } from '../args'
 import type { OpResult, EntityRef } from '@/app/lib/ops/types'
 import type { Host, ToolOut, AnyTool, Args } from '../types'
@@ -21,16 +27,19 @@ import { PRECAST_WALL_DEFAULTS } from '@/app/lib/precastWall'
 /** An op's result as a tool's: an error when it applied nothing, else its message, refs and warnings. */
 export function opOut(r: OpResult<unknown>, extra: Record<string, unknown> = {}): ToolOut {
   const errors = (r.diagnostics ?? []).filter((d) => d.severity === 'error')
-  if (errors.length) return { error: errors.map((d) => d.message).join(' ') }
+  // The ops speak to someone selecting in the viewport; a tool's target is its selection.
+  if (errors.length) return { error: errors.map((d) => d.message.replace(/^Select (.+?) first/, 'The target has no $1')).join(' ') }
   const warnings = (r.diagnostics ?? []).filter((d) => d.severity === 'warning').map((d) => d.message)
   const created = groupRefs(r.refs?.created ?? [])
   return { data: { ...(r.message ? { message: r.message } : {}), ...(Object.keys(created).length ? { created } : {}), ...(warnings.length ? { warnings } : {}), ...extra } }
 }
 const groupRefs = (refs: EntityRef[]) => {
   const out: Record<string, number[]> = {}
-  for (const r of refs) if ('id' in r) (out[`${r.kind}s`] ??= []).push(r.id)
+  for (const r of refs) if ('id' in r) (out[pluralKey(r.kind)] ??= []).push(r.id)
   return out
 }
+
+const r9 = (v: number) => (Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(9)))
 
 /** Asks before replacing a project that has content. */
 async function replaceOk(h: Host, what: string): Promise<void> {
@@ -41,19 +50,20 @@ async function replaceOk(h: Host, what: string): Promise<void> {
 const UNITS_SCHEMA = S.obj({ length: S.str(undefined, ['mm', 'cm', 'm', 'in', 'ft']), force: S.str(undefined, ['N', 'kN', 'MN', 'lbf', 'kip']), time: S.str(undefined, ['s']) }, ['length', 'force'])
 const unitsArg = (v: unknown): BaseUnits | undefined => (v ? parseBaseUnits({ time: 's', ...(v as object) }) ?? fail('units: length one of mm, cm, m, in, ft; force one of N, kN, MN, lbf, kip.') : undefined)
 
-const TEMPLATES: Record<string, { about: string; params?: Record<string, unknown> }> = {
-  frame: { about: '2D moment frame', params: { stories: 3, storyH: 3, bays: 2, bayW: 5, eleType: 'elasticBeamColumn', base: 'fixed' } },
-  frame3d: { about: '3D frame on a story-bay grid', params: { stories: 3, storyH: 3, baysX: 2, bayX: 5, baysY: 2, bayY: 5 } },
-  cantilever: { about: '2D column of n elements', params: { n: 10, h: 5, eleType: 'elasticBeamColumn' } },
-  beam: { about: 'continuous beam with spans and overhangs', params: BEAM_DEFAULTS as unknown as Record<string, unknown> },
-  bracedFrame: { about: 'concentrically (kind cbf) or eccentrically (ebf) braced frame', params: CBF_DEFAULTS as unknown as Record<string, unknown> },
-  plate: { about: 'cantilever shell plate', params: { nx: 8, ny: 4, lx: 4, ly: 2, h: 0.2 } },
-  tower: { about: 'flat-slab tower with frame and meshed slabs', params: TOWER_DEFAULTS as unknown as Record<string, unknown> },
-  wallFooting: { about: 'shear wall on a footing on soil springs', params: WALL_FOOTING_DEFAULTS as unknown as Record<string, unknown> },
-  precastWall: { about: 'precast concrete wall panels with connectors', params: PRECAST_WALL_DEFAULTS as unknown as Record<string, unknown> },
-  flatPlate: { about: 'one-storey flat plate' }, irregularSlab: { about: 'irregular slab on columns (kip, ft)' }, matFoundation: { about: 'mat foundation on soil springs' },
-  spreadFootings: { about: 'spread footings' }, coreFooting: { about: 'core wall footing' }, strapFooting: { about: 'strap footing' }, precastFrame: { about: 'precast frame' },
-  momentCurvature: { about: 'fiber section moment-curvature' }, studBuilding: { about: 'light-frame stud wall building (mm, N)' }, studTests: { about: 'stud wall load path tests' },
+const TEMPLATES: Record<string, { about: string; units?: string; params?: Record<string, unknown> }> = {
+  frame: { about: '2D moment frame', units: 'storyH, bayW in m', params: { stories: 3, storyH: 3, bays: 2, bayW: 5, eleType: 'elasticBeamColumn', base: 'fixed' } },
+  frame3d: { about: '3D frame on a story-bay grid', units: 'storyH, bayX, bayY in m', params: { stories: 3, storyH: 3, baysX: 2, bayX: 5, baysY: 2, bayY: 5 } },
+  cantilever: { about: '2D column of n elements', units: 'h in m', params: { n: 10, h: 5, eleType: 'elasticBeamColumn' } },
+  beam: { about: 'continuous beam with spans and overhangs', units: 'spans, overhangs, pointAt in m; E in GPa; I in 10⁶ mm⁴; A in mm²; dead, live in kN/m; point in kN', params: BEAM_DEFAULTS as unknown as Record<string, unknown> },
+  bracedFrame: { about: 'concentrically (kind cbf) or eccentrically (ebf) braced frame', units: 'storyH, bayW, linkLength in m; braceArea in mm²; drift in % of the height', params: CBF_DEFAULTS as unknown as Record<string, unknown> },
+  plate: { about: 'cantilever shell plate', units: 'lx, ly, h in m', params: { nx: 8, ny: 4, lx: 4, ly: 2, h: 0.2 } },
+  tower: { about: 'flat-slab tower with frame and meshed slabs', units: 'storyH, bayX, bayY in m; mesh: shells per bay side', params: TOWER_DEFAULTS as unknown as Record<string, unknown> },
+  wallFooting: { about: 'shear wall on a footing on soil springs', units: 'lengths in m; ks in MN/m³; dead, live in kN/m; lateral in kN', params: WALL_FOOTING_DEFAULTS as unknown as Record<string, unknown> },
+  precastWall: { about: 'precast concrete wall panels with connectors', units: 'N and m throughout (Kv, Ka in N/m; Fy in N; weights in N)', params: PRECAST_WALL_DEFAULTS as unknown as Record<string, unknown> },
+  flatPlate: { about: 'one-storey flat plate, 3 × 3 bays of 7 m (N, m)' }, irregularSlab: { about: 'irregular slab on columns (kip, ft)' }, matFoundation: { about: 'mat foundation on soil springs (N, m)' },
+  spreadFootings: { about: 'spread footings (N, m)' }, coreFooting: { about: 'core wall footing (N, m)' }, strapFooting: { about: 'strap footing (N, m)' }, precastFrame: { about: 'precast frame (N, m)' },
+  momentCurvature: { about: 'fiber section moment-curvature (N, m)' }, studBuilding: { about: 'light-frame stud wall building (mm, N)' }, studTests: { about: 'stud wall load path tests (mm, N)' },
+  rowhouse: { about: 'BC rowhouse: a three-storey light-frame stud wall building with joist floors (mm, N); its drawing set is not loaded from here' },
 }
 
 /** OpenSeesPy text with `ops.` added where a model command is written bare. */
@@ -69,7 +79,49 @@ function templateFor(h: Host, a: { property?: string; type?: string; args?: Reco
   }
   if (!a.type) fail('Give property (an existing frame property) or type and args.')
   const type = { elasticbeamcolumn: 'ElasticBeamColumn', elastictimoshenkobeam: 'ElasticTimoshenkoBeamColumn', elastictimoshenkobeamcolumn: 'ElasticTimoshenkoBeamColumn', dispbeamcolumn: 'DispBeamColumn', truss: 'Truss', forcebeamcolumn: 'ForceBeamColumn' }[a.type!.toLowerCase()] ?? a.type!
-  return { eleType: type, args: { ...(a.args ?? {}) } }
+  return { eleType: type, args: elementArgs(m, type, a.args ?? {}) }
+}
+
+/** Element args from a tool: numbers in model units, or strings with a unit (by the element's quantity rules); each a finite number. */
+function elementArgs(m: Model, eleType: string, raw: Record<string, unknown>): Record<string, number> {
+  const rules = QTY_RULES[`element/${eleType}`] ?? {}
+  return Object.fromEntries(Object.entries(raw).map(([k, v]) => {
+    const cat = rules[k] as Category | undefined
+    if (typeof v === 'string' && cat) return [k, qty(m, v, cat, `args.${k}`)]
+    const n = typeof v === 'number' ? v : NaN
+    return Number.isFinite(n) ? [k, n] : fail(`args.${k}: expected a number${cat ? ` or a ${cat} with a unit` : ''}, got ${JSON.stringify(v)}.`)
+  }))
+}
+
+/** A member's local axes (x along it, y and z across) in global coordinates, rounded. */
+function frameOf(m: Model, id: number) {
+  const e = m.elements.get(id), ndm = (m.config?.ndm ?? 3) as 2 | 3
+  if (!e || e.nodes.length !== 2) return null
+  const [a, b] = e.nodes.map((n) => m.nodes.get(n)?.coords)
+  return a && b ? memberFrame(a, b, ndm, m.geomTransfs.get(Number(e.args.transfTag))?.args.vecxz) : null
+}
+const round3 = (v: number[]) => v.map((x) => (Math.abs(x) < 5e-4 ? 0 : Number(x.toFixed(3))))
+
+/** An area object's unit normal by its outline's winding (Newell). */
+function areaNormal(m: Model, id: number): number[] {
+  const pts = (m.elements.get(id)?.nodes ?? []).map((n) => m.nodes.get(n)?.coords ?? [0, 0, 0])
+  const n = [0, 0, 0]
+  pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; n[0] += (p[1] - q[1]) * (p[2] + q[2]); n[1] += (p[2] - q[2]) * (p[0] + q[0]); n[2] += (p[0] - q[0]) * (p[1] + q[1]) })
+  const l = Math.hypot(...n) || 1
+  return n.map((x) => x / l)
+}
+
+/** The local axes of members, grouped where they agree, with what each axis means for bending (a reply to drawing). */
+export function localAxes(m: Model, ids: number[]) {
+  const groups = new Map<string, { members: number[]; x: number[]; y: number[]; z: number[] }>()
+  for (const id of ids) {
+    const f = frameOf(m, id)
+    if (!f) continue
+    const k = JSON.stringify([round3(f.x), round3(f.y), round3(f.z)])
+    const g = groups.get(k) ?? { members: [], x: round3(f.x), y: round3(f.y), z: round3(f.z) }
+    g.members.push(id); groups.set(k, g)
+  }
+  return [...groups.values()]
 }
 
 export const BUILD_TOOLS: AnyTool[] = [
@@ -85,7 +137,7 @@ export const BUILD_TOOLS: AnyTool[] = [
   },
   {
     name: 'apply_template', destructive: true,
-    description: `Replace the open model with a starter model. Without name, lists templates and their parameters. Names: ${Object.keys(TEMPLATES).join(', ')}.`,
+    description: `Replace the open model with a starter model. Without name, lists templates, their parameters and the units those are in (each template sets the model's units). Names: ${Object.keys(TEMPLATES).join(', ')}.`,
     input: S.obj({ name: S.str('Template name'), params: { type: 'object', description: 'Parameters (missing ones take the defaults templates() lists)' } }),
     run: async (a: { name?: string; params?: Record<string, unknown> }, h) => {
       if (!a.name) return { data: { templates: TEMPLATES } }
@@ -102,7 +154,11 @@ export const BUILD_TOOLS: AnyTool[] = [
     run: async (a: { script: string; language?: 'py' | 'tcl'; units?: unknown }, h) => {
       const r = importScript(a.language === 'tcl' ? a.script : withOps(a.script), a.language === 'tcl' ? 'model.tcl' : 'model.py')
       const errors = r.diagnostics.filter((d) => d.severity === 'error')
-      if (!r.writes.length) return { error: `Nothing to import. ${errors.map((d) => `line ${d.line}: ${d.message}`).join(' ')}` }
+      const list = (ds: typeof errors) => ds.slice(0, 20).map((d) => `line ${d.line}: ${d.message}`).join(' ')
+      if (!r.writes.length) return { error: `Nothing to import. ${list(errors)}` }
+      // A script whose model mostly failed to read must not replace the open model.
+      if (!r.writes.some((w) => w.kind === 'node') || !r.writes.some((w) => w.kind === 'element')) return { error: `The script gave no ${r.writes.some((w) => w.kind === 'node') ? 'elements' : 'nodes'}, so nothing was replaced. ${list(errors)}` }
+      if (errors.length && !(await h.confirm(`The agent wants to import a script with ${errors.length} line(s) that could not be read (they would be left out), replacing the open model. Allow?`))) fail(`The user declined. Lines that could not be read: ${list(errors)}`)
       await replaceOk(h, 'import a script')
       const out = opOut(h.op('project.init', { ...initParamsOf(r), ...(a.units ? { units: unitsArg(a.units) } : {}) }), { counts: r.counts })
       return { ...out, data: { ...(out.data as object), diagnostics: r.diagnostics.slice(0, 40).map((d) => `${d.severity}${d.line ? ` line ${d.line}` : ''}: ${d.message}`) } }
@@ -110,23 +166,41 @@ export const BUILD_TOOLS: AnyTool[] = [
   },
   {
     name: 'define',
-    description: 'Add OpenSeesPy model commands to the open model, one per line: uniaxialMaterial, nDMaterial, section (then fiber / patch / layer lines), geomTransf, beamIntegration, timeSeries, pattern (then load / eleLoad / sp lines), node, fix, mass, element, equalDOF, rigidDiaphragm, rigidLink. Numbers are in model units. The whole call is refused if any line has an error.',
+    description: 'Add OpenSeesPy model commands to the open model, one per line: uniaxialMaterial, nDMaterial, section (then fiber / patch / layer lines), geomTransf, beamIntegration, timeSeries, pattern (then load / eleLoad / sp lines), node, fix, mass, element, equalDOF, rigidDiaphragm, rigidLink. Numbers are in model units; a quoted quantity with a unit (\'200 GPa\', "12 ft") is converted. The whole call is refused if any line has an error.',
     input: S.obj({ script: S.str('OpenSeesPy lines, e.g. ops.uniaxialMaterial(\'Steel02\', 1, 350e3, 200e6, 0.01, 18, 0.925, 0.15)'), pattern: S.int('Add load lines to this existing pattern'), language: S.str('py (default) or tcl', ['py', 'tcl']) }, ['script']),
     run: (a: { script: string; pattern?: number; language?: 'py' | 'tcl' }, h) => {
       const model = h.project().model
       if (!model.config) fail('No model yet: new_model or apply_template first.')
       const parsed = a.language === 'tcl' ? parseTcl(a.script) : parsePython(withOps(a.script))
+      // Quantities written as strings with a unit ('200 GPa', "12 ft"): converted to model units by the unit's dimension.
+      const converted: string[] = [], u = makeUnitContext(model.config!.units)
+      for (const call of parsed.calls) call.args = call.args.map((v) => {
+        if (typeof v !== 'string' || !/^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*[A-Za-zµ°'"]/i.test(v)) return v
+        if (!model.config!.units) { parsed.diagnostics.push({ severity: 'error', message: `"${v}": this model has no units, give plain numbers.`, line: call.line }); return v }
+        for (const cat of CATEGORY_IDS) { const n = u.parse(cat, v); if (n !== null) { converted.push(`${v} → ${Number(n.toPrecision(12))} (${cat})`); return n } }
+        parsed.diagnostics.push({ severity: 'error', message: `"${v}" is not a quantity with a known unit.`, line: call.line })
+        return v
+      })
       const b = new Builder(model.config!.ndm as 2 | 3, model.config!.ndf)
       b.model = model
       if (a.pattern !== undefined) { if (!model.patterns.has(a.pattern)) fail(`No pattern ${a.pattern}.`); b.pattern = a.pattern }
       for (const call of parsed.calls) { if (call.fn.toLowerCase() === 'model') { b.note('error', 'model() cannot change the open model\'s dimensions; use new_model.', call.line); continue } b.run(call) }
       b.finish()
       const notes = [...parsed.diagnostics, ...b.diagnostics]
+      // Loads, masses and supports must name nodes that exist (as elements must).
+      const nodes = new Set([...model.nodes.keys(), ...b.writes.flatMap((w) => (w.kind === 'node' ? [w.entity.id] : []))])
+      const missing = new Set<number>()
+      for (const w of b.writes) {
+        if ((w.kind === 'mass' || w.kind === 'fix') && !nodes.has(w.entity.nodeId)) missing.add(w.entity.nodeId)
+        const kids = w.kind === 'pattern' ? w.entity.children : w.kind === 'patternChild' ? [w.child] : []
+        for (const c of kids) if ((c.kind === 'load' || c.kind === 'sp') && !nodes.has(Number(c.args.nodeTag))) missing.add(Number(c.args.nodeTag))
+      }
+      if (missing.size) notes.push({ severity: 'error', message: `no node ${[...missing].slice(0, 10).join(', ')} (loads, masses and supports need existing nodes)`, line: 0 })
       const errors = notes.filter((d) => d.severity === 'error')
-      if (errors.length) return { error: errors.map((d) => `line ${d.line}: ${d.message}`).join(' ') + ' Nothing was applied.' }
+      if (errors.length) return { error: errors.map((d) => `${d.line ? `line ${d.line}: ` : ''}${d.message}`).join(' ') + ' Nothing was applied.' }
       if (!b.writes.length) return { error: 'No model commands found (write ops.<command>(...), one per line).' }
       const r = h.op('entity.write', { writes: b.writes, label: 'Define' })
-      return opOut(r, { written: summarize(b.writes), ...(notes.length ? { notes: notes.slice(0, 30).map((d) => `${d.severity} line ${d.line}: ${d.message}`) } : {}) })
+      return opOut(r, { written: summarize(b.writes), ...(converted.length ? { converted: converted.slice(0, 30) } : {}), ...(notes.length ? { notes: notes.slice(0, 30).map((d) => `${d.severity} line ${d.line}: ${d.message}`) } : {}) })
     },
   },
   {
@@ -167,7 +241,10 @@ export const BUILD_TOOLS: AnyTool[] = [
         created.push(...(r.output ?? []))
         if (!r.output?.length && r.message) warnings.push(`members[${i}]: ${r.message}`)
       }
-      return { data: { elements: created, ...(warnings.length ? { warnings } : {}) } }
+      const ndm = h.project().model.config?.ndm ?? 3
+      return { data: { elements: created, localAxes: localAxes(h.project().model, created), axesNote: ndm === 3
+        ? 'Iy resists bending about local y (deflection along local z); Iz about local z. Beams get local z vertical (up), so their gravity bending uses Iy: give the strong-axis I as Iy. Member loads wy, wz act along local y, z; or give loads global: [0, 0, -w] for gravity.'
+        : 'Local y is x turned 90° counter-clockwise: up for a beam drawn left to right, down for one drawn right to left. Member loads wy act along local y; or give loads global: [0, -w] for gravity.', ...(warnings.length ? { warnings } : {}) } }
     },
   },
   {
@@ -194,8 +271,8 @@ export const BUILD_TOOLS: AnyTool[] = [
   },
   {
     name: 'assign',
-    description: 'Assign to a target: support (preset fixed | pinned | roller, or dofs [1..ndf] fixed), unsupport, property (a frame property to members), releases (end moment releases on elastic members: z and y codes 0 none, 1 end i, 2 end j, 3 both), offsets (rigid end zones: auto from the joints, or lengthI/lengthJ), rigidDiaphragm / flexibleDiaphragm / noDiaphragm (nodes of a floor), frameMesh (split members at intersections or a max length), nodeSpring (a spring to ground: k, dir x|y|z, linear|compression).',
-    input: S.obj({ what: S.str('What to assign', ['support', 'unsupport', 'property', 'releases', 'offsets', 'rigidDiaphragm', 'flexibleDiaphragm', 'noDiaphragm', 'frameMesh', 'nodeSpring']), target: TARGET_SCHEMA, preset: S.str('support preset', ['fixed', 'pinned', 'roller']), dofs: S.arr(S.int()), property: S.str('frame property name or key'), z: S.int('release code about local z'), y: S.int('release code about local y'), mode: S.str('offsets: auto | length | none', ['auto', 'length', 'none']), factor: S.num('offsets: rigid fraction (auto)'), lengthI: S.qty('offset at end i'), lengthJ: S.qty('offset at end j'), ga: S.qty('flexible diaphragm shear stiffness G·t'), chordEa: S.qty('chord EA'), interiorEa: S.qty('interior EA'), maxLength: S.qty('frameMesh max length'), atIntersections: S.bool(), k: S.qty('spring stiffness'), dir: S.str(undefined, ['x', 'y', 'z']), behavior: S.str(undefined, ['linear', 'compression']) }, ['what', 'target']),
+    description: 'Assign to a target: support (preset fixed | pinned | roller, or dofs [1..ndf] fixed), edgeSupport (area objects: fix every mesh node along their outline edges on the line from–to, e.g. a wall\'s base; the corners alone are model nodes, so support on an area fixes only them), unsupport (with from–to on areas: remove edge supports), property (a frame property to members), propertyArgs (change element args of the target members, e.g. { property: "..." } as target and args { Iy: 1.2e-4, E: "200 GPa" }), releases (end moment releases on elastic members: z and y codes 0 none, 1 end i, 2 end j, 3 both), offsets (rigid end zones: auto from the joints, or lengthI/lengthJ), rigidDiaphragm / flexibleDiaphragm / noDiaphragm (nodes of a floor), frameMesh (split members at intersections or a max length), nodeSpring (a spring to ground: k, dir x|y|z, linear|compression).',
+    input: S.obj({ what: S.str('What to assign', ['support', 'edgeSupport', 'unsupport', 'property', 'propertyArgs', 'releases', 'offsets', 'rigidDiaphragm', 'flexibleDiaphragm', 'noDiaphragm', 'frameMesh', 'nodeSpring']), target: TARGET_SCHEMA, preset: S.str('support preset', ['fixed', 'pinned', 'roller']), dofs: S.arr(S.int()), property: S.str('frame property name or key'), z: S.int('release code about local z'), y: S.int('release code about local y'), mode: S.str('offsets: auto | length | none', ['auto', 'length', 'none']), factor: S.num('offsets: rigid fraction (auto)'), lengthI: S.qty('offset at end i'), lengthJ: S.qty('offset at end j'), ga: S.qty('flexible diaphragm shear stiffness G·t'), chordEa: S.qty('chord EA'), interiorEa: S.qty('interior EA'), maxLength: S.qty('frameMesh max length'), atIntersections: S.bool(), k: S.qty('spring stiffness'), dir: S.str(undefined, ['x', 'y', 'z']), behavior: S.str(undefined, ['linear', 'compression']), from: POINT_SCHEMA, to: POINT_SCHEMA, args: { type: 'object', description: 'propertyArgs: element args to change, numbers in model units or strings with units' } }, ['what', 'target']),
     run: (a: Args, h) => {
       const p = h.project(), m = p.model, sel = resolveTarget(p, h.selection().scene, a.target)
       const nodes = targetNodes(m, sel), elements = sel.elements, ndf = m.config?.ndf ?? 6
@@ -209,16 +286,51 @@ export const BUILD_TOOLS: AnyTool[] = [
             return opOut(h.op('entity.write', { writes, label: 'Supports' }), { nodes: nodes.length })
           }
           return opOut(h.op('assign.support', { nodes, preset: a.preset ?? 'fixed' }), { nodes: nodes.length })
-        case 'unsupport': return opOut(h.op('support.remove', { nodes }))
+        case 'edgeSupport': case 'unsupport': {
+          if (a.what === 'unsupport' && a.from === undefined) return opOut(h.op('support.remove', { nodes }))
+          const areas = elements.filter((id) => m.elements.get(id)?.eleType === 'area')
+          if (!areas.length) fail('edgeSupport: the target has no area objects.')
+          const A = point(p, a.from ?? fail('Give from and to: the line the supported edges lie on.'), 'from'), B = point(p, a.to ?? fail('Give to.'), 'to')
+          const dofs = a.what === 'unsupport' ? [] : a.dofs ? (a.dofs as number[]).filter((d) => d >= 1 && d <= ndf) : supportDofs(a.preset ?? 'fixed', (m.config?.ndm ?? 3) as 2 | 3, ndf)
+          const tol = 1e-6 * Math.max(1, Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]))
+          const on = (c: number[]) => { const ab = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], ap = [c[0] - A[0], c[1] - A[1], (c[2] ?? 0) - A[2]], l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2, t = (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / l2; return t > -1e-9 && t < 1 + 1e-9 && Math.hypot(ap[0] - t * ab[0], ap[1] - t * ab[1], ap[2] - t * ab[2]) <= tol }
+          const rows: { area: number; edges: number[] }[] = []
+          for (const id of areas) {
+            const e = m.elements.get(id)!, outline = areaLoops(e)[0], cs = outline.map((n) => m.nodes.get(n)!.coords)
+            const edges = outline.map((_, k) => k).filter((k) => on(cs[k]) && on(cs[(k + 1) % outline.length]))
+            if (!edges.length) continue
+            const kept = (areaArgs(e.args).edgeSupports ?? []).filter((x) => !edges.includes(x.edge))
+            const r = h.op('area.update', { id, args: { edgeSupports: [...kept, ...(dofs.length ? edges.map((edge) => ({ edge, dofs })) : [])] } })
+            if (r.diagnostics?.some((d) => d.severity === 'error')) return opOut(r)
+            rows.push({ area: id, edges })
+          }
+          if (!rows.length) fail('No outline edge of the target areas lies on that line.')
+          return { data: { message: `${a.what === 'unsupport' ? 'Removed edge supports' : `Edge support (dofs ${dofs.join(', ')})`} on ${rows.reduce((n, x) => n + x.edges.length, 0)} edge(s); applied to every mesh node along them when the model runs.`, areas: rows } }
+        }
         case 'property': {
           const props = deriveProperties(m), want = String(a.property ?? '').toLowerCase()
           const prop = props.find((x) => x.key === a.property) ?? props.find((x) => x.name.toLowerCase() === want) ?? fail(`No frame property "${a.property}".`)
           return opOut(h.op('assign.property', { elements, property: prop.key }))
         }
+        case 'propertyArgs': {
+          const els = elements.map((id) => m.elements.get(id)!).filter((e) => e.nodes.length === 2 && !e.eleType.startsWith('zeroLength'))
+          if (!els.length) fail('The target has no members.')
+          const keys = Object.keys(a.args ?? fail('Give args.'))
+          const writes: ModelWrite[] = els.map((e) => {
+            const bad = keys.filter((k) => !(k in e.args))
+            if (bad.length) fail(`Member ${e.id} (${e.eleType}) has no ${bad.join(', ')}; its args: ${Object.keys(e.args).filter((k) => typeof e.args[k] === 'number').join(', ')}.`)
+            return { kind: 'element', entity: { ...e, args: { ...e.args, ...elementArgs(m, e.eleType, a.args) } } }
+          })
+          return opOut(h.op('entity.write', { writes, label: 'Member properties' }), { members: els.length })
+        }
         case 'releases': return opOut(h.op('assign.releases', { elements, z: a.z ?? 0, ...(a.y !== undefined ? { y: a.y } : {}) }))
         case 'offsets': return opOut(h.op('assign.offsets', { elements, mode: a.mode ?? 'auto', ...(a.factor !== undefined ? { factor: a.factor } : {}), ...(a.lengthI !== undefined ? { lengthI: qty(m, a.lengthI, 'length', 'lengthI') } : {}), ...(a.lengthJ !== undefined ? { lengthJ: qty(m, a.lengthJ, 'length', 'lengthJ') } : {}) }))
         case 'rigidDiaphragm': return opOut(h.op('diaphragm.rigid', { nodes }))
-        case 'flexibleDiaphragm': return opOut(h.op('diaphragm.flexible', { nodes, ga: qty(m, a.ga, 'forcePerLength', 'ga'), chordEa: qty(m, a.chordEa, 'force', 'chordEa'), interiorEa: qty(m, a.interiorEa ?? a.chordEa, 'force', 'interiorEa') }))
+        case 'flexibleDiaphragm': {
+          const miss = (['ga', 'chordEa'] as const).filter((k) => a[k] === undefined)
+          if (miss.length) fail(`flexibleDiaphragm needs ${miss.join(' and ')}: ga, the sheathing's shear stiffness per length (G·t, force/length); chordEa, the axial stiffness EA of the boundary chords (force); interiorEa (optional, default chordEa) for interior grid lines.`)
+          return opOut(h.op('diaphragm.flexible', { nodes, ga: qty(m, a.ga, 'forcePerLength', 'ga'), chordEa: qty(m, a.chordEa, 'force', 'chordEa'), interiorEa: qty(m, a.interiorEa ?? a.chordEa, 'force', 'interiorEa') }))
+        }
         case 'noDiaphragm': return opOut(h.op('diaphragm.remove', { nodes }))
         case 'frameMesh': return opOut(h.op('assign.frameMesh', { elements, atIntersections: a.atIntersections ?? true, ...(a.maxLength !== undefined ? { maxLength: qty(m, a.maxLength, 'length', 'maxLength') } : {}) }))
         case 'nodeSpring': return opOut(h.op('assign.nodeSpring', { nodes, k: qty(m, a.k, 'forcePerLength', 'k'), dir: a.dir ?? 'z', behavior: a.behavior ?? 'linear' }))
@@ -228,8 +340,8 @@ export const BUILD_TOOLS: AnyTool[] = [
   },
   {
     name: 'loads',
-    description: 'Loads in a pattern: nodal (values per DOF: forces then moments) on target nodes; member (uniform wy, wz, wx along local axes, force per length) on target members; pressure on area objects (force per area, along the area normal; replaces its pressure in that pattern); remove (by index from list loads). Patterns are made with define (ops.timeSeries + ops.pattern).',
-    input: S.obj({ action: S.str(undefined, ['nodal', 'member', 'pressure', 'remove']), pattern: S.int('Pattern id'), target: TARGET_SCHEMA, values: S.arr(S.qty('force or moment'), 'nodal: one per DOF'), wy: S.qty('member load along local y'), wz: S.qty('member load along local z'), wx: S.qty('member load along the axis'), pressure: S.qty('area pressure'), index: S.int('remove: the load index') }, ['action', 'pattern']),
+    description: 'Loads in a pattern: nodal (values per DOF: forces then moments) on target nodes; member (uniform force per length: global [wx, wy, wz] in global axes, e.g. [0, 0, -10] for gravity in 3D or [0, -10] in 2D, turned into each member\'s local components; or wy, wz, wx along local axes) on target members; pressure on area objects (force per area, positive pushes down on a horizontal area and along +normal otherwise, see guide areas; replaces its pressure in that pattern); remove (by index from list loads). Patterns are made with define (ops.timeSeries + ops.pattern).',
+    input: S.obj({ action: S.str(undefined, ['nodal', 'member', 'pressure', 'remove']), pattern: S.int('Pattern id'), target: TARGET_SCHEMA, values: S.arr(S.qty('force or moment'), 'nodal: one per DOF'), wy: S.qty('member load along local y'), wz: S.qty('member load along local z'), wx: S.qty('member load along the axis'), global: S.arr(S.qty('member load per length along a global axis'), 'member: the load in global axes [wx, wy, wz] (2D: [wx, wy]) instead of local wy, wz, wx'), pressure: S.qty('area pressure'), index: S.int('remove: the load index') }, ['action', 'pattern']),
     run: (a: Args, h) => {
       const p = h.project(), m = p.model, ndm = m.config?.ndm ?? 3, ndf = m.config?.ndf ?? 6
       if (!m.patterns.has(a.pattern)) fail(`No pattern ${a.pattern}; define one: ops.timeSeries('Linear', 1) then ops.pattern('Plain', 1, 1).`)
@@ -238,15 +350,38 @@ export const BUILD_TOOLS: AnyTool[] = [
         case 'nodal': {
           const vals = (a.values as unknown[] ?? fail('values: one per DOF.')).map((v, i) => qty(m, v, i < ndm ? 'force' : 'moment', `values[${i}]`))
           if (vals.length !== ndf) fail(`values: ${ndf} numbers (one per DOF).`)
-          return opOut(h.op('assign.nodalLoad', { pattern: a.pattern, nodes: targetNodes(m, sel()), values: vals }))
+          // Nodes at one point (a wall's top station and the floor's node there) take the load once: the lowest id.
+          const all = targetNodes(m, sel()), seen = new Map<string, number>(), tol = 1e-6
+          for (const id of all) { const c = m.nodes.get(id)?.coords ?? []; const k = c.map((v) => Math.round(v / tol)).join(','); if (!seen.has(k) || id < seen.get(k)!) seen.set(k, id) }
+          const nodes = [...seen.values()].sort((x, y) => x - y), skipped = all.filter((id) => !nodes.includes(id))
+          return opOut(h.op('assign.nodalLoad', { pattern: a.pattern, nodes, values: vals }), skipped.length ? { coincident: `Node${skipped.length > 1 ? 's' : ''} ${skipped.slice(0, 10).join(', ')} share a point with a loaded node and got no load (one load per point).` } : {})
         }
-        case 'member': return opOut(h.op('assign.memberLoad', { pattern: a.pattern, elements: sel().elements, w: { wy: a.wy === undefined ? 0 : qty(m, a.wy, 'forcePerLength', 'wy'), wz: a.wz === undefined ? 0 : qty(m, a.wz, 'forcePerLength', 'wz'), wx: a.wx === undefined ? 0 : qty(m, a.wx, 'forcePerLength', 'wx') } }))
+        case 'member': {
+          const els = sel().elements.filter((id) => m.elements.get(id)?.nodes.length === 2)
+          if (!els.length) fail('The target has no members.')
+          if (!a.global) return opOut(h.op('assign.memberLoad', { pattern: a.pattern, elements: els, w: { wy: a.wy === undefined ? 0 : qty(m, a.wy, 'forcePerLength', 'wy'), wz: a.wz === undefined ? 0 : qty(m, a.wz, 'forcePerLength', 'wz'), wx: a.wx === undefined ? 0 : qty(m, a.wx, 'forcePerLength', 'wx') } }))
+          const g = (a.global as unknown[]).map((v, i) => qty(m, v, 'forcePerLength', `global[${i}]`))
+          if (g.length !== ndm) fail(`global: ${ndm} components.`)
+          const dot = (u: number[]) => u.reduce((s2, x, i) => s2 + x * (g[i] ?? 0), 0)
+          // Members whose axes give the same local load share one eleLoad.
+          const byW = new Map<string, number[]>()
+          for (const id of els) { const f = frameOf(m, id) ?? fail(`Member ${id} has no length.`); const w = { wx: r9(dot(f.x)), wy: r9(dot(f.y)), wz: ndm === 3 ? r9(dot(f.z)) : 0 }; const k = JSON.stringify(w); byW.set(k, [...(byW.get(k) ?? []), id]) }
+          for (const [k, ids] of byW) { const r = h.op('assign.memberLoad', { pattern: a.pattern, elements: ids, w: JSON.parse(k) }); if (r.diagnostics?.some((d) => d.severity === 'error')) return opOut(r) }
+          return { data: { message: `Loaded ${els.length} member${els.length > 1 ? 's' : ''}.`, local: [...byW].map(([k, ids]) => ({ members: ids.length, ...JSON.parse(k) })) } }
+        }
         case 'pressure': {
           const areas = sel().elements.filter((id) => m.elements.get(id)?.eleType === 'area')
           if (!areas.length) fail('The target has no area objects.')
-          const pr = qty(m, a.pressure, 'stress', 'pressure')
-          for (const id of areas) { const r = h.op('area.update', { id, args: {}, pressures: { [a.pattern]: pr } }); if (r.diagnostics?.some((d) => d.severity === 'error')) return opOut(r) }
-          return { data: { areas, pressure: pr } }
+          const pr = qty(m, a.pressure, 'stress', 'pressure'), rows: { area: number; normal: number[]; acts: string }[] = []
+          for (const id of areas) {
+            // A stored pressure acts along the outline's normal (right-hand rule). Positive pushes down on a horizontal area, whichever way it was drawn.
+            const n = areaNormal(m, id), flat = Math.abs(n[2]) > 0.7, stored = flat ? -Math.sign(n[2]) * pr : pr
+            const r = h.op('area.update', { id, args: {}, pressures: { [a.pattern]: stored } })
+            if (r.diagnostics?.some((d) => d.severity === 'error')) return opOut(r)
+            const dir = n.map((x) => x * Math.sign(stored))
+            rows.push({ area: id, normal: round3(n), acts: pr ? `along ${round3(dir).join(', ')}${flat ? (pr > 0 ? ' (down)' : ' (up)') : ''}` : 'removed' })
+          }
+          return { data: { pressure: pr, areas: rows } }
         }
         case 'remove': return opOut(h.op('load.unassign', { pattern: a.pattern, index: a.index ?? fail('remove: give index.') }))
       }
@@ -291,11 +426,11 @@ export const BUILD_TOOLS: AnyTool[] = [
   {
     name: 'mass_source',
     description: 'Mass from loads: each listed pattern\'s gravity loads × factor ÷ g, added at the nodes when the model runs (lateralOnly: horizontal directions only). null clears it.',
-    input: S.obj({ patterns: S.arr(S.obj({ id: S.int(), factor: S.num() }, ['id', 'factor'])), g: S.qty('gravity acceleration'), lateralOnly: S.bool(), clear: S.bool() }),
+    input: S.obj({ patterns: S.arr(S.obj({ id: S.int(), factor: S.num() }, ['id', 'factor'])), g: S.qty('gravity acceleration (default 9.80665 m/s² in the model\'s units)'), lateralOnly: S.bool(), clear: S.bool() }),
     run: (a: { patterns?: { id: number; factor: number }[]; g?: unknown; lateralOnly?: boolean; clear?: boolean }, h) => {
       const m = h.project().model
       if (a.clear) return opOut(h.op('massSource.set', { massSource: null }))
-      return opOut(h.op('massSource.set', { massSource: { patterns: a.patterns ?? fail('Give patterns.'), g: qty(m, a.g ?? fail('Give g (e.g. "9.81 m/s^2").'), 'acceleration', 'g'), lateralOnly: a.lateralOnly ?? false } }))
+      return opOut(h.op('massSource.set', { massSource: { patterns: a.patterns ?? fail('Give patterns.'), g: a.g !== undefined ? qty(m, a.g, 'acceleration', 'g') : m.config?.units ? qty(m, '9.80665 m/s^2', 'acceleration', 'g') : fail('This model has no units: give g in its units.'), lateralOnly: a.lateralOnly ?? false } }))
     },
   },
   {
@@ -306,13 +441,16 @@ export const BUILD_TOOLS: AnyTool[] = [
   },
 ]
 
+/** The plural of an entity kind as a reply key: nodes, masses, fixes, timeSeries. */
+const pluralKey = (k: string) => (k.endsWith('Series') ? k : /(s|x|ch|sh)$/.test(k) ? `${k}es` : `${k}s`)
+
 function summarize(writes: ModelWrite[]): Record<string, number[] | number> {
   const out: Record<string, number[]> = {}, children: Record<string, number> = {}
   for (const w of writes) {
     if (w.kind === 'sectionChild' || w.kind === 'patternChild') { children[w.kind === 'sectionChild' ? 'fibersPatchesLayers' : 'loads'] = (children[w.kind === 'sectionChild' ? 'fibersPatchesLayers' : 'loads'] ?? 0) + 1; continue }
     const e = w.entity as { id?: number; nodeId?: number }
     const id = e.id ?? e.nodeId
-    if (id !== undefined) (out[`${w.kind}s`] ??= []).push(id)
+    if (id !== undefined) (out[pluralKey(w.kind)] ??= []).push(id)
   }
   return { ...out, ...children }
 }

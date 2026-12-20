@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import type { AgentLink } from './companion.ts'
 import { NO_TAB } from './companion.ts'
 import { PROTOCOL_VERSION, type AgentCallResult, type AgentMessage, type AgentTool } from '../../src/app/lib/companion/protocol.ts'
@@ -48,6 +48,13 @@ async function withFiles(name: string, args: Record<string, unknown>, call: (arg
     try {
       if ((await stat(path)).size > MAX_READ) return errorText(`${path} is larger than 50 MB.`)
       args = { ...args, text: await readFile(path, 'utf8') }
+    } catch (e) { return errorText(`Could not read ${path}: ${(e as NodeJS.ErrnoException).code ?? e}`) }
+  }
+  if (name === 'underlay' && args.action === 'add' && typeof args.file === 'string') {
+    const path = expand(args.file)
+    try {
+      if ((await stat(path)).size > MAX_READ) return errorText(`${path} is larger than 50 MB.`)
+      args = { ...args, data: (await readFile(path)).toString('base64'), fileName: basename(path) }
     } catch (e) { return errorText(`Could not read ${path}: ${(e as NodeJS.ErrnoException).code ?? e}`) }
   }
   const saveTo = typeof args.saveTo === 'string' ? expand(args.saveTo) : null
