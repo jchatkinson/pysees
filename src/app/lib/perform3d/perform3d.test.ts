@@ -56,6 +56,15 @@ describe('Perform-3D echo parser', () => {
 describe('Perform-3D import', () => {
   const r = importPerform(echo, [analysis])
   const model = r.model
+  it('puts I22 (about axis 2, local y) in Iy and I33 (about axis 3: a beam\'s vertical bending) in Iz', () => {
+    // The echo's elastic sections: Axis-2 and Axis-3 inertias are the 4th and 5th numbers of the row under "Shr Area".
+    const ratios = [...echo.matchAll(/Shr Area\s*\n\s*\n.*\n\s+(\S+)\s+(\S+)\s+(\S+)/g)].map((m) => Number(m[2]) / Number(m[3]))
+    expect(ratios.some((x) => Math.abs(x - 1) > 0.1)).toBe(true) // an unsymmetric section, so a swap shows
+    const beams = [...model.elements.values()].filter((e) => /^Elastic/.test(e.eleType))
+    expect(beams.length).toBeGreaterThan(0)
+    for (const e of beams) expect(ratios.some((x) => Math.abs(Number(e.args.Iy) / Number(e.args.Iz) - x) < 1e-6 * x), `element ${e.id}`).toBe(true)
+  })
+
   it('builds the model', () => {
     expect(r.language).toBe('perform3d')
     expect(r.units).toEqual({ force: 'kip', length: 'in', time: 's' })

@@ -356,13 +356,15 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
     })
   }
 
-  /** One elastic segment: a Timoshenko beam when it has shear areas, else an Euler–Bernoulli beam. P-delta groups add geometric stiffness. */
+  /** One elastic segment: a Timoshenko beam when it has shear areas, else an Euler–Bernoulli beam. P-delta groups add geometric stiffness.
+   * Perform names inertias by the axis they are about (I22 about axis 2, I33 about axis 3) and axis 2 is OpenSees' local y, so I22 is
+   * `Iy` and I33 (bending in the 1–2 plane, a beam's vertical bending) is `Iz`; shear areas go along their axis (As2 is `Avy`). */
   function member(group: number, f: FrameElement, a: number, b: number, s: ElasticSegment, vecxz: number, pDelta: number) {
     if (s.as2 > 0 && s.as3 > 0) {
-      element(group, f.no, ['ElasticTimoshenkoBeam', a, b, s.e, s.g, s.a, s.j, s.i3, s.i2, s.as2, s.as3, vecxz, ...(pDelta ? ['-geomNonlinear'] : [])], f.line)
+      element(group, f.no, ['ElasticTimoshenkoBeam', a, b, s.e, s.g, s.a, s.j, s.i2, s.i3, s.as2, s.as3, vecxz, ...(pDelta ? ['-geomNonlinear'] : [])], f.line)
     } else {
       if (pDelta) notes.add('info', 'P-delta on frame segments without shear areas is not applied (needs a PDelta transformation per member).', f.line)
-      element(group, f.no, ['elasticBeamColumn', a, b, s.a, s.e, s.g, s.j, s.i3, s.i2, vecxz], f.line)
+      element(group, f.no, ['elasticBeamColumn', a, b, s.a, s.e, s.g, s.j, s.i2, s.i3, vecxz], f.line)
     }
   }
 
@@ -409,7 +411,7 @@ export function buildPerform(m: P3dModel, opts: PerformBuildOptions = {}): Perfo
     const c = comp(p.type, p.no)
     if (!c) return notes.add('error', `${p.type} ${p.no} not found.`, f.line)
     const shear = p.type === 'VH1A'
-    const stiff = ({ l, seg: s }: { l: number; seg: ElasticSegment }) => shear ? 1 / (l ** 3 / (12 * s.e * s.i2) + (s.as2 > 0 ? l / (s.g * s.as2) : 0)) : (4 * s.e * s.i2) / l
+    const stiff = ({ l, seg: s }: { l: number; seg: ElasticSegment }) => shear ? 1 / (l ** 3 / (12 * s.e * s.i3) + (s.as2 > 0 ? l / (s.g * s.as2) : 0)) : (4 * s.e * s.i3) / l // the 1–2 plane: I33
     const penalty = 100 * Math.min(...adjacent.map(stiff))
     const key = `${p.type}${p.no}:${round(penalty)}`
     let mat = materialTags.get(key)
