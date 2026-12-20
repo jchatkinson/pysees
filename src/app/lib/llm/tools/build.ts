@@ -11,7 +11,7 @@ import { deriveProperties, type DrawTemplate } from '@/app/lib/editor/properties
 import { gridTemplate } from '@/app/lib/gridTemplate'
 import { levelIndex, POINT_SCHEMA, S, TARGET_SCHEMA, fail, point, qty, resolveTarget, targetNodes, unitsOf } from '../args'
 import type { OpResult, EntityRef } from '@/app/lib/ops/types'
-import type { Host, ToolDef, ToolOut } from '../types'
+import type { Host, ToolOut, AnyTool, Args } from '../types'
 import { BEAM_DEFAULTS } from '@/app/lib/beamTemplate'
 import { CBF_DEFAULTS } from '@/app/lib/bracedFrame'
 import { TOWER_DEFAULTS } from '@/app/lib/templates'
@@ -72,7 +72,7 @@ function templateFor(h: Host, a: { property?: string; type?: string; args?: Reco
   return { eleType: type, args: { ...(a.args ?? {}) } }
 }
 
-export const BUILD_TOOLS: ToolDef<any>[] = [
+export const BUILD_TOOLS: AnyTool[] = [
   {
     name: 'new_model', destructive: true,
     description: 'Start an empty model (replaces the open one; the user is asked first if it has content). 3D models are Z-up with 6 DOF per node; 2D have 3.',
@@ -196,7 +196,7 @@ export const BUILD_TOOLS: ToolDef<any>[] = [
     name: 'assign',
     description: 'Assign to a target: support (preset fixed | pinned | roller, or dofs [1..ndf] fixed), unsupport, property (a frame property to members), releases (end moment releases on elastic members: z and y codes 0 none, 1 end i, 2 end j, 3 both), offsets (rigid end zones: auto from the joints, or lengthI/lengthJ), rigidDiaphragm / flexibleDiaphragm / noDiaphragm (nodes of a floor), frameMesh (split members at intersections or a max length), nodeSpring (a spring to ground: k, dir x|y|z, linear|compression).',
     input: S.obj({ what: S.str('What to assign', ['support', 'unsupport', 'property', 'releases', 'offsets', 'rigidDiaphragm', 'flexibleDiaphragm', 'noDiaphragm', 'frameMesh', 'nodeSpring']), target: TARGET_SCHEMA, preset: S.str('support preset', ['fixed', 'pinned', 'roller']), dofs: S.arr(S.int()), property: S.str('frame property name or key'), z: S.int('release code about local z'), y: S.int('release code about local y'), mode: S.str('offsets: auto | length | none', ['auto', 'length', 'none']), factor: S.num('offsets: rigid fraction (auto)'), lengthI: S.qty('offset at end i'), lengthJ: S.qty('offset at end j'), ga: S.qty('flexible diaphragm shear stiffness G·t'), chordEa: S.qty('chord EA'), interiorEa: S.qty('interior EA'), maxLength: S.qty('frameMesh max length'), atIntersections: S.bool(), k: S.qty('spring stiffness'), dir: S.str(undefined, ['x', 'y', 'z']), behavior: S.str(undefined, ['linear', 'compression']) }, ['what', 'target']),
-    run: (a: Record<string, any>, h) => {
+    run: (a: Args, h) => {
       const p = h.project(), m = p.model, sel = resolveTarget(p, h.selection().scene, a.target)
       const nodes = targetNodes(m, sel), elements = sel.elements, ndf = m.config?.ndf ?? 6
       const need = (ok: boolean, msg: string) => { if (!ok) fail(msg) }
@@ -230,7 +230,7 @@ export const BUILD_TOOLS: ToolDef<any>[] = [
     name: 'loads',
     description: 'Loads in a pattern: nodal (values per DOF: forces then moments) on target nodes; member (uniform wy, wz, wx along local axes, force per length) on target members; pressure on area objects (force per area, along the area normal; replaces its pressure in that pattern); remove (by index from list loads). Patterns are made with define (ops.timeSeries + ops.pattern).',
     input: S.obj({ action: S.str(undefined, ['nodal', 'member', 'pressure', 'remove']), pattern: S.int('Pattern id'), target: TARGET_SCHEMA, values: S.arr(S.qty('force or moment'), 'nodal: one per DOF'), wy: S.qty('member load along local y'), wz: S.qty('member load along local z'), wx: S.qty('member load along the axis'), pressure: S.qty('area pressure'), index: S.int('remove: the load index') }, ['action', 'pattern']),
-    run: (a: Record<string, any>, h) => {
+    run: (a: Args, h) => {
       const p = h.project(), m = p.model, ndm = m.config?.ndm ?? 3, ndf = m.config?.ndf ?? 6
       if (!m.patterns.has(a.pattern)) fail(`No pattern ${a.pattern}; define one: ops.timeSeries('Linear', 1) then ops.pattern('Plain', 1, 1).`)
       const sel = () => resolveTarget(p, h.selection().scene, a.target ?? fail('Give a target.'))
@@ -257,7 +257,7 @@ export const BUILD_TOOLS: ToolDef<any>[] = [
     name: 'edit',
     description: 'Geometry edits on a target: move (offset), copy (offset and count, or onto levels), mirror (axis x|y|z through coordinate at), divide (members into n), merge (coincident nodes), explode (areas into shells), toArea (shells into an area), delete.',
     input: S.obj({ action: S.str(undefined, ['move', 'copy', 'mirror', 'divide', 'merge', 'explode', 'toArea', 'delete']), target: TARGET_SCHEMA, offset: S.arr(S.qty('offset')), count: S.int(), levels: S.arr(S.str(), 'copy onto these levels'), axis: S.str(undefined, ['x', 'y', 'z']), at: S.qty('mirror plane coordinate'), n: S.int('divide into n') }, ['action']),
-    run: (a: Record<string, any>, h) => {
+    run: (a: Args, h) => {
       const p = h.project(), m = p.model
       const sel = a.target ? resolveTarget(p, h.selection().scene, a.target) : { nodes: [], elements: [] }
       const off = () => { const o = (a.offset as unknown[] ?? fail('Give offset.')).map((v, i) => qty(m, v, 'length', `offset[${i}]`)); return [o[0] ?? 0, o[1] ?? 0, o[2] ?? 0] as [number, number, number] }

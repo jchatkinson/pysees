@@ -1,6 +1,6 @@
 import { S, fail, qty, unitsOf } from '../args'
 import { BUILD_TOOLS } from './build'
-import type { ToolDef } from '../types'
+import type { AnyTool, Args } from '../types'
 
 /** A record's accelerations and step: PEER .AT2 (NPTS / DT header), two columns (time, value) or a list of values. */
 export function parseMotion(text: string, dt?: number): { values: number[]; dt: number; format: string } {
@@ -23,12 +23,12 @@ export function parseMotion(text: string, dt?: number): { values: number[]; dt: 
   return { values, dt: dt ?? fail('A plain list of values needs dt.'), format: 'values' }
 }
 
-export const MOTION_TOOLS: ToolDef<any>[] = [
+export const MOTION_TOOLS: AnyTool[] = [
   {
     name: 'ground_motion',
     description: 'A ground motion record as a Path time series, for run-earthquake-analysis: from file (a path on the user\'s computer, read by the MCP server: PEER .AT2, two columns time and value, or a list of values with dt) or values. Values in g (default) are converted to the model\'s acceleration units; scale multiplies them.',
     input: S.obj({ file: S.str('Path of the record on the user\'s computer'), values: S.arr(S.num()), text: S.str('The record\'s text (the MCP server fills this from file)'), dt: S.qty('time step'), units: S.str('Units of the values', ['g', 'model']), scale: S.num(), tag: S.int('Time series tag (default the next free)') }),
-    run: async (a: Record<string, any>, h) => {
+    run: async (a: Args, h) => {
       const m = h.project().model
       if (a.file && a.text === undefined) fail('Files are read by the MCP server (pysees-mcp); give values or text here.')
       const rec = a.text !== undefined ? parseMotion(a.text, a.dt === undefined ? undefined : qty(m, a.dt, 'time', 'dt')) : a.values ? { values: a.values as number[], dt: qty(m, a.dt ?? fail('Give dt.'), 'time', 'dt'), format: 'values' } : fail('Give file, text or values.')

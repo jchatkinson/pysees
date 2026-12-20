@@ -14,7 +14,11 @@ export interface ToolImage { data: string; mimeType: string }
 /** What a tool returns: JSON data for the model, optional images, and an error when nothing was applied. */
 export interface ToolOut { data?: unknown; images?: ToolImage[]; error?: string }
 
-export interface ToolDef<A = Record<string, unknown>> {
+/** A tool's arguments: JSON from the model, checked by the tool itself (`args.ts`), so read loosely. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Args = Record<string, any>
+
+export interface ToolDef<A = Args> {
   name: string
   /** For the tool list; the first sentence is what clients show. */
   description: string
@@ -25,6 +29,10 @@ export interface ToolDef<A = Record<string, unknown>> {
   destructive?: boolean
   run: (args: A, host: Host) => ToolOut | Promise<ToolOut>
 }
+
+/** A list of tools, each with its own argument type. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyTool = ToolDef<any>
 
 /** One run's results, read the way the results views read them (a `StepFrameSource`, or a test's store reader). */
 export interface RunResults {

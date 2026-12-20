@@ -9,7 +9,7 @@ import { argDefaults, missingArgs } from '../schemaDoc'
 import { S, fail, unitsOf } from '../args'
 import { opOut } from './build'
 import { resultsState } from './model'
-import type { Host, RunEngine, RunState, ToolDef } from '../types'
+import type { Host, RunEngine, RunState, AnyTool } from '../types'
 
 const BLOCK_IDS = ANALYSIS_BLOCKS.map((b) => b.id)
 
@@ -60,7 +60,7 @@ export function lint(model: Model, h: Host): string[] {
 /** A run's state as tools report it. */
 export const runOut = (s: RunState) => ({ status: s.status, runId: s.runId, ...(s.engine ? { engine: s.engine } : {}), ...(s.progress ? { progress: s.progress } : {}), ...(s.error ? { error: s.error } : {}), ...(s.diagnostics?.length ? { diagnostics: s.diagnostics.slice(0, 20) } : {}) })
 
-export const ANALYSIS_TOOLS: ToolDef<any>[] = [
+export const ANALYSIS_TOOLS: AnyTool[] = [
   {
     name: 'analysis', readOnly: true,
     description: 'The analysis sequence: its blocks in order (with parameters, disabled ones marked) and the cases (stage ids) they produce, which results tools take as case.',

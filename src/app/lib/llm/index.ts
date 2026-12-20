@@ -1,5 +1,5 @@
 import { ArgError, unitsOf } from './args'
-import type { Host, JsonSchema, ToolDef, ToolOut } from './types'
+import type { Host, JsonSchema, ToolOut, AnyTool } from './types'
 import { MODEL_TOOLS } from './tools/model'
 import { BUILD_TOOLS } from './tools/build'
 import { ANALYSIS_TOOLS } from './tools/analysis'
@@ -9,7 +9,7 @@ import { WOOD_TOOLS } from './tools/wood'
 import { REPORT_TOOLS } from './tools/report'
 import { MOTION_TOOLS } from './tools/motion'
 
-export const TOOLS: ToolDef<any>[] = [...MODEL_TOOLS, ...BUILD_TOOLS, ...WOOD_TOOLS, ...MOTION_TOOLS, ...ANALYSIS_TOOLS, ...RESULTS_TOOLS, ...REPORT_TOOLS, ...VIEW_TOOLS]
+export const TOOLS: AnyTool[] = [...MODEL_TOOLS, ...BUILD_TOOLS, ...WOOD_TOOLS, ...MOTION_TOOLS, ...ANALYSIS_TOOLS, ...RESULTS_TOOLS, ...REPORT_TOOLS, ...VIEW_TOOLS]
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]))
 
 /** The tool list as MCP's `tools/list` gives it. */

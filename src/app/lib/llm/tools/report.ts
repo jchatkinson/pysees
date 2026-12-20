@@ -9,7 +9,7 @@ import { S, fail, r6, unitsOf } from '../args'
 import { opOut } from './build'
 import { frameAt, peaks, resultsOf } from './results'
 import { statusOf } from './model'
-import type { Host, ToolDef } from '../types'
+import type { Host, AnyTool, Args } from '../types'
 
 const LOAD_TYPES = ['D', 'L', 'S', 'W', 'E', '-']
 
@@ -27,7 +27,7 @@ function comboView(h: Host) {
 const cutRow = (c: SectionCut) => ({ id: c.id, name: c.name, kind: c.kind, ...(c.at !== undefined ? { at: c.at } : {}), ...(c.line ? { line: c.line } : {}), ...(c.elements ? { elements: c.elements.length } : {}) })
 
 /** A history channel from its short form. */
-function channel(v: Record<string, any>, name: string): Channel {
+function channel(v: Args, name: string): Channel {
   if (v.type === 'step' || v.type === 'time') return { type: v.type }
   if (v.cut !== undefined) return { type: 'cut', cut: v.cut, component: v.component as CutComponent, scale: v.scale ?? 1 }
   const kind = (v.kind ?? 'disp') as ResponseKind
@@ -38,12 +38,12 @@ function channel(v: Record<string, any>, name: string): Channel {
 
 const CHANNEL = { type: 'object', description: '{ type: "step" | "time" }, or a response: { kind: disp | vel | accel | reaction | force, component (dx, dy, dz, rx, Fx, Mz, Mzi, ...), node | element | nodes (summed) | elements, difference: true with two nodes (a - b), scale (e.g. -1, or 1/h for drift) }' }
 
-export const REPORT_TOOLS: ToolDef<any>[] = [
+export const REPORT_TOOLS: AnyTool[] = [
   {
     name: 'combos',
     description: 'Load combinations and envelopes over the static analysis cases (results tools then take combo: name). list; set (combos [{ name, factors: { caseId: factor } }], envelopes [{ name, combos: [names] }], replacing those of the same name); remove (names); caseTypes ({ caseId: D | L | S | W | E | - }); nbc2020 (generate NBC 2020 Table 4.1.3.2.-A combinations from the case types).',
     input: S.obj({ action: S.str(undefined, ['list', 'set', 'remove', 'caseTypes', 'nbc2020']), combos: S.arr(S.obj({ name: S.str(), factors: { type: 'object' } }, ['name', 'factors'])), envelopes: S.arr(S.obj({ name: S.str(), combos: S.arr(S.str()) }, ['name', 'combos'])), names: S.arr(S.str()), caseTypes: { type: 'object' } }, ['action']),
-    run: (a: Record<string, any>, h) => {
+    run: (a: Args, h) => {
       const set = h.project().report.comboSet, cases = comboView(h).cases.map((c) => c.id)
       const apply = (patch: Partial<ComboSet>) => { const r = h.op('combos.set', { patch }); return r.diagnostics?.some((d) => d.severity === 'error') ? opOut(r) : { data: comboView(h) } }
       switch (a.action) {
@@ -87,7 +87,7 @@ export const REPORT_TOOLS: ToolDef<any>[] = [
     name: 'section_cuts',
     description: 'Section cuts: resultant forces through a plane (story shears, wall or pier forces, diaphragm chord forces). list; set (cuts [{ name, kind: level | x | y | line, at (coordinate of the plane), line ([[x, y], ...] plan polyline), elements (only these) }], replacing those of the same name); remove (names); results (each cut\'s force and moment in global and local axes at a case and step or a combination).',
     input: S.obj({ action: S.str(undefined, ['list', 'set', 'remove', 'results']), cuts: S.arr(S.obj({ name: S.str(), kind: S.str(undefined, ['level', 'x', 'y', 'line']), at: S.qty('plane coordinate'), line: S.arr(S.arr(S.qty('coordinate'))), elements: S.arr(S.int()), shells: S.str(undefined, ['edges', 'interior']) }, ['name', 'kind'])), names: S.arr(S.str()), case: S.str(), step: S.int(), caseOnly: S.bool(), combo: S.str() }, ['action']),
-    run: async (a: Record<string, any>, h) => {
+    run: async (a: Args, h) => {
       const p = h.project(), cuts = p.report.sectionCuts, m = p.model
       const L = (v: unknown, n: string) => { const x = typeof v === 'number' ? v : Number(v); return Number.isFinite(x) ? x : fail(`${n}: a number in model units.`) }
       switch (a.action) {
@@ -95,7 +95,7 @@ export const REPORT_TOOLS: ToolDef<any>[] = [
         case 'set': {
           let next = Math.max(0, ...cuts.map((c) => c.id)) + 1
           const out = [...cuts]
-          for (const [i, c] of (a.cuts as Record<string, any>[]).entries()) {
+          for (const [i, c] of (a.cuts as Args[]).entries()) {
             if (c.kind !== 'line' && c.at === undefined) fail(`cuts[${i}]: give at.`)
             if (c.kind === 'line' && !(c.line?.length >= 2)) fail(`cuts[${i}]: give line with two or more points.`)
             const k = out.findIndex((x) => x.name === c.name)
@@ -124,9 +124,9 @@ export const REPORT_TOOLS: ToolDef<any>[] = [
     name: 'history',
     description: 'A response history over the run\'s steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to at most points rows. save: also save it as a plot in the project\'s report (Report tab), under this name.',
     input: S.obj({ y: S.arr(CHANNEL), x: CHANNEL, case: S.str('Only this case\'s steps'), points: S.int('Rows at most (default 200)'), save: S.str('Save as a plot with this name') }, ['y']),
-    run: async (a: Record<string, any>, h) => {
+    run: async (a: Args, h) => {
       const { res } = await resultsOf(h)
-      const ys = (a.y as Record<string, any>[]).map((c, i) => channel(c, `y[${i}]`)), x = a.x ? channel(a.x, 'x') : { type: 'step' as const }
+      const ys = (a.y as Args[]).map((c, i) => channel(c, `y[${i}]`)), x = a.x ? channel(a.x, 'x') : { type: 'step' as const }
       const resolve = (c: Channel, n: string): { cols: number[]; sign: number[]; scale: number } | null => {
         if (c.type !== 'response') { if (c.type === 'cut') fail(`${n}: cut channels are plotted in the app (save), not read here.`); return null }
         const map = res.layout.columns[c.kind]

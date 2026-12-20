@@ -7,7 +7,7 @@ import { ANALYSIS_BLOCKS } from '@/app/lib/analysisBlocks'
 import { GUIDE, GUIDE_TOPICS } from '../guide'
 import { describeArgs } from '../schemaDoc'
 import { S, TARGET_SCHEMA, fail, page, r6, resolveTarget, unitsOf } from '../args'
-import type { Host, ToolDef } from '../types'
+import type { Host, AnyTool } from '../types'
 
 /** Sum of nodal loads per DOF in a pattern. */
 function nodalTotals(model: Model, patternId: number): number[] {
@@ -40,7 +40,7 @@ const listRow = (model: Model, kind: string, x: unknown): unknown => {
   return x
 }
 
-export const MODEL_TOOLS: ToolDef<any>[] = [
+export const MODEL_TOOLS: AnyTool[] = [
   {
     name: 'status', readOnly: true,
     description: 'The open project: dimensions and units, entity counts, next free ids, levels and grids, analysis blocks, whether results are current or stale, and any run in progress. Call first.',

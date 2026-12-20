@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- JSON replies are read by path in assertions */
 import { describe, expect, it } from 'vitest'
 import { callTool, TOOLS, toolList } from './index'
 import { MemoryHost } from './memoryHost'

@@ -1,7 +1,7 @@
 import type { CaseInfo } from '@/app/lib/resultsStorage/stepFrames'
 import type { RecorderKind } from '@/app/types/resultsStorage'
 import { S, TARGET_SCHEMA, fail, page, r6, resolveTarget, targetNodes, unitsOf } from '../args'
-import type { Host, RunResults, ToolDef } from '../types'
+import type { Host, RunResults, AnyTool } from '../types'
 import type { ComboSet } from '@/app/types/combos'
 import { resolveComboPick } from '@/app/types/combos'
 import { pickRow } from '@/app/lib/resultsStorage/useResultFrame'
@@ -71,7 +71,7 @@ function sums(res: RunResults, row: Float64Array, kind: RecorderKind) {
 
 const where = (c: { c: CaseInfo; step: number; steps: number; pseudoTime: number; caseOnly: boolean }) => ({ case: c.c.stageId, kind: c.c.kind, step: c.step, steps: c.steps, [c.c.kind === 'transient' ? 'time' : 'loadFactor']: r6(c.pseudoTime), ...(c.caseOnly ? { caseOnly: true } : {}) })
 
-export const RESULTS_TOOLS: ToolDef<any>[] = [
+export const RESULTS_TOOLS: AnyTool[] = [
   {
     name: 'results_summary', readOnly: true,
     description: 'The run\'s cases, and for one case at a step (default the last case, last step): the largest displacement of each component and its node, the sum of reactions, and the largest member force of each component and its element. Modal cases: periods and mass ratios. Use first after a run.',

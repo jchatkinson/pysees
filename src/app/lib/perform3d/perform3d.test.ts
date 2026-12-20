@@ -143,7 +143,7 @@ describe('Perform-3D import', () => {
     expect(fw.nodeIds.slice(0, 4)).toEqual([1, 2, 3, 4].map(rowOf))
     expect(fw.shearStiffness).toEqual([9600, 9600])
     expect(fw.pDelta).toEqual([true, true])
-    const sec = fw.fiberSection[0], { sectionOffsets, y } = input!.fibers
+    const sec = fw.fiberSection[0], { sectionOffsets, y } = input!.fibers!
     expect(y.slice(sectionOffsets[sec], sectionOffsets[sec + 1])).toEqual([-25, -25, 25, 25])
   })
   it('saves and opens fiber walls, and warns in the script that OpenSees lacks them', () => {

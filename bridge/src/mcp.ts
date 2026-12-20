@@ -113,7 +113,7 @@ export function serveMcp(o: McpOptions): Promise<void> {
           })
         }
         case 'ping': return result(id, {})
-        case 'prompts/list': return result(id, { prompts: PROMPTS.map(({ text: _t, ...p }) => p) })
+        case 'prompts/list': return result(id, { prompts: PROMPTS.map((p) => ({ name: p.name, title: p.title, description: p.description, arguments: p.arguments })) })
         case 'prompts/get': {
           const p = PROMPTS.find((x) => x.name === m.params?.name)
           if (!p) return error(id, -32602, `No prompt ${String(m.params?.name)}`)

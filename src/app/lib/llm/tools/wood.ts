@@ -8,7 +8,7 @@ import { defaultFloor, defaultWall, wallTemplateFrom, type WallLumber } from '@/
 import type { Model } from '@/app/types/model'
 import { S, fail, levelIndex, point, qty, unitsOf } from '../args'
 import { opOut } from './build'
-import type { ToolDef } from '../types'
+import type { AnyTool, Args } from '../types'
 
 const PLAN_POINT = { description: 'A plan point: [x, y] (model units or strings with units) or { grid: ["A", "1"], offset?: [dx, dy] }' }
 const GRADE_KEYS = [...GRADES.map((g) => g.key), CUSTOM]
@@ -38,7 +38,7 @@ function wallOf(m: Model, id: number) {
   return e!
 }
 
-export const WOOD_TOOLS: ToolDef<any>[] = [
+export const WOOD_TOOLS: AnyTool[] = [
   {
     name: 'draw_walls',
     description: 'Stud walls (wood light frame, Carapace-only; OpenSees export approximates them as shells) along plan lines, each spanning the story below level. A wall type: like an existing wall, or the default (2x6 S-P-F at 16 in, 3-ply ends, double top plate, Ga 2 kN/mm, 15 kN/mm hold-downs) with any of these changed. copyTo repeats on other levels.',
@@ -51,7 +51,7 @@ export const WOOD_TOOLS: ToolDef<any>[] = [
       lumber: S.obj({ grade: S.str('Lumber grade', GRADE_KEYS), e: S.qty('E for a custom grade'), stud: S.str('Stud size', SIZE_KEYS), endPlies: S.int(), topPlies: S.int(), bottomPlies: S.int() }),
       copyTo: S.arr(S.str(), 'Other levels to repeat on'),
     }, ['level', 'walls']),
-    run: (a: Record<string, any>, h) => {
+    run: (a: Args, h) => {
       const p = h.project(), m = p.model
       if (m.config?.ndm !== 3) fail('Stud walls need a 3D model.')
       let t: StudWallTemplate | null
@@ -81,7 +81,7 @@ export const WOOD_TOOLS: ToolDef<any>[] = [
       x0: S.qty('opening left edge from the wall start'), width: S.qty('opening width'), head: S.qty('head height above the base'), sill: S.qty('window sill height'), door: S.bool(),
       header: S.str('Header size', SIZE_KEYS), headerPlies: S.int(), jackPlies: S.int(),
     }, ['wall', 'action']),
-    run: (a: Record<string, any>, h) => {
+    run: (a: Args, h) => {
       const m = h.project().model, e = wallOf(m, a.wall), w = studWallArgs(e.args)
       const l = w.layout, scale = lumberScale(m.config?.units, l.height), L = (v: unknown, n: string) => qty(m, v, 'length', n)
       const framing: WallFraming = w.framing ?? fail(`Wall ${a.wall} has no lumber framing: edit its openings in the wall card.`)
@@ -117,7 +117,7 @@ export const WOOD_TOOLS: ToolDef<any>[] = [
       joist: S.obj({ grade: S.str(undefined, GRADE_KEYS), size: S.str('Lumber size or I-joist key'), plies: S.int() }), continuity: S.str(undefined, ['simple', 'continuous']),
       subfloor: S.qty('subfloor thickness'), joists: S.str('static: reactions on rigid supports; elements: joist stiffness too', ['static', 'elements']), label: S.str(), copyTo: S.arr(S.str()),
     }, ['level', 'outlines']),
-    run: (a: Record<string, any>, h) => {
+    run: (a: Args, h) => {
       const p = h.project(), m = p.model
       if (m.config?.ndm !== 3) fail('Joist floors need a 3D model.')
       const base: JoistFloorArgs = a.like !== undefined ? (() => { const e = m.elements.get(a.like); if (!e || !isJoistFloor(e.eleType)) fail(`No joist floor ${a.like}.`); const { label: _l, ...rest } = joistFloorArgs(e!.args); void _l; return rest })() : defaultFloor(m.config?.units)

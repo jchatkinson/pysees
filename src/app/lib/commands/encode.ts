@@ -252,8 +252,8 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
     if (isFiberWall(e.eleType)) {
       // OpenSees has no FiberWall: written as MVLEM_3D (approximate, with its own shear material); a project keeps the panel as authored.
       const { calls: mv, warnings } = mvlemCalls(model, e, () => nextExtraMaterial++)
-      if (mv[1]) mv[1].comment = `WARNING: fiber wall ${e.id} is Carapace-only; written as MVLEM_3D, an approximation.${warnings.length ? ' ' + warnings.join(' ') : ''}`
-      const out = mv as Call[]
+      const out: Call[] = mv
+      if (out[1]) out[1].comment = `WARNING: fiber wall ${e.id} is Carapace-only; written as MVLEM_3D, an approximation.${warnings.length ? ' ' + warnings.join(' ') : ''}`
       calls.push(...(annotate ? generated({ kind: 'carapaceOnly', writes: [{ kind: 'element', entity: annotate.authored.elements.get(e.id) ?? e }] }, out) : out))
       continue
     }
