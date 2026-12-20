@@ -113,6 +113,16 @@ describe('MCP', () => {
     await m.end()
   })
 
+  it('answers requests that arrive just before stdin closes', async () => {
+    const input = new PassThrough(), output = new PassThrough()
+    let out = ''
+    output.setEncoding('utf8'); output.on('data', (s: string) => { out += s })
+    const served = serveMcp({ connect: (client) => remoteAgent(c.port, TOKEN, client), version: 't', pairUrl: 'http://pair', input, output })
+    input.end(['initialize', 'tools/list'].map((method, i) => JSON.stringify({ jsonrpc: '2.0', id: i + 1, method, params: { protocolVersion: '2025-06-18', clientInfo: { name: 'pipe' } } }) + '\n').join(''))
+    await served
+    expect(out.trim().split('\n').map((l) => JSON.parse(l).id).sort()).toEqual([1, 2])
+  })
+
   it('refuses an agent connection with a browser origin or a wrong token', async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${c.port}/agent`, { headers: { Origin: ORIGIN } } as never)
     await expect(new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = () => fail(new Error('refused')) })).rejects.toThrow('refused')

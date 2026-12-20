@@ -144,6 +144,7 @@ export function serveMcp(o: McpOptions): Promise<void> {
 
   return new Promise((done) => {
     let buf = ''
+    const pending = new Set<Promise<unknown>>()
     input.setEncoding?.('utf8')
     input.on('data', (chunk: string) => {
       buf += chunk
@@ -154,10 +155,11 @@ export function serveMcp(o: McpOptions): Promise<void> {
         let m: Rpc
         try { m = JSON.parse(line) } catch { error(null, -32700, 'Parse error'); continue }
         if (Array.isArray(m)) { error(null, -32600, 'Batches are not supported'); continue }
-        void handle(m)
+        const h = handle(m); pending.add(h); void h.finally(() => pending.delete(h))
       }
     })
-    const end = () => { void link?.then((l) => l.close(), () => {}); done() }
+    // Answer what was asked before stdin closed, then let go of the companion.
+    const end = () => { void Promise.allSettled([...pending]).then(() => link?.then((l) => l.close(), () => {})).finally(() => done()) }
     input.on('end', end)
     input.on('close', end)
   })
