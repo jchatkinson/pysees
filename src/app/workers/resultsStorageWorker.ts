@@ -124,7 +124,7 @@ async function handle(request: StorageRequest): Promise<StorageReply> {
     }
     case 'queryStageEnds': return { type: 'queryStageEndsResult', requestId, runId, ends: run ? await run.stageEnds(request.stageIndex) : null }
     case 'queryModal': return { type: 'queryModalResult', requestId, runId, ...(run ? await run.modal() : { nodeTags: [], stages: [] }) }
-    case 'queryJointDisplacements': return { type: 'queryJointDisplacementsResult', requestId, runId, ...(run ? await run.jointDisplacements(request.kind) : { recorders: [], rows: [] }) }
+    case 'queryJointDisplacements': return { type: 'queryJointDisplacementsResult', requestId, runId, ...(run ? await run.jointDisplacements(request.kind) : { recorders: [], rows: [], stepsShown: 0 }) }
   }
 }
 

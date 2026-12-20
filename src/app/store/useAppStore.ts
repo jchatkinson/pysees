@@ -18,7 +18,7 @@ import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carap
 import { deleteRun, getRunLayout, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
 import { companion, engineMismatch, isNative, nativeId, useCompanion } from '@/app/lib/companion/client'
 import { inputHash, runInfoFor } from '@/app/lib/resultsStore/runInfo'
-import type { ProgressRecord } from '@/app/lib/carapace/runProgress'
+import type { ProgressRecord, StagePlan } from '@/app/lib/carapace/runProgress'
 import { emptyProgress, nextProgress, stagePlan } from '@/app/lib/carapace/runProgress'
 import { serializeProject } from '@/app/lib/project/serialize'
 import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
@@ -164,6 +164,8 @@ export interface AppStore {
   runCarapace: () => Promise<void>
   /** Runs the model on the companion's native Carapace (`lib/companion`); the run goes on if the tab closes. */
   runNative: (options?: { threads?: number; precision?: 'f32' | 'f64' }) => Promise<void>
+  /** Follows a native run (its progress, then its results): one just started, or one from the run list (`plan` from the current model). */
+  followNativeRun: (runId: string, from?: { plan?: StagePlan[]; diagnostics?: CompileDiagnostic[] }) => void
   /** Stops following the native run on screen; it goes on in the companion (Results › Runs shows it). */
   detachNativeRun: () => void
   /** A companion is paired with a matching engine (mirrored from `useCompanion` so commands re-render). */
@@ -578,7 +580,28 @@ export const useAppStore = create<AppStore>((set, get) => {
     const hash = await inputHash(input)
     let project: string | null = null
     try { project = serializeProject(captureProject(get())) } catch { /* reopening with its project won't be offered */ }
-    set((s) => ({ carapaceRun: { status: 'running', diagnostics, result: null, error: null, progress: emptyProgress(stagePlan(input)), runId: id, engine: 'native' }, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
+    get().followNativeRun(runId, { plan: stagePlan(input), diagnostics })
+    const stop = () => detachNative?.()
+    try {
+      const info = runInfoFor(id, { ...compiled, input }, hash)
+      await companion.runStart({ runId, input, info, project, inputHash: hash, threads: options.threads ?? 0, precision: options.precision ?? 'f32' })
+    } catch (e) {
+      stop()
+      set({ carapaceRun: { status: 'error', diagnostics, result: null, error: e instanceof Error ? e.message : String(e), progress: null, runId: id, engine: 'native' } })
+    }
+  },
+
+  followNativeRun: (runId, from = {}) => {
+    const id = nativeId(runId)
+    detachNative?.()
+    const diagnostics = from.diagnostics ?? []
+    let plan = from.plan
+    if (!plan) {
+      // Following a run started earlier (from the run list): the stages come from the current model, which made it.
+      const { input } = compileInputV1(get().model, get().analysisHistory)
+      plan = input ? stagePlan(input) : []
+    }
+    set((s) => ({ carapaceRun: { status: 'running', diagnostics, result: null, error: null, progress: emptyProgress(plan), runId: id, engine: 'native' }, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
     const mine = () => get().carapaceRun.runId === id
     const unwatch = companion.watch(runId, (record) => set((s) => (mine() && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record as ProgressRecord) } } : {})))
     let unstatus = () => {}
@@ -601,13 +624,6 @@ export const useAppStore = create<AppStore>((set, get) => {
         get().showRun({ runId: id, sampleCount, modalStageCount })
       } catch (e) { set((s) => ({ carapaceRun: { ...s.carapaceRun, status: 'error', error: `The run finished, but its results could not be read: ${e}` } })) }
     })
-    try {
-      const info = runInfoFor(id, { ...compiled, input }, hash)
-      await companion.runStart({ runId, input, info, project, inputHash: hash, threads: options.threads ?? 0, precision: options.precision ?? 'f32' })
-    } catch (e) {
-      stop()
-      set((s) => ({ carapaceRun: { ...s.carapaceRun, status: 'error', error: e instanceof Error ? e.message : String(e) } }))
-    }
   },
 
   selectedModelEntity: null,

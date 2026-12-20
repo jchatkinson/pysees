@@ -138,7 +138,8 @@ export type StorageReply =
   | { type: 'pruneRunsAck'; requestId: string; deleted: string[] }
   | { type: 'forgetRunAck'; requestId: string; runId: string }
   | { type: 'listRunsResult'; requestId: string; runs: RunMetadata[] }
-  | { type: 'queryJointDisplacementsResult'; requestId: string; runId: string; recorders: RecorderMetadata[]; rows: JointDisplacementRow[] }
+  /** `stepsShown` < the run's steps when the table was thinned (a large run). */
+  | { type: 'queryJointDisplacementsResult'; requestId: string; runId: string; recorders: RecorderMetadata[]; rows: JointDisplacementRow[]; stepsShown: number }
   | { type: 'getRunLayoutResult'; requestId: string; runId: string; run: RunMetadata | null; recorders: RecorderMetadata[]; stages: StageMetadata[] }
   /** The block containing `sample`, or null if none does. `data` is transferred, not cloned. */
   | { type: 'queryBlockResult'; requestId: string; runId: string; block: ResultBlock | null }

@@ -46,6 +46,7 @@ export function RunsDialog() {
   const open = useAppStore((s) => s.runsDialogOpen)
   const setOpen = useAppStore((s) => s.setRunsDialogOpen)
   const shown = useAppStore((s) => s.resultsView.runId)
+  const followed = useAppStore((s) => (s.carapaceRun.status === 'running' ? s.carapaceRun.runId : null))
   const [runs, setRuns] = useState<RunMetadata[] | null>(null)
   const nativeRuns = useCompanion((s) => s.runs)
   const paired = useCompanion((s) => s.status === 'paired')
@@ -128,6 +129,7 @@ export function RunsDialog() {
                     <td className="px-2 py-1 text-right whitespace-nowrap">
                       <Button size="sm" variant="ghost" disabled={!current || !readable || row.id === shown} onClick={attempt(() => show(row))}>Show</Button>
                       <Button size="sm" variant="ghost" disabled={!row.hasProject || !readable} onClick={attempt(() => openWithProject(row))} title="Open the project this run was made from, then show the run"><FileInput className="size-3.5" />Open project</Button>
+                      {row.native && going && current && row.id !== followed && <Button size="sm" variant="ghost" onClick={() => { useAppStore.getState().followNativeRun(row.native!.runId); setOpen(false) }} title="Follow its progress here, then show its results">Follow</Button>}
                       {row.native && going && <Button size="icon-sm" variant="ghost" onClick={attempt(() => companion.cancel(row.native!.runId).then(() => {}))} title="Cancel this run"><Square className="size-3.5" /></Button>}
                       {row.native && <Button size="icon-sm" variant="ghost" onClick={attempt(() => companion.reveal(row.native!.runId).then(() => {}))} title={`Show the folder: ${row.native.dir}`}><FolderSearch className="size-3.5" /></Button>}
                       <Button size="icon-sm" variant="ghost" disabled={going} onClick={attempt(() => remove(row))} title={row.native ? 'Delete this run folder' : 'Delete this run'}><Trash2 className="size-3.5" /></Button>

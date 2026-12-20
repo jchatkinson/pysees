@@ -179,16 +179,25 @@ export class StoreRun {
   }
 
   /** One row per (recorder of `kind`, recorded sample): the results data table. Scales with recorders × samples. */
-  async jointDisplacements(kind: RecorderKind = 'disp'): Promise<{ recorders: RecorderMetadata[]; rows: JointDisplacementRow[] }> {
+  /** Every node's row at every step, for the results table; past `maxRows` rows only evenly spaced steps plus each stage's first and
+   * last (`stepsShown` of `sampleCount`): a large run would otherwise build millions of row objects. */
+  async jointDisplacements(kind: RecorderKind = 'disp', maxRows = 200_000): Promise<{ recorders: RecorderMetadata[]; rows: JointDisplacementRow[]; stepsShown: number }> {
     const selected = this.info.recorders.filter((r) => (r.kind ?? 'disp') === kind).sort((a, b) => (a.columnOffset ?? 0) - (b.columnOffset ?? 0))
-    const rows: JointDisplacementRow[] = [], stride = this.stride, step = blockRows(stride)
-    for (let s0 = 0; s0 < this.sampleCount; s0 += step) {
-      const n = Math.min(step, this.sampleCount - s0), data = await this.pyseesRows(s0, n)
-      for (let i = 0; i < n; i++) for (const rec of selected) {
+    const rows: JointDisplacementRow[] = [], stride = this.stride, n = this.sampleCount
+    const every = Math.max(1, Math.ceil((n * selected.length) / maxRows))
+    const keep = (s: number) => s % every === 0 || s === n - 1 || this.stage[s] !== this.stage[s + 1] || this.stage[s] !== this.stage[s - 1]
+    const emit = (s: number, data: Float64Array, i: number) => {
+      for (const rec of selected) {
         const base = i * stride + 1 + (rec.columnOffset ?? 0)
-        rows.push({ runId: this.info.run.runId, stageIndex: this.stage[s0 + i], step: s0 + i, pseudoTime: data[i * stride], node: recorderTagOf(rec.recorderId), components: Array.from(data.subarray(base, base + rec.componentLayout.length)) })
+        rows.push({ runId: this.info.run.runId, stageIndex: this.stage[s], step: s, pseudoTime: data[i * stride], node: recorderTagOf(rec.recorderId), components: Array.from(data.subarray(base, base + rec.componentLayout.length)) })
       }
     }
-    return { recorders: selected, rows }
+    let shown = 0
+    if (every === 1) {
+      const step = blockRows(stride)
+      for (let s0 = 0; s0 < n; s0 += step) { const c = Math.min(step, n - s0), data = await this.pyseesRows(s0, c); for (let i = 0; i < c; i++) emit(s0 + i, data, i) }
+      shown = n
+    } else for (let s = 0; s < n; s++) if (keep(s)) { emit(s, await this.pyseesRows(s, 1), 0); shown++ }
+    return { recorders: selected, rows, stepsShown: shown }
   }
 }
