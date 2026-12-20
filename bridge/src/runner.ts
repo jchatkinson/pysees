@@ -25,9 +25,14 @@ export function findCarapace(flag?: string): string | null {
   return null
 }
 
+/** The command for a Carapace path: a `.js`/`.mjs` script (the tests' fake Carapace) runs through Node, which Windows needs. */
+function command(path: string, args: string[]): [string, string[]] {
+  return /\.m?js$/.test(path) ? [process.execPath, [path, ...args]] : [path, args]
+}
+
 /** `carapace version`: what the binary is (release, commit, store version, features). */
 export function carapaceVersion(path: string): Promise<CarapaceBinary> {
-  return new Promise((ok, fail) => execFile(path, ['version'], { timeout: 10_000 }, (err, stdout) => {
+  return new Promise((ok, fail) => execFile(...command(path, ['version']), { timeout: 10_000 }, (err, stdout) => {
     if (err) return fail(err)
     try { const v = JSON.parse(stdout); ok({ path, release: v.release ?? null, commit: v.commit ?? null, dirty: v.dirty === true, engineVersion: v.engineVersion, storeVersion: v.storeVersion, features: v.features ?? [] }) } catch (e) { fail(e) }
   }))
@@ -121,7 +126,7 @@ export class Runner {
     const args = ['run', '--store', 'store', '--progress', '--threads', String(p.threads), '--precision', p.precision, '--input-hash', p.inputHash]
     if (p.recordEvery?.some((n) => n > 1)) args.push('--record-every', p.recordEvery.map((n) => Math.max(1, Math.floor(n))).join(','))
     args.push('input.json')
-    const child = spawn(this.carapace!, args, { cwd: dir, detached: true, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(...command(this.carapace!, args), { cwd: dir, detached: true, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     const live: Live = { child, record: null }
     this.live.set(p.runId, live)
     await this.update(p.runId, { status: 'running', pid: child.pid })
