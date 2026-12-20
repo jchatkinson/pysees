@@ -36,6 +36,8 @@ export function runCarapaceOnWorker(runId: string, compiled: CompiledRun, option
   const promise = (async () => {
     const hash = await inputHash(compiled.input)
     await results.pruneRuns(KEEP_BROWSER_RUNS - 1, options.keep ?? []).catch(() => {})
+    // Kept runs shouldn't be evicted under storage pressure; the browser may grant this silently or not at all.
+    void navigator.storage?.persist?.().catch(() => false)
     const info = runInfoFor(runId, compiled, hash, options.label)
     const config: StoreConfig = { precision: 'f32', inputHash: hash, ...options.config }
     return new Promise<CarapaceRunResult>((resolve, reject) => {

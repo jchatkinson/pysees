@@ -45,14 +45,23 @@ export async function readText(dir: FileSystemDirectoryHandle, name: string): Pr
   try { return await (await (await dir.getFileHandle(name)).getFile()).text() } catch { return null }
 }
 
+/** Marks the browser's quota error in the message, since only the message crosses Carapace's sink boundary. */
+export const QUOTA_MARK = 'QuotaExceededError'
+function guarded(write: () => void) {
+  try { write() } catch (e) {
+    if (e instanceof DOMException && e.name === QUOTA_MARK) throw new Error(`${QUOTA_MARK}: ${e.message}`)
+    throw e
+  }
+}
+
 /** A Carapace `StoreSink` writing a run's store through sync access handles (dedicated worker only). `close` releases them. */
 export async function openRunSink(dir: FileSystemDirectoryHandle) {
   const handles = await Promise.all(STORE_FILES.map(async (name) => { const h = await syncHandle(dir, name); h.truncate(0); return h }))
   return {
     sink: {
-      write: (file: number, at: number, bytes: Uint8Array) => { handles[file].write(bytes, { at }) },
-      replace: (file: number, bytes: Uint8Array) => { const h = handles[file]; h.truncate(0); h.write(bytes, { at: 0 }) },
-      flush: () => handles.forEach((h) => h.flush()),
+      write: (file: number, at: number, bytes: Uint8Array) => guarded(() => { handles[file].write(bytes, { at }) }),
+      replace: (file: number, bytes: Uint8Array) => guarded(() => { const h = handles[file]; h.truncate(0); h.write(bytes, { at: 0 }) }),
+      flush: () => guarded(() => handles.forEach((h) => h.flush())),
     },
     close: () => handles.forEach((h) => { try { h.close() } catch { /* already closed */ } }),
   }

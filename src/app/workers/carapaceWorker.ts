@@ -1,5 +1,5 @@
 import { nextStepBudget } from '@/app/lib/carapace/stepBudget'
-import { openRunSink, RUN_INFO, RUN_PROJECT, runDir, writeFileSync } from '@/app/lib/resultsStore/opfs'
+import { openRunSink, QUOTA_MARK, RUN_INFO, RUN_PROJECT, runDir, writeFileSync } from '@/app/lib/resultsStore/opfs'
 import type { PyseesRunInfo } from '@/app/lib/resultsStore/storeRun'
 import type { CarapaceInputV1 } from '@/app/types/carapaceInputV1'
 import type { CarapaceRunResult } from '@/app/types/carapaceRun'
@@ -107,7 +107,10 @@ ctx.onmessage = (e) => {
   const msg = e.data
   if (msg.type === 'run') {
     ctx.postMessage({ type: 'accepted', runId: msg.runId })
-    runOne(msg.runId, msg.input, msg.info, msg.project, msg.config).catch((error) => ctx.postMessage({ type: 'error', runId: msg.runId, error: String(error) }))
+    runOne(msg.runId, msg.input, msg.info, msg.project, msg.config).catch((error) => {
+      const text = String(error)
+      ctx.postMessage({ type: 'error', runId: msg.runId, error: text.includes(QUOTA_MARK) ? 'Browser storage is full: delete older runs (Results › Runs) or record fewer steps, then run again.' : text })
+    })
   } else if (msg.type === 'cancel') {
     cancelledRuns.add(msg.runId)
   }
