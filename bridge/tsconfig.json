@@ -29,6 +29,7 @@
   },
   "include": [
     "src",
+    "package.json",
     "test",
     "../src/app/lib/companion/protocol.ts",
     "../src/app/lib/resultsStore/reader.ts"

@@ -11,17 +11,19 @@ Use it for large models, long time histories and suites of ground motions.
 
 ## Setting up the companion
 
-The companion needs Node.js 24 or later (26 recommended) and the native Carapace program of the same release as the Studio (Carapace releases include it for Linux, macOS on Apple silicon, and Windows). Start it:
+Download the archive for your computer from the [releases page](https://github.com/jchatkinson/pysees/releases) (the `pysees-mcp-v…` releases: Linux, macOS on Apple silicon, Windows). It holds `pysees-mcp` and the Carapace program of the Studio's release, side by side. Start the companion from that folder:
 
 ```bash
-node bridge/src/main.ts --carapace /path/to/carapace
+./pysees-mcp
 ```
+
+On macOS and Windows the first start needs a confirmation, since the programs are not signed yet: see [Connect an AI](/docs/getting-started/connect-an-ai#installing). From a copy of the source, `node bridge/src/main.ts` (Node.js 24 or later) does the same.
 
 It prints a pairing link. Open it in the browser where PySees runs and allow the pairing. The status bar then shows **Native** with the companion's state; click it for details, or to forget the pairing.
 
 | Option | Effect |
 |---|---|
-| `--carapace <path>` | The Carapace program (else `PYSEES_CARAPACE`, else `carapace` on the `PATH`) |
+| `--carapace <path>` | The Carapace program (else `PYSEES_CARAPACE`, else `carapace` beside `pysees-mcp`, else on the `PATH`) |
 | `--root <dir>` | Where run folders go (default `Documents/PySees`) |
 | `--max-runs <n>` | How many runs go at once; the rest wait in a queue |
 
@@ -43,3 +45,5 @@ A native run does not depend on the browser tab:
 Each run is a folder under the companion's root (`runs/<id>/`) holding the model input, the project it was made from and the results. The folder button in Results › Runs shows it in your file manager.
 
 See [Results storage](/docs/results/storage) for reopening and deleting runs.
+
+The same companion connects AI agents to the Studio: see [Connect an AI](/docs/getting-started/connect-an-ai).

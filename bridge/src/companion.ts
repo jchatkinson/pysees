@@ -13,8 +13,9 @@ import { acceptWebSocket, refuseUpgrade, type WebSocketLike } from './ws.ts'
 import { carapaceVersion, findCarapace, Runner } from './runner.ts'
 import { FIRST_PORT, PORT_COUNT, PROTOCOL_VERSION, type AgentCallResult, type AgentMessage, type AgentRequest, type AgentTool, type CarapaceBinary, type CompanionInfo, type ControlMessage, type ControlRequest, type DataRequest, type RunStartParams, type WhoAmI } from '../../src/app/lib/companion/protocol.ts'
 import BUNDLED_TOOLS from './tools.json' with { type: 'json' }
+import PACKAGE from '../package.json' with { type: 'json' }
 
-export const VERSION = '0.1.0'
+export const VERSION: string = PACKAGE.version
 
 export interface CompanionOptions {
   root: string

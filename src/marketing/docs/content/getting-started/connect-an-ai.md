@@ -1,0 +1,65 @@
+---
+title: Connect an AI
+description: Let Claude or another AI agent build, run and check models in your PySees tab through the pysees-mcp companion.
+order: 5
+keywords: ai agent claude mcp model context protocol pysees-mcp claude desktop claude code mcpb assistant tools screenshot automation
+---
+
+PySees speaks the **Model Context Protocol** (MCP), so an AI agent such as Claude can work on the model open in your browser. It can build and edit the model, set up and run analyses, read the results and look at the viewport. You watch it happen in the tab, and every change it makes can be undone.
+
+The agent connects through **pysees-mcp**, the same companion program that does [native runs](/docs/analysis/native-runs). Nothing is uploaded to PySees: the agent's client talks to pysees-mcp on your computer, and pysees-mcp talks to your tab.
+
+## Installing
+
+Download pysees-mcp from the [releases page](https://github.com/jchatkinson/pysees/releases) (the `pysees-mcp-v…` releases):
+
+- **Claude Desktop:** download `pysees.mcpb` and open it; Claude Desktop installs it as an extension. For native runs, set **Carapace program** in the extension's settings to the `carapace` program from the archive below.
+- **Any other client:** download the archive for your computer. It holds `pysees-mcp` and `carapace`; keep them in the same folder.
+
+Then register `pysees-mcp mcp` with your client. In Claude Code:
+
+```bash
+claude mcp add pysees -- /path/to/pysees-mcp mcp
+```
+
+Clients configured with a JSON file (Claude Desktop without the extension, and most others) take:
+
+```json
+{ "mcpServers": { "pysees": { "command": "/path/to/pysees-mcp", "args": ["mcp"] } } }
+```
+
+> [!NOTE]
+> The programs are not signed by Apple or Microsoft yet. On macOS, the first time, right-click `pysees-mcp` in Finder and choose **Open** (or run `xattr -d com.apple.quarantine pysees-mcp carapace` in its folder). On Windows, SmartScreen may ask: choose **More info › Run anyway**.
+
+## Pairing the tab
+
+If pysees-mcp is already running as the companion, the agent goes through it. Otherwise the MCP server starts one itself. Either way, the tab has to be paired once: open the pairing link the companion prints, or ask the agent to call `open_studio`, which opens it in your browser. Allow the pairing in the tab. A paired tab reconnects on its own after that.
+
+## Working with an agent
+
+The first time an agent acts on a project, the tab asks whether to allow it, until the tab closes. The tab also asks before an agent replaces the open model or starts a time-history or very large run.
+
+- **Agent** in the status bar shows who is connected and what is running. Click it for the activity log: each call, its arguments, how long it took and what came back.
+- **Pause** stops the agent's calls until you resume. The agent is told it was paused.
+- **Undo** works as always. An agent's changes made close together (within 20 seconds, with nothing of yours in between) are one undo step, labelled **Agent: …** with the tools used.
+
+## What an agent can do
+
+| Area | Tools |
+|---|---|
+| The project | `status`, `guide`, `describe_model`, `list`, `get`, `find`, `commands`, `undo` |
+| Building | `new_model`, `apply_template`, `import_script`, `define` (OpenSeesPy commands), `set_layout`, `draw_members`, `draw_areas`, `assign`, `loads`, `edit`, `delete`, `mass_source` |
+| Wood frame | `draw_walls`, `edit_wall` (openings), `draw_floors`, `floor_load` |
+| Analysis | `analysis`, `analysis_blocks`, `set_analysis`, `analysis_edit`, `ground_motion`, `check`, `run`, `run_status`, `cancel` |
+| Results | `results_summary`, `displacements`, `reactions`, `member_forces`, `modes`, `history`, `section_cuts`, `combos` |
+| Output | `screenshot`, `show`, `export_script`, `report` |
+
+Numbers are in the model's units unless the agent writes the unit (`"12 ft"`, `"25 MPa"`). Objects are picked by id or by a selector: a type, a frame property, a story, a box, the supports, or what you have selected.
+
+`screenshot` draws the model as your viewport does: 3D, a plan or an elevation, with a result if asked (deformed shape, force diagrams, contours, a mode). Your view is put back afterwards. `ground_motion` reads a record file on your computer (PEER `.AT2`, time and value columns, or values), and `report` and `export_script` can write their output to a file there. The tab itself never reads or writes your files.
+
+## Limits
+
+- One tab takes agent calls: the one paired most recently.
+- The agent sees what the tools return, not your screen.
+- Results tools read the run shown in the tab. Editing the model clears them, as it does for you, so the agent runs again.

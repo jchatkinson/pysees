@@ -273,4 +273,8 @@ Carapace and OpenSees are unitless; the **model is stored in one consistent syst
 - Exported scripts must remain valid OpenSeesPy.
 - Results never enter the model or analysis history; they are derived and discarded when either changes.
 - Scripting (`docs/SCRIPTINGPLAN.md`) is deferred.
-- LLM integration (tool adapter over the operations registry in the tab, the companion's `agent` role, in-app assistant; `docs/llm-integration-plan.md`) is deferred.
+- LLM integration (`docs/llm-integration-plan.md`): `lib/llm/` is a tool adapter over the operations registry (`TOOLS`, `callTool`; numbers in
+  model units or strings with units, targets by selector, every change through an op). `pysees-mcp mcp` (`bridge/src/mcp.ts`) relays MCP calls
+  through the companion's `/agent` socket to the paired tab, which runs them with `storeHost.ts` (consent per client, pause, activity log
+  under **Agent** in the status bar, a turn's changes folded into one undo step, viewport screenshots via `r3f/CaptureBridge.tsx`). Tests run
+  tools headless on `MemoryHost` (`llm.test.ts`); `bridge/src/tools.json` is a snapshot of the tool list. Add a capability as a tool there.
