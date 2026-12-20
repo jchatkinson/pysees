@@ -20,7 +20,10 @@ function sequenceOf(h: Host) {
   const { model, analysis } = h.project()
   const active = analysis.commands.slice(0, analysis.cursor + 1)
   const stages = compileAnalysisSequence(analysis, model).sequence.stages
+  // Patterns a block names that the model doesn't have (check and run refuse them).
+  const missing = [...new Set(active.flatMap((c) => (c.type === 'ANALYSIS_BLOCK' && !c.disabled && Array.isArray(c.params.patterns) ? (c.params.patterns as number[]) : [])).filter((id) => !model.patterns.has(id)))]
   return {
+    ...(missing.length ? { warning: `No pattern ${missing.join(', ')}: the model has ${[...model.patterns.keys()].join(', ') || 'none'}. Fix the block's patterns before running.` } : {}),
     blocks: active.map((c, index) => ({ index, ...(c.type === 'ANALYSIS_BLOCK' ? { block: c.blockId, params: c.params } : c.type === 'ANALYSIS_OPS' ? { ops: c.fn, values: c.values } : { script: c.source }), ...(c.disabled ? { disabled: true } : {}) })),
     cases: stages.map((s) => ({ id: s.id, kind: s.kind })),
   }
@@ -51,8 +54,9 @@ export function lint(model: Model, h: Host): string[] {
   if (free.length) out.push(`${free.length} node(s) belong to no element, support or constraint: ${free.slice(0, 10).join(', ')}${free.length > 10 ? ', ...' : ''}. A free node makes the stiffness singular.`)
   const zero = [...model.elements.values()].filter((e) => e.nodes.length === 2 && (() => { const [a, b] = e.nodes.map((n) => model.nodes.get(n)?.coords); return a && b && Math.hypot(...a.map((v, i) => v - (b[i] ?? 0))) === 0 && !/^zeroLength/.test(e.eleType) })())
   if (zero.length) out.push(`${zero.length} member(s) have zero length: ${zero.slice(0, 10).map((e) => e.id).join(', ')}.`)
+  // Supports as the model runs: edge supports on areas fix their mesh nodes there, not in the model.
   if (!model.fixes.size && !model.elements.size) out.push('The model is empty.')
-  else if (!model.fixes.size) out.push('No supports: the structure is a mechanism.')
+  else if (!model.fixes.size && !withAnalysisModel(model).model.fixes.size) out.push('No supports: the structure is a mechanism.')
   const { analysis } = h.project(), blocks = analysis.commands.slice(0, analysis.cursor + 1).filter((c): c is Extract<AnalysisCommand, { type: 'ANALYSIS_BLOCK' }> => c.type === 'ANALYSIS_BLOCK' && !c.disabled)
   if (!blocks.some((b) => b.blockId === 'whole-model-recorder')) out.push('No whole-model-recorder block: the run will store no results.')
   const listed = new Set(blocks.flatMap((b) => (Array.isArray(b.params.patterns) ? (b.params.patterns as number[]) : [])))

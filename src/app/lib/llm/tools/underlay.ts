@@ -42,7 +42,7 @@ export const UNDERLAY_TOOLS: AnyTool[] = [
   {
     name: 'underlay',
     description: 'PDF drawings under a level\'s plan, to trace over (layout, like grids: not in the model or its undo; the PDF stays in the user\'s browser). '
-      + 'Actions: list; add (file: a PDF path on the user\'s computer, page, level, scale "1:100" or \'1/8" = 1\\\'-0"\', origin); page_text (the page\'s words with their page points and where they land in the model now, filter by text: find grid bubbles, dimensions, title-block scale); '
+      + 'Actions: list; add (file: a PDF path on the user\'s computer, page, level, scale "1:100" or \'1/8" = 1\\\'-0"\', origin); page_text (the page\'s words with their page points and where they land in the model now, filter by text: find grid bubbles, dimensions, title-block scale; each item\'s center is the middle of its text, which for a bubble label is on its grid line); '
       + 'place (set scale, origin, rotationDeg; or align: one or two { page: [x, y], to: point } pairs, a point being [x, y] or { grid: ["A", "1"] }: one pair moves the sheet, two also rotate and, unless keepScale, rescale; or calibrate: { from: page point, to: page point, distance } rescales about from); '
       + 'update (name, level, page, opacity 0–1, knockout, visible, crop [x0, y0, x1, y1] in page points, or null for the whole page); remove. '
       + 'To line a drawing up with the model: page_text for two grid bubbles far apart (or their intersections), then place with align to the matching grid intersections; check with screenshot view plan.',
@@ -65,7 +65,7 @@ export const UNDERLAY_TOOLS: AnyTool[] = [
     run: async (a: Args, h) => {
       const p = h.project()
       if (!p.model.config) fail('No model yet: new_model first.')
-      const levelOf = (v: unknown) => (v === undefined ? null : p.layout.levels[levelIndex(p.layout.levels, v)]?.id ?? null)
+      const levelOf = (v: unknown) => (v === undefined ? null : p.layout.levels[levelIndex(p.layout.levels, v, true)]?.id ?? null)
       switch (a.action) {
         case 'list': return { data: { underlays: p.layout.underlays.map((u) => describe(p, u)) } }
         case 'add': {
@@ -91,8 +91,11 @@ export const UNDERLAY_TOOLS: AnyTool[] = [
           const items = got?.items ?? fail(`The PDF of underlay ${u.id} is not in this browser (relink it in Model › Underlays).`)
           const f = typeof a.text === 'string' && a.text ? (/^\/.+\/$/.test(a.text) ? new RegExp(a.text.slice(1, -1), 'i') : null) : null
           const hits = items.filter((t) => !a.text || (f ? f.test(t.str) : t.str.toLowerCase().includes(String(a.text).toLowerCase())))
-          const out = hits.slice(0, 300).map((t) => ({ text: t.str, page: [r6(t.x), r6(t.y)], height: r6(t.h), model: pdfToWorld(u, [t.x, t.y]).map(r6) }))
-          return { data: { underlay: u.id, pageSize: u.pageSize.map(r6), items: out, ...(hits.length > out.length ? { more: hits.length - out.length } : {}), ...(items.length ? {} : { note: 'The page has no text layer (a scan): align by points you read from a screenshot instead.' }), positions: 'page = the start of each text run (baseline, left), in PDF points; model = where it lies under the current placement.' } }
+          const out = hits.slice(0, 300).map((t) => {
+            const c: P2 | null = t.cx !== undefined && t.cy !== undefined ? [t.cx, t.cy] : null
+            return { text: t.str, page: [r6(t.x), r6(t.y)], ...(c ? { center: c.map(r6) } : {}), height: r6(t.h), ...(t.w !== undefined ? { width: r6(t.w) } : {}), model: pdfToWorld(u, c ?? [t.x, t.y]).map(r6) }
+          })
+          return { data: { underlay: u.id, pageSize: u.pageSize.map(r6), items: out, ...(hits.length > out.length ? { more: hits.length - out.length } : {}), ...(items.length ? {} : { note: 'The page has no text layer (a scan): align by points you read from a screenshot instead.' }), positions: 'page = the start of each text run (baseline, left) and center = its middle (half its width along, about half a capital\'s height up: where a grid bubble\'s line passes through its label), in PDF points; model = where the center lies under the current placement.' } }
         }
         case 'place': {
           const u = underlayOf(p, a.id)

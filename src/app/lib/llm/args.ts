@@ -47,12 +47,13 @@ export function qty(model: Model, v: unknown, cat: Category | null, name: string
 export const optQty = (model: Model, v: unknown, cat: Category | null, name: string) => (v === undefined || v === null ? undefined : qty(model, v, cat, name))
 
 // ---- layout lookups --------------------------------------------------------------------------------------------------------------------
-/** A level by label (case-insensitive) or index; its index. */
-export function levelIndex(levels: LevelEntity[], v: unknown): number {
+/** A level by label (case-insensitive) or index; its index. With `base`, "base" (unless a level has that label) is the base, -1. */
+export function levelIndex(levels: LevelEntity[], v: unknown, base = false): number {
   if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < levels.length) return v
   const i = typeof v === 'string' ? levels.findIndex((l) => l.label.toLowerCase() === v.toLowerCase()) : -1
   if (i >= 0) return i
-  return fail(`No level ${JSON.stringify(v)}. Levels: ${levels.map((l) => l.label).join(', ') || 'none (set_layout adds them)'}.`)
+  if (base && typeof v === 'string' && v.toLowerCase() === 'base') return -1
+  return fail(`No level ${JSON.stringify(v)}. Levels: ${levels.map((l) => l.label).join(', ') || 'none (set_layout adds them)'}${base ? ', or "base" (elevation 0)' : ''}.`)
 }
 export function gridline(grids: GridlineEntity[], label: unknown): GridlineEntity {
   const g = grids.find((x) => x.label.toLowerCase() === String(label).toLowerCase())
@@ -71,7 +72,7 @@ function crossing(a: GridlineEntity, b: GridlineEntity): [number, number] {
 export const POINT_SCHEMA: JsonSchema = {
   anyOf: [
     { type: 'array', items: { anyOf: [{ type: 'number' }, { type: 'string' }] }, minItems: 2, maxItems: 3, description: 'Coordinates [x, y] (2D) or [x, y, z] (3D, Z up), numbers in model units or strings with units' },
-    { type: 'object', properties: { grid: { type: 'array', items: { type: 'string' }, description: '3D: two crossing grid lines ["A", "1"]; 2D: one ["A"]' }, level: { description: 'Level label or index (the base when omitted)' }, offset: { type: 'array', items: { anyOf: [{ type: 'number' }, { type: 'string' }] } } }, required: ['grid'], additionalProperties: false },
+    { type: 'object', properties: { grid: { type: 'array', items: { type: 'string' }, description: '3D: two crossing grid lines ["A", "1"]; 2D: one ["A"]' }, level: { description: 'Level label or index, or "base" (the base when omitted)' }, offset: { type: 'array', items: { anyOf: [{ type: 'number' }, { type: 'string' }] } } }, required: ['grid'], additionalProperties: false },
   ],
 }
 
@@ -85,7 +86,7 @@ export function point(p: ProjectState, v: unknown, name = 'point'): [number, num
   }
   if (v && typeof v === 'object' && 'grid' in v) {
     const o = v as { grid: unknown[]; level?: unknown; offset?: unknown[] }
-    const z = o.level === undefined ? 0 : planElevation(layout.levels, levelIndex(layout.levels, o.level))
+    const z = o.level === undefined ? 0 : planElevation(layout.levels, levelIndex(layout.levels, o.level, true))
     const off = (o.offset ?? []).map((x, i) => qty(model, x, 'length', `${name}.offset[${i}]`))
     if (ndm === 2) {
       if (o.grid.length !== 1) fail(`${name}: a 2D model takes one grid line.`)
@@ -102,7 +103,7 @@ export function point(p: ProjectState, v: unknown, name = 'point'): [number, num
 export const TARGET_SCHEMA: JsonSchema = {
   type: 'object',
   description: 'Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: "ElasticBeamColumn" }, '
-    + '{ property: "name or key" }, { material: id }, { kind: "columns" | "beams" | "braces" | "walls" | "floors" | "springs" | "other" }, { level: "label" } (the nodes at that level\'s elevation and the members, floors and slabs lying there), { story: "level label" } (the story below that level: its columns, walls and braces with the floor at the level), '
+    + '{ property: "name or key" }, { material: id }, { kind: "columns" | "beams" | "braces" | "walls" | "floors" | "springs" | "other" }, { level: "label" } (the nodes at that level\'s elevation and the members, floors and slabs lying there; "base" for elevation 0), { story: "level label" } (the story below that level: its columns, walls and braces with the floor at the level), '
     + '{ box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }.',
 }
 
@@ -141,7 +142,7 @@ export function resolveTarget(p: ProjectState, scene: SceneSelection, t: unknown
       return els((e) => { const ys = e.nodes.map((n) => model.nodes.get(n)?.coords[1] ?? NaN); return ys.length > 0 && ys.every((y) => y <= top + tol && y >= bottom - tol) && ys.some((y) => y > bottom + tol) })
     }
     case 'level': {
-      const z = planElevation(layout.levels, levelIndex(layout.levels, o.level)), up = ndm - 1, tol = 1e-6 * Math.max(1, Math.abs(z))
+      const z = planElevation(layout.levels, levelIndex(layout.levels, o.level, true)), up = ndm - 1, tol = 1e-6 * Math.max(1, Math.abs(z))
       const nodes = [...model.nodes.values()].filter((n) => Math.abs((n.coords[up] ?? 0) - z) <= tol).map((n) => n.id), set = new Set(nodes)
       return { nodes, elements: [...model.elements.values()].filter((e) => e.nodes.length > 1 && e.nodes.every((n) => set.has(n))).map((e) => e.id) }
     }

@@ -51,7 +51,8 @@ function Underlay({ u, z }: { u: UnderlayEntity; z: number }) {
   return (
     <mesh geometry={PLANE} position={[corner[0], corner[1], z - below]} rotation={[0, 0, u.rotation]} scale={[(x1 - x0) * u.scale, (y1 - y0) * u.scale, 1]} raycast={noRaycast} renderOrder={-1}>
       {texture
-        ? <meshBasicMaterial map={texture} transparent opacity={u.opacity} depthWrite={false} side={DoubleSide} toneMapped={false} />
+        // color explicitly: this material is the placeholder's instance, and a dropped color prop resets to black (a black sheet).
+        ? <meshBasicMaterial map={texture} color="#ffffff" transparent opacity={u.opacity} depthWrite={false} side={DoubleSide} toneMapped={false} />
         : <meshBasicMaterial color={missing ? '#f59e0b' : '#cbd5e1'} transparent opacity={0.15} depthWrite={false} side={DoubleSide} />}
     </mesh>
   )

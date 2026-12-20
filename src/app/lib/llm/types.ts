@@ -101,7 +101,7 @@ export interface Host {
    * with each run's position in page points (origin bottom left, as the underlay's placement takes them). */
   pdf?: {
     store(bytes: ArrayBuffer, name: string): Promise<{ hash: string; pages: [number, number][] }>
-    text(hash: string, page: number): Promise<{ size: [number, number]; items: { str: string; x: number; y: number; h: number }[] } | null>
+    text(hash: string, page: number): Promise<{ size: [number, number]; items: { str: string; x: number; y: number; h: number; cx?: number; cy?: number; w?: number }[] } | null>
   }
   /** Reads a file under the companion's root (ground motions); null when there is no companion. */
   readFile?(path: string): Promise<string | null>

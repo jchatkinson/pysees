@@ -25,9 +25,11 @@ useAppStore.subscribe((s, p) => {
 
 // ---- turn grouping: an agent's model changes within a quiet window are one undo step ------------------------------------------------
 const QUIET_MS = 20_000
+/** A group closes after this long however busy the agent is, so one undo step never swallows a whole session. */
+const GROUP_MS = 60_000
 /** Projects an agent's replace swept away (newest last), for undo past the start of the undo stack. */
 const replaced: { doc: ReturnType<typeof captureProject>; fileName: string | null; tool: string }[] = []
-let group: { entry: AppStore['modelPast'][number]; length: number; until: number; tools: string[] } | null = null
+let group: { entry: AppStore['modelPast'][number]; length: number; until: number; started: number; tools: string[] } | null = null
 let currentTool = ''
 
 /** Runs an op for the agent; consecutive snapshot changes (nothing else in between, within the quiet window) fold into one undo step. */
@@ -41,19 +43,19 @@ function agentOp<K extends OpId>(id: K, params: ParamsOf<K>): OpResult<OutputOf<
   if (opDef(id).history !== 'snapshot' || s.modelPast === before.modelPast) return r
   const tool = currentTool || id
   const top = s.modelPast[s.modelPast.length - 1]
-  const intact = group && Date.now() < group.until && before.modelPast.length === group.length && before.modelPast[group.length - 1] === group.entry
+  const intact = group && Date.now() < group.until && Date.now() - group.started < GROUP_MS && before.modelPast.length === group.length && before.modelPast[group.length - 1] === group.entry
   if (intact) {
     // Drop the step this op pushed: the group's entry already holds the model from before the turn.
     const tools = group!.tools.includes(tool) ? group!.tools : [...group!.tools, tool]
     const entry = { label: `Agent: ${tools.slice(0, 4).join(', ')}${tools.length > 4 ? ', …' : ''}`, model: group!.entry.model }
     const past = [...s.modelPast.slice(0, group!.length - 1), entry]
     useAppStore.setState({ modelPast: past })
-    group = { entry, length: past.length, until: Date.now() + QUIET_MS, tools }
+    group = { entry, length: past.length, until: Date.now() + QUIET_MS, started: group!.started, tools }
   } else {
     const entry = { label: `Agent: ${tool}`, model: top.model }
     const past = [...s.modelPast.slice(0, -1), entry]
     useAppStore.setState({ modelPast: past })
-    group = { entry, length: past.length, until: Date.now() + QUIET_MS, tools: [tool] }
+    group = { entry, length: past.length, until: Date.now() + QUIET_MS, started: Date.now(), tools: [tool] }
   }
   return r
 }
@@ -185,8 +187,12 @@ const pdf: NonNullable<Host['pdf']> = {
       size: [vp.width, vp.height],
       items: tc.items.flatMap((it) => {
         if (!('str' in it) || !it.str.trim()) return []
-        const [x, yDown] = vp.convertToViewportPoint(it.transform[4], it.transform[5])
-        return [{ str: it.str, x, y: vp.height - yDown, h: Math.hypot(it.transform[2], it.transform[3]) }]
+        const [a, b, c, d, e, f] = it.transform, h = Math.hypot(c, d), along = Math.hypot(a, b) || 1, up = h || 1
+        const [x, yDown] = vp.convertToViewportPoint(e, f)
+        // The run's middle: half its width along the text, and about half a capital's height (0.35 of the font size) above the baseline,
+        // which is where a grid bubble's line passes through its letter.
+        const [cx, cyDown] = vp.convertToViewportPoint(e + (a / along) * it.width / 2 + (c / up) * 0.35 * h, f + (b / along) * it.width / 2 + (d / up) * 0.35 * h)
+        return [{ str: it.str, x, y: vp.height - yDown, h, w: it.width, cx, cy: vp.height - cyDown }]
       }),
     }
   },

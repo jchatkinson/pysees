@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { callTool, TOOLS, toolList } from './index'
 import { MemoryHost } from './memoryHost'
 import { parseMotion } from './tools/motion'
+import { contourComponent } from './tools/view'
 import { llmsTxt } from './llmsTxt'
 
 /** Calls a tool and returns its JSON, failing the test on an error answer. */
@@ -296,5 +297,58 @@ ops.layer('straight', 1, 3, 0.0005, -0.15, -0.15, -0.15, 0.15)
     expect(h.project().layout.underlays[0].crop).toEqual([0, 0, 600, 400])
     await call(h, 'underlay', { action: 'remove' })
     expect(h.project().layout.underlays).toHaveLength(0)
+  })
+
+  it('MCP retest fixes: base level, missing ids, unknown patterns, edge-support lint, old AT2 header, contour names', async () => {
+    const h = new MemoryHost()
+    await portal(h)
+    expect((await call(h, 'find', { target: { level: 'base' } })).nodes).toHaveLength(2)
+    expect(await callErr(h, 'find', { target: { level: 'roof' } })).toMatch(/or "base"/)
+    // delete refuses ids the model doesn't have, and deletes nothing.
+    await call(h, 'define', { script: "ops.timeSeries('Linear', 1)" })
+    expect(await callErr(h, 'delete', { items: [{ kind: 'timeSeries', id: 1 }, { kind: 'mass', id: 99 }] })).toMatch(/No mass 99/)
+    expect(h.project().model.timeSeries.has(1)).toBe(true)
+    // A block naming a pattern that doesn't exist is flagged when it is set.
+    const set = await call(h, 'set_analysis', { blocks: [{ block: 'whole-model-recorder' }, { block: 'run-gravity-analysis', params: { patterns: [7] } }] })
+    expect(set.warning).toMatch(/No pattern 7/)
+    // A wall held only by an edge support is supported.
+    const w = new MemoryHost()
+    await call(w, 'new_model', { ndm: 3, units: { length: 'm', force: 'kN' } })
+    await call(w, 'define', { script: "ops.section('ElasticMembranePlateSection', 1, 30e6, 0.2, 0.2, 0)" })
+    const wall = (await call(w, 'draw_areas', { areas: [{ points: [[0, 0, 0], [4, 0, 0], [4, 0, 3], [0, 0, 3]], section: 1, meshSize: 1 }] })).areas[0]
+    expect((await call(w, 'check')).lint.join(' ')).toMatch(/No supports/)
+    await call(w, 'assign', { what: 'edgeSupport', target: { elements: [wall] }, from: [0, 0, 0], to: [4, 0, 0], preset: 'fixed' })
+    expect((await call(w, 'check')).lint.join(' ')).not.toMatch(/No supports/)
+    // The older PEER header (PySees's own LOS000.AT2): numbers before "NPTS, DT".
+    const old = parseMotion('PEER NGA STRONG MOTION DATABASE RECORD\nNORTHRIDGE\nACCELERATION TIME HISTORY IN UNITS OF G\n4    0.0100    NPTS, DT\n 0.1E-02 0.2E-02\n -0.3E-02 0.4E-02\n')
+    expect(old).toMatchObject({ values: [0.001, 0.002, -0.003, 0.004], dt: 0.01, format: 'PEER AT2' })
+    // Contour components: other programs' names, any case; an unknown one names the choices.
+    expect(contourComponent('M11')).toBe('Mx')
+    expect(contourComponent('v23')).toBe('Qy')
+    expect(contourComponent('uz')).toBe('Uz')
+    expect(() => contourComponent('S11')).toThrow(/Mx, My/)
+  })
+
+  it('MCP retest fixes: history keeps each bucket\'s extremes; a spectrum case\'s reaction sum is a net force', async () => {
+    const h = new MemoryHost()
+    await portal(h)
+    const top = (await call(h, 'find', { target: { box: [[0, 0, 3], [6, 0, 3]] } })).nodes as number[]
+    await call(h, 'define', { script: `ops.timeSeries('Linear', 1)\nops.pattern('Plain', 1, 1)\n${top.map((n) => `ops.mass(${n}, 10, 10, 10, 0, 0, 0)`).join('\n')}\nops.timeSeries('Path', 2, '-time', 0.0, 0.5, 4.0, '-values', 0.5, 0.5, 0.1, '-useLast')` })
+    await call(h, 'loads', { action: 'nodal', pattern: 1, target: { nodes: top }, values: [5, 0, 0, 0, 0, 0] })
+    await call(h, 'set_analysis', { blocks: [{ block: 'whole-model-recorder' }, { block: 'run-gravity-analysis', params: { patterns: [1], steps: 40 } }, { block: 'run-eigen-analysis', params: { modes: 2 } }, { block: 'run-response-spectrum', params: { seriesTag: 2, direction: 'X', modes: 2, scale: 9.80665 } }] })
+    expect((await call(h, 'run')).status).toBe('done')
+    const hist = await call(h, 'history', { y: [{ kind: 'disp', node: top[0], component: 'dx' }], case: 'static-load', points: 6 })
+    expect(hist.thinned).toMatch(/buckets/)
+    expect(hist.rows.length).toBeLessThanOrEqual(8)
+    const ys = hist.rows.map((r: number[]) => r[1])
+    expect(hist.extremes[0].max).toBe(Math.max(...ys))
+    expect(hist.extremes[0].min).toBe(Math.min(...ys))
+    // X spectrum: the net vertical reaction is about zero (the columns' axial forces cancel), the base shear is not.
+    const rs = await call(h, 'reactions', { case: 'response-spectrum' })
+    expect(rs.sumNote).toMatch(/net force/)
+    const rows = rs.rows as Record<string, number>[], fz = Object.keys(rows[0])[3], fx = Object.keys(rows[0])[1]
+    expect(rows.reduce((s, r) => s + Math.abs(r[fz]), 0)).toBeGreaterThan(1)
+    expect(Math.abs(rs.sum[fz])).toBeLessThan(1e-6 * Math.abs(rs.sum[fx]) + 1e-9)
+    expect(Math.abs(rs.sum[fx])).toBeGreaterThan(0)
   })
 })

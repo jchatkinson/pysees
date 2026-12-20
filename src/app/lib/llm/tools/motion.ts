@@ -1,16 +1,14 @@
 import { S, fail, qty, unitsOf } from '../args'
 import { BUILD_TOOLS } from './build'
 import type { AnyTool, Args } from '../types'
+import { parseGroundMotion } from '@/app/lib/groundMotion'
 
 /** A record's accelerations and step: PEER .AT2 (NPTS / DT header), two columns (time, value) or a list of values. */
 export function parseMotion(text: string, dt?: number): { values: number[]; dt: number; format: string } {
   const lines = text.split(/\r?\n/)
-  const peer = lines.slice(0, 6).findIndex((l) => /NPTS\s*=?\s*\d+.*DT\s*=?\s*[\d.eE+-]+/i.test(l))
-  if (peer >= 0) {
-    const m = /NPTS\s*=?\s*(\d+).*DT\s*=?\s*([\d.eE+-]+)/i.exec(lines[peer])!
-    const values = lines.slice(peer + 1).join(' ').trim().split(/[\s,]+/).filter(Boolean).map(Number)
-    if (values.some((v) => !Number.isFinite(v))) fail('The record has values that are not numbers.')
-    return { values: values.slice(0, Number(m[1])), dt: Number(m[2]), format: 'PEER AT2' }
+  // PEER: NGA-West2 `NPTS= 5590, DT= .0050 SEC` or the older `1999    0.0100    NPTS, DT` (as PySees's own LOS000.AT2).
+  if (lines.slice(0, 8).some((l) => /\bNPTS\b/i.test(l) && /\bDT\b/i.test(l))) {
+    try { const r = parseGroundMotion(text); return { values: r.values, dt: r.dt ?? dt ?? fail('The PEER header gives no DT: give dt.'), format: 'PEER AT2' } } catch (e) { fail(`Could not read the PEER record: ${e instanceof Error ? e.message : e}`) }
   }
   const rows = lines.map((l) => l.trim()).filter((l) => l && !/^[#%!a-z]/i.test(l)).map((l) => l.split(/[\s,]+/).map(Number))
   if (rows.length && rows.every((r) => r.length === 2 && r.every(Number.isFinite))) {
@@ -41,7 +39,10 @@ export const MOTION_TOOLS: AnyTool[] = [
       let pattern: number | undefined
       if (a.direction !== undefined) {
         pattern = h.project().model.nextIds.pattern
-        const made = await define.run({ script: `ops.pattern('UniformExcitation', ${pattern}, ${a.direction}, '-accel', ${tag})` }, h)
+        // Named as the templates name theirs: record · direction ground motion (scale).
+        const record = typeof a.file === 'string' ? a.file.split(/[\\/]/).pop()!.replace(/\.[^.]*$/, '') : 'Record'
+        const label = `${record} · ${'XYZ'[a.direction - 1] ?? `DOF ${a.direction}`} ground motion${a.scale !== undefined && a.scale !== 1 ? ` (${a.scale}×)` : ''}`.replace(/[\r\n]/g, ' ')
+        const made = await define.run({ script: `# ${label}\nops.pattern('UniformExcitation', ${pattern}, ${a.direction}, '-accel', ${tag})` }, h)
         if (made.error) return { error: `The time series ${tag} was made, but not the pattern: ${made.error}` }
       }
       const peakText = (a.units ?? 'g') === 'g' ? `${Number(peak.toPrecision(6))} g` : `${Number(peak.toPrecision(6))} (model acceleration units)`

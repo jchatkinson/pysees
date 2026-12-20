@@ -5,7 +5,8 @@ import type { Host, RunResults, AnyTool } from '../types'
 import type { ComboSet } from '@/app/types/combos'
 import { resolveComboPick } from '@/app/types/combos'
 import { comboCases } from '@/app/lib/combos'
-import { pickRow, type Spectra } from '@/app/lib/resultsStorage/useResultFrame'
+import { comboRow, pickRow, type Spectra } from '@/app/lib/resultsStorage/useResultFrame'
+import { combineModes } from '@/app/lib/spectrum'
 import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
 import type { ProjectState } from '@/app/lib/ops/types'
 
@@ -129,6 +130,46 @@ function sums(res: RunResults, row: Float64Array, kind: RecorderKind) {
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, r6(v)]))
 }
 
+/** The sum of reactions where the per-node values are unsigned (a response spectrum case, or a combination with one): each spectrum case's
+ * modes are summed over the nodes first and then combined, so the sum is a net force (the base shear), not a sum of magnitudes. A
+ * combination adds its static cases' sum and ± (its side) its spectrum cases'. null for an envelope. */
+async function netReactionSum(res: RunResults, a: At, p: ProjectState): Promise<Record<string, number> | null> {
+  const cols = [...res.layout.columns.reaction.values()], labels = [...new Set(cols.flatMap((c) => c.labels))]
+  const total = (row: Float64Array) => labels.map((l) => cols.reduce((sum, c) => { const k = c.labels.indexOf(l); return k < 0 ? sum : sum + (row[c.offset + k] || 0) }, 0))
+  const spectra = await spectraOf(res, p), cases = await res.cases()
+  const spectrumSum = async (id: string) => {
+    const c = cases.find((x) => x.stageId === id && x.kind === 'responseSpectrum'), info = spectra.get(id)
+    if (!c || !info) return null
+    const rows: Float64Array[] = [], omegas: number[] = []
+    for (let k = 0; k < c.count; k++) {
+      const f = await res.getSince(c.first + k, null)
+      if (f) { rows.push(Float64Array.from([0, ...total(f.row)])); omegas.push(info.omegas[Math.round(f.pseudoTime) - 1] ?? 0) }
+    }
+    const out = combineModes(rows, omegas, info.rule, info.damping)
+    return out ? Array.from(out.slice(1)) : null
+  }
+  const named = (v: number[]) => Object.fromEntries(labels.map((l, i) => [l, r6(v[i])]))
+  if (!a.combo) { const v = a.case ? await spectrumSum(a.case) : null; return v ? named(v) : null }
+  const set = p.report.comboSet, pick = resolveComboPick(comboKey(set, a.combo), set)
+  if (pick?.kind !== 'combo') return null
+  const statics = Object.fromEntries(Object.entries(pick.combo.factors).filter(([id]) => !spectra.has(id)))
+  const base = Object.keys(statics).length ? await comboRow(res, { ...pick.combo, factors: statics }) : null
+  const sum = base ? total(base) : labels.map(() => 0), sign = pick.side === 'min' ? -1 : 1
+  for (const [id, f] of Object.entries(pick.combo.factors)) {
+    if (!f || !spectra.has(id)) continue
+    const e = await spectrumSum(id)
+    e?.forEach((v, i) => { sum[i] += sign * Math.abs(f) * v })
+  }
+  return named(sum)
+}
+
+/** The reaction sum at a frame: a plain sum at a step, the net sum where values are unsigned (see netReactionSum). */
+async function reactionSumAt(res: RunResults, a: At, p: ProjectState, f: Awaited<ReturnType<typeof frameAt>>): Promise<{ sum?: Record<string, number>; sumNote?: string }> {
+  if (!f.combined) return { sum: sums(res, f.row, 'reaction') }
+  const net = await netReactionSum(res, a, p)
+  return net ? { sum: net, sumNote: 'Each spectrum case\'s modes summed over the supports, then combined (unsigned): the net force, such as the base shear, not the sum of the nodes\' combined values.' } : { sumNote: 'An envelope side takes each value\'s extreme on its own: its sum is not a net force, so none is given.' }
+}
+
 export const where = (c: { c: CaseInfo; step: number; steps: number; pseudoTime: number; caseOnly: boolean; combined?: boolean }) => (c.combined ? { case: c.c.stageId, kind: c.c.kind } : { case: c.c.stageId, kind: c.c.kind, step: c.step, steps: c.steps, [c.c.kind === 'transient' ? 'time' : c.c.kind === 'responseSpectrum' ? 'mode' : 'loadFactor']: r6(c.pseudoTime), ...(c.caseOnly ? { caseOnly: true } : {}) })
 
 export const RESULTS_TOOLS: AnyTool[] = [
@@ -147,7 +188,7 @@ export const RESULTS_TOOLS: AnyTool[] = [
         const f = await frameAt(res, a, h.project())
         out.at = where(f)
         out.maxDisplacement = peaks(res, f.row, 'disp')
-        if (res.layout.columns.reaction.size) out.reactionSum = sums(res, f.row, 'reaction')
+        if (res.layout.columns.reaction.size) { const r = await reactionSumAt(res, a, h.project(), f); if (r.sum) out.reactionSum = r.sum; if (r.sumNote) out.reactionSumNote = r.sumNote }
         if (res.layout.columns.force.size) out.maxMemberForce = memberPeaks(res, f.row)
         if (res.layout.columns.shell.size) out.maxShellResultant = shellPeaks(res, f.row)
         if (f.c.kind === 'transient' && !f.combined) out.overCase = await overCase(res, f.c)
@@ -179,9 +220,13 @@ export const RESULTS_TOOLS: AnyTool[] = [
       const f = await frameAt(res, a, h.project()), m = res.model
       const only = a.target ? new Set(targetNodes(m, resolveTarget({ ...h.project(), model: m }, h.selection().scene, a.target))) : null
       const rows = [...res.layout.columns.reaction.keys()].filter((id) => !only || only.has(id)).map((id) => ({ node: id, ...valuesAt(res, f.row, 'reaction', id) }))
-      const sum: Record<string, number> = {}
-      for (const r of rows) for (const [k, v] of Object.entries(r)) if (k !== 'node') sum[k] = r6((sum[k] ?? 0) + (v as number))
-      return { data: { at: where(f), units: unitsOf(m), sum, ...(stale ? { warning: 'stale results' } : {}), ...page(rows, a) } }
+      let sum: Record<string, number> | undefined = {}, sumNote: string | undefined
+      if (f.combined && !only) ({ sum, sumNote } = await reactionSumAt(res, a, h.project(), f))
+      else {
+        for (const r of rows) for (const [k, v] of Object.entries(r)) if (k !== 'node') sum[k] = r6((sum[k] ?? 0) + (v as number))
+        if (f.combined) sumNote = 'The sum of the nodes\' unsigned combined values: not a net force. Leave out target for the net sum.'
+      }
+      return { data: { at: where(f), units: unitsOf(m), ...(sum ? { sum } : {}), ...(sumNote ? { sumNote } : {}), ...(stale ? { warning: 'stale results' } : {}), ...page(rows, a) } }
     },
   },
   {

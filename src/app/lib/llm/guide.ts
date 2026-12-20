@@ -66,8 +66,8 @@ or values; file is read on the user's computer) into a Path time series in g, an
 pattern; then set_analysis with a gravity block (holdLoads) and run-earthquake-analysis. results_summary on a time-history case gives
 the peaks over all its steps (overCase) as well as the chosen step; history gives a response against time.`,
   underlays: `underlay puts a PDF drawing under a level's plan to trace over. add (file: a path on the user's computer, page, level,
-scale "1:100" or '1/8" = 1'-0"'); page_text lists the page's words with page points and where they land in the model now, so you can
-find grid bubbles or intersections; place with align: [{ page: [x, y], to: { grid: ["A", "1"] } }, { page: ..., to: ... }] moves,
+scale "1:100" or '1/8" = 1'-0"'); page_text lists the page's words with their centres in page points and where they land in the model now:
+a grid bubble's centre is on its grid line; place with align: [{ page: [x, y], to: { grid: ["A", "1"] } }, { page: ..., to: ... }] moves,
 rotates and scales the sheet so those page points sit on those model points (keepScale to rotate only); calibrate rescales from a known
 dimension; update crops, fades or hides it. screenshot view plan frames the drawing with the model: check the alignment there.`,
 }

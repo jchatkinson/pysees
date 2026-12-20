@@ -66,7 +66,7 @@ export const MODEL_TOOLS: AnyTool[] = [
   },
   {
     name: 'undo', destructive: true,
-    description: 'Undo the last model changes (yours or the user\'s), by step; returns what was undone. Your calls close together (within 20 s, with nothing of the user\'s between) are one step, as the user sees them. Past the first step, undo restores a project that new_model, apply_template or import_script replaced. redo: true to redo instead.',
+    description: 'Undo the last model changes (yours or the user\'s), by step; returns what was undone. Your changes close together (each within 20 s of the last, with nothing of the user\'s between, for at most a minute) are one step, as the user sees them; the reply lists what each step held. Past the first step, undo restores a project that new_model, apply_template or import_script replaced. redo: true to redo instead.',
     input: S.obj({ steps: S.int('How many steps (default 1)'), redo: S.bool('Redo instead') }),
     run: (a: { steps?: number; redo?: boolean }, h) => { const n = Math.max(1, a.steps ?? 1); const done = a.redo ? h.redo(n) : h.undo(n); return { data: { [a.redo ? 'redone' : 'undone']: done } } },
   },

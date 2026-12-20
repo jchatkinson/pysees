@@ -159,7 +159,7 @@ export const WOOD_TOOLS: AnyTool[] = [
   },
   {
     name: 'wall_forces', readOnly: true,
-    description: 'Stud wall results at a case and step (or a combination), as the Wood frame results show them: each wall\'s whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall\'s line (force at each member position per storey, compression positive).',
+    description: 'Stud wall results at a case and step (or a combination), as the Wood frame results show them: each wall\'s whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall\'s line (force at each member position per storey, compression positive; members marks a position whose force includes a jack stud J or cripple C).',
     input: S.obj({ target: TARGET_SCHEMA, takedown: S.bool('Also the takedown along each wall\'s line'), case: S.str(), step: S.int(), caseOnly: S.bool(), combo: S.str() }),
     run: async (a: Args, h) => {
       const { res } = await resultsOf(h), f = await frameAt(res, a, h.project()), m = res.model
@@ -178,7 +178,7 @@ export const WOOD_TOOLS: AnyTool[] = [
           wall: e.id, ...(w.label ? { label: w.label } : {}), length: r6(w.layout.length),
           ...(whole ? { whole: { pBase: r6(whole.p[0]), pTop: r6(whole.p[1]), v: r6(whole.v), mBase: r6(whole.m[0]), mTop: r6(whole.m[1]) } } : {}),
           segments: segs.map((s2) => ({ x0: r6(s2.x0), x1: r6(s2.x1), q: r6(s2.v / Math.max(1e-12, s2.x1 - s2.x0)), v: r6(s2.v), mBase: r6(s2.m[0]), chords: s2.chords ? p3(s2.chords) : undefined, pBase: r6(s2.p[0]) })),
-          ...(td && td.storeys.length ? { takedown: { storeys: td.storeys.map((st) => st.label), lines: td.lines.map((ln) => ({ x: r6(ln.x), forces: ln.cells.map((c) => (c ? `${r6(c.force)}${c.kinds ? ` ${c.kinds}` : ''}` : null)) })) } } : {}),
+          ...(td && td.storeys.length ? { takedown: { storeys: td.storeys.map((st) => st.label), lines: td.lines.map((ln) => ({ x: r6(ln.x), forces: ln.cells.map((c) => (c ? r6(c.force) : null)), ...(ln.cells.some((c) => c?.kinds) ? { members: ln.cells.map((c) => c?.kinds || null) } : {}) })) } } : {}),
         }]
       })
       return { data: { at: { case: f.c.stageId, step: f.step }, units: unitsOf(m), walls: rows } }

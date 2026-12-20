@@ -132,7 +132,7 @@ export const REPORT_TOOLS: AnyTool[] = [
   },
   {
     name: 'history',
-    description: 'A response history over the run\'s steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to at most points rows. save: also save it as a plot in the project\'s report (Report tab), under this name.',
+    description: 'A response history over the run\'s steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to about points rows (each bucket of steps keeps its lowest and highest y1, so peaks stay); extremes gives each y channel\'s max and min over every step and the x there. save: also save it as a plot in the project\'s report (Report tab), under this name.',
     input: S.obj({ y: S.arr(CHANNEL), x: CHANNEL, case: S.str('Only this case\'s steps'), points: S.int('Rows at most (default 200)'), save: S.str('Save as a plot with this name') }, ['y']),
     run: async (a: Args, h) => {
       const { res } = await resultsOf(h)
@@ -148,18 +148,30 @@ export const REPORT_TOOLS: AnyTool[] = [
       const hist = await res.history(idx), at = new Map(idx.map((c, k) => [c, hist.data[k]]))
       const cases = await res.cases(), c = a.case ? cases.find((q) => q.stageId === a.case) ?? fail(`No case ${a.case}.`) : null
       const first = c?.first ?? 0, last = c ? c.first + c.count - 1 : hist.pseudoTime.length - 1, n = last - first + 1
-      const every = Math.max(1, Math.ceil(n / Math.max(2, a.points ?? 200)))
       const value = (q: ReturnType<typeof resolve>, ch: Channel, s: number) => q ? r6(q.scale * q.cols.reduce((sum, col, j) => sum + q.sign[j] * at.get(col)![s], 0)) : ch.type === 'time' ? r6(hist.pseudoTime[s]) : s
-      const rows: number[][] = []
-      for (let s = first; s <= last; s += every) rows.push([value(parts[0], x, s), ...ys.map((ch, j) => value(parts[j + 1], ch, s))])
-      if ((last - first) % every) rows.push([value(parts[0], x, last), ...ys.map((ch, j) => value(parts[j + 1], ch, last))])
+      const y1 = (s: number) => value(parts[1], ys[0], s)
+      // Thinned by buckets that keep their lowest and highest y1 step (in step order), so no peak falls between the rows kept.
+      const limit = Math.max(2, a.points ?? 200), every = n <= limit ? 1 : Math.ceil(n / Math.floor(limit / 2))
+      const keep = new Set<number>([first, last])
+      for (let s0 = first; s0 <= last; s0 += every) {
+        let lo = s0, hi = s0
+        for (let s = s0 + 1; s < Math.min(last + 1, s0 + every); s++) { const v = y1(s); if (v < y1(lo)) lo = s; if (v > y1(hi)) hi = s }
+        keep.add(lo).add(hi)
+      }
+      const rows = [...keep].sort((p, q) => p - q).map((s) => [value(parts[0], x, s), ...ys.map((ch, j) => value(parts[j + 1], ch, s))])
+      // Each y channel's extremes over every step, and the x there.
+      const extremes = ys.map((ch, j) => {
+        let lo = first, hi = first
+        for (let s = first + 1; s <= last; s++) { const v = value(parts[j + 1], ch, s); if (v < value(parts[j + 1], ch, lo)) lo = s; if (v > value(parts[j + 1], ch, hi)) hi = s }
+        return { y: `y${j + 1}`, max: value(parts[j + 1], ch, hi), atX: value(parts[0], x, hi), min: value(parts[j + 1], ch, lo), atXMin: value(parts[0], x, lo) }
+      })
       let saved: unknown
       if (a.save) {
         const series: SeriesSpec[] = ys.map((y, i) => ({ id: `s${i + 1}`, label: '', color: SERIES_COLORS[i % SERIES_COLORS.length], visible: true, x, y }))
         const r = h.op('plots.save', { config: { series, sharedX: true, x, showStageTicks: true, showStepMarker: true }, name: a.save })
         saved = r.diagnostics?.some((d) => d.severity === 'error') ? r.diagnostics.map((d) => d.message).join(' ') : r.message
       }
-      return { data: { columns: ['x', ...ys.map((_, i) => `y${i + 1}`)], rows, steps: n, every, units: unitsOf(res.model), ...(saved ? { saved } : {}) } }
+      return { data: { columns: ['x', ...ys.map((_, i) => `y${i + 1}`)], rows, steps: n, ...(every > 1 ? { thinned: `buckets of ${every} steps, each kept at its lowest and highest y1` } : {}), extremes, units: unitsOf(res.model), ...(saved ? { saved } : {}) } }
     },
   },
   {
