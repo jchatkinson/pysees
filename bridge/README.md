@@ -44,6 +44,11 @@ MCP: `pysees-mcp mcp` serves MCP on stdio (hand-written JSON-RPC, `src/mcp.ts`).
 tab connects (kept current by `src/app/lib/llm/llm.test.ts`; `vitest -u` after changing a tool). Files stay here: `ground_motion` reads its
 `file`, and `report` / `export_script` write `saveTo`.
 
+Install and update: `public/install-mcp.sh` (`curl -fsSL https://pysees.app/install-mcp.sh | sh`, Linux x64 and macOS arm64) and
+`public/install-mcp.ps1` (`irm https://pysees.app/install-mcp.ps1 | iex`) put the newest release's pysees-mcp and carapace (checked against
+`SHA256SUMS`) and `pysees.mcpb` in `~/.local/share/pysees-mcp` / `%LOCALAPPDATA%\pysees-mcp`; `PYSEES_MCP_VERSION` pins a version,
+`PYSEES_MCP_DIR` another folder. The dev channel finds Carapace there too, so this also keeps native dev runs on the released engine.
+
 Release: tag `pysees-mcp-vX.Y.Z` (matching `package.json`) and `.github/workflows/release-mcp.yml` builds `bridge/release/build.sh sea` on each
 platform (Node ≥ 25.5 `--build-sea`), zips it with the Carapace CLI of the bundled wasm's release, builds `pysees.mcpb`
 (`bridge/release/manifest.json`) and publishes them. The bundled wasm must be a Carapace release.

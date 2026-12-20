@@ -11,7 +11,21 @@ The agent connects through **pysees-mcp**, the same companion program that does 
 
 ## Installing
 
-Download pysees-mcp from the [releases page](https://github.com/jchatkinson/pysees/releases) (the `pysees-mcp-v…` releases):
+The quickest way to install pysees-mcp, and to update it later, is one line in a terminal. It downloads the newest release (pysees-mcp with the Carapace it runs), checks it against the release's checksums and puts both in one folder (`~/.local/share/pysees-mcp`, or `%LOCALAPPDATA%\pysees-mcp` on Windows):
+
+```bash
+curl -fsSL https://pysees.app/install-mcp.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://pysees.app/install-mcp.ps1 | iex
+```
+
+Run it again whenever a new version comes out; it says so when you already have the newest. It also saves `pysees.mcpb` in that folder: open it to update the Claude Desktop extension.
+
+Or download pysees-mcp yourself from the [releases page](https://github.com/jchatkinson/pysees/releases) (the `pysees-mcp-v…` releases):
 
 - **Claude Desktop:** download `pysees.mcpb` and open it; Claude Desktop installs it as an extension. For native runs, set **Carapace program** in the extension's settings to the `carapace` program from the archive below.
 - **Any other client:** download the archive for your computer. It holds `pysees-mcp` and `carapace`; keep them in the same folder.
