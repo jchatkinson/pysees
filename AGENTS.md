@@ -98,6 +98,16 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   rows (`storeRun.ts`): frames for a step, tiles for histories, summaries for whole-stage extents and case changes (no scans). The newest 5
   runs are kept (Results › Runs, `RunsDialog`; Open results folder reads a `carapace run --store` folder in place). Client side:
   `lib/carapace/carapaceWorkerClient.ts`. Store state: `carapaceRun`.
+- **Progress**: Carapace's progress record (wasm `progress()`, native `run --progress`) every 250 ms; `lib/carapace/runProgress.ts` folds it
+  into a run fraction, smoothed rate, time left and convergence history (`RunProgress.tsx`: status bar, details; `runAttention.ts`: tab
+  title, finish notification).
+- **Native runs** (`docs/native-run-and-bridge-plan.md`): the user runs the companion `pysees-mcp` (`bridge/`, Node ≥ 23.6 runs its
+  TypeScript directly, no dependencies; `node bridge/src/main.ts --dev` for the dev server) and opens the `#pair=` link it prints. It listens
+  on 127.0.0.1 (47610–47619), accepts only the Studio's origins and the pairing token, and runs `carapace run --store` children in run
+  folders (`<root>/runs/<id>/`), which outlive the tab and the companion. Tab side: `lib/companion/` (client, protocol shared with
+  `bridge/`), Results › Run natively (`runNative` / `followNativeRun`), native runs (`native:<id>`) read by the results worker over the
+  companion's data socket (`companionSource.ts`) and listed in Results › Runs. A native run needs the bundled wasm's release (or both dev
+  builds). Tests: `bridge/test/` against a fake `carapace`.
 - Large-model timings: `PERF=1 npx vitest run src/app/lib/perf` (`towerTemplate`; `TOWER=stories,baysX,baysY,mesh`, `DUMP=file.json` for the native CLI).
 - The bundled wasm is a Carapace **release** (`scripts/fetch-carapace.sh <tag>`: a GitHub release asset made by Carapace's `release.yml` on a
   `vX.Y.Z` tag; checksum checked; `wasm/build-info.json` records release, commit, checksum), then regenerate the verification page.
@@ -253,11 +263,11 @@ Carapace and OpenSees are unitless; the **model is stored in one consistent syst
 
 ## Key Constraints
 
-- Analysis is in-browser via Carapace; no OpenSees runtime or server compute.
+- Analysis runs on Carapace in the browser, or natively on the user's machine through the companion; no OpenSees runtime or server compute.
 - ndm/ndf immutable after init.
 - App-managed IDs for all entities.
 - Anything the Carapace compiler can't yet express must surface as a compile diagnostic, not silently degrade.
 - Exported scripts must remain valid OpenSeesPy.
 - Results never enter the model or analysis history; they are derived and discarded when either changes.
 - Scripting (`docs/SCRIPTINGPLAN.md`) is deferred.
-- LLM integration (tool adapter over the operations registry in the tab, a user-run `pysees-mcp` bridge paired with the tab over localhost, in-app assistant; `docs/llm-integration-plan.md`) and native runs through the same local companion (`docs/native-run-and-bridge-plan.md`) are deferred.
+- LLM integration (tool adapter over the operations registry in the tab, the companion's `agent` role, in-app assistant; `docs/llm-integration-plan.md`) is deferred.

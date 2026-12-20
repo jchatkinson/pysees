@@ -1,6 +1,6 @@
 # Results store, native runs and the local companion (plan)
 
-**Status:** plan, nothing implemented. Written 2026-12-19, revised the same day: one results store for browser and native runs, progress,
+**Status:** Phases 1–5 built on branch `results-store` (2026-12-19; see §7 for what is left). Written 2026-12-19, revised the same day: one results store for browser and native runs, progress,
 no backward compatibility with today's IndexedDB results. Covers:
 
 - a new results store written by Carapace and read by PySees, replacing the IndexedDB result blocks for **every** run;
@@ -235,6 +235,16 @@ worker, summaries for extents and case changes, the run list (keep 5, delete, re
 folder, File › Export input; IndexedDB results removed. Not yet: native writer threads, native release assets, transient step diagnostics
 in the step records (iterations/retries are written, the dynamic stage's extra fields are not), Firefox/Safari checks, a quota error path
 beyond the run failing with the browser's error, the large-run benchmark (Phase 2).
+
+**Phases 2–5 status (2026-12-19):** built: benchmarks (`docs/results-store-benchmarks.md`: ~5% write cost, flat native memory,
+millisecond reads; one model size, elastic only); progress records (wasm `progress()`, `run --progress`; transient stages now report
+iterations), the progress UI (status bar, details with stages and convergence, tab title, finish notification); the companion
+(`bridge/`, role runner: pairing, origin and token checks, run folders, queue, cancel, detach, adoption as `interrupted`, data socket) and the
+tab side (Run natively, follow and detach, native runs in the run list, results over the data socket). Not yet: live result channel and
+Show latest step in the progress panel; reading `steps.dat` to fill a reattached run's convergence history; the run menu (threads,
+precision, recording interval, size estimate); npm packaging (`pysees-mcp` with platform binaries), `.mcpb`, signing; native release
+assets in Carapace's release workflow; native parity tests; a check that the companion's dev build is the wasm's commit (the CLI's
+`version` reports `commit: null` in dev builds); Firefox/Safari; Phase 6 (MCP role) and 7.
 
 1. **Store crate and browser runs on it.** Carapace: `carapace-store` (writer core, sans-IO reader, native and wasm adapters), store spec,
    wasm session API with the store, transient diagnostics, recording interval, `version`, `run --store`, `store info`, native release
