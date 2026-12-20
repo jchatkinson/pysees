@@ -9,7 +9,7 @@ import { useResultFormat } from '@/app/lib/useResultFormat'
 import { DataTable } from '@/app/components/ui/data-table'
 import { columnFilterFn } from '@/app/components/ui/column-filter'
 import { modeFrequencyHz, modePeriod } from '@/app/lib/modal'
-import { getRunLayout, listRuns, queryJointDisplacements, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { getRunLayout, queryJointDisplacements, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
 import { ResultsDisplaySettings, ResultsStudWalls } from '@/app/components/ResultsDisplaySettings'
 import { SectionCutsPanel } from '@/app/components/SectionCutsPanel'
 import type { RecorderKind } from '@/app/types/resultsStorage'
@@ -89,8 +89,9 @@ export function ResultsPanel() {
     setError(null)
     void (async () => {
       try {
-        // The run on screen (other kept runs are in the run list).
-        const allRuns = (await listRuns()).runs.filter((r) => r.runId === shownRunId)
+        // The run on screen, browser or native (other runs are in the run list).
+        const shown = shownRunId ? (await getRunLayout(shownRunId)).run : null
+        const allRuns = shown ? [shown] : []
         if (modalTable) {
           const m0 = Array.from({ length: modelNdm }, () => 0)
           const withModal = allRuns

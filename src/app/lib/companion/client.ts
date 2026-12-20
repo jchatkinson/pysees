@@ -1,0 +1,143 @@
+import { create } from 'zustand'
+import buildInfo from '@/app/carapace/wasm/build-info.json'
+import { PROTOCOL_VERSION, type CompanionInfo, type ControlMessage, type ControlRequest, type NativeRun } from './protocol'
+
+/** The tab's side of the companion (plan §5): pairing, the control socket, native runs. Main thread only; the results worker reads
+ * native runs' files over the data socket with tickets from here (`dataTicket`). */
+
+const STORAGE_KEY = 'pysees.companion'
+const RETRY_MS = 5000
+export { NATIVE_PREFIX, nativeId, isNative, companionRunId } from './ids'
+
+export interface CompanionState {
+  status: 'off' | 'connecting' | 'paired' | 'unreachable'
+  port: number | null
+  info: CompanionInfo | null
+  runs: NativeRun[]
+  error: string | null
+  /** A pairing link was opened: the port waiting for the user's yes. */
+  pairOffer: { port: number; token: string } | null
+}
+
+export const useCompanion = create<CompanionState>(() => ({ status: 'off', port: null, info: null, runs: [], error: null, pairOffer: null }))
+
+/** Whether native runs can use this companion's Carapace: the same release as the bundled wasm, or with both dev builds, the same engine
+ * and store versions. Null when they can, else why not. */
+export function engineMismatch(info: CompanionInfo | null): string | null {
+  if (!info) return 'No companion paired.'
+  const c = info.carapace
+  if (!c) return info.reason ?? 'The companion has no Carapace binary.'
+  const wasm = buildInfo as { release: string | null }
+  if (wasm.release) return c.release === wasm.release ? null : `The companion's Carapace is ${c.release ?? 'a development build'}; this Studio needs ${wasm.release}.`
+  if (c.release) return `This Studio runs a development Carapace build; the companion's is ${c.release}.`
+  return c.storeVersion === 1 ? null : `The companion's Carapace writes store version ${c.storeVersion}.`
+}
+
+type Stored = { port: number; token: string }
+function stored(): Stored | null {
+  try { const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'); return s && typeof s.port === 'number' && typeof s.token === 'string' ? s : null } catch { return null }
+}
+
+let ws: WebSocket | null = null
+let nextId = 1
+const pending = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>()
+const progressListeners = new Map<string, Set<(record: unknown) => void>>()
+const statusListeners = new Set<(run: NativeRun) => void>()
+let retry: ReturnType<typeof setTimeout> | null = null
+
+function request<T = unknown>(body: Omit<ControlRequest, 'id'> & { type: ControlRequest['type'] }): Promise<T> {
+  return new Promise((ok, fail) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return fail(new Error('The companion is not connected.'))
+    const id = nextId++
+    pending.set(id, { ok: ok as (v: unknown) => void, fail })
+    ws.send(JSON.stringify({ ...body, id }))
+  })
+}
+
+function connect(port: number, token: string) {
+  if (retry) { clearTimeout(retry); retry = null }
+  ws?.close()
+  useCompanion.setState({ status: 'connecting', port, error: null })
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/control`)
+  ws = socket
+  socket.onopen = async () => {
+    try {
+      const info = await request<CompanionInfo>({ type: 'hello', token, studioVersion: import.meta.env.VITE_APP_VERSION ?? 'dev', protocol: PROTOCOL_VERSION } as never)
+      const runs = await request<NativeRun[]>({ type: 'runs' } as never)
+      useCompanion.setState({ status: 'paired', info, runs, error: null })
+    } catch (e) { useCompanion.setState({ status: 'unreachable', error: e instanceof Error ? e.message : String(e) }) }
+  }
+  socket.onmessage = (e) => {
+    const m = JSON.parse(String(e.data)) as ControlMessage
+    if (m.type === 'reply') {
+      const p = pending.get(m.id)
+      pending.delete(m.id)
+      if (m.ok) p?.ok(m.result); else p?.fail(new Error(m.error))
+    } else if (m.type === 'progress') progressListeners.get(m.runId)?.forEach((f) => f(m.record))
+    else if (m.type === 'runStatus') {
+      useCompanion.setState((s) => ({ runs: [m.run, ...s.runs.filter((r) => r.runId !== m.run.runId)].sort((a, b) => b.startedAt - a.startedAt) }))
+      statusListeners.forEach((f) => f(m.run))
+    } else if (m.type === 'replaced') { forget(false); useCompanion.setState({ error: 'Another tab paired with the companion.' }) }
+  }
+  socket.onclose = () => {
+    if (ws !== socket) return
+    ws = null
+    for (const [, p] of pending) p.fail(new Error('The companion disconnected.'))
+    pending.clear()
+    const s = stored()
+    if (!s) return useCompanion.setState({ status: 'off', info: null, runs: [] })
+    // Keep trying while the companion is away (it may not be started yet).
+    useCompanion.setState((st) => ({ status: 'unreachable', info: st.info }))
+    retry = setTimeout(() => connect(s.port, s.token), RETRY_MS)
+  }
+}
+
+/** On load: a `#pair=PORT.TOKEN` fragment (removed from the URL) becomes an offer the user confirms; otherwise reconnect to the stored
+ * companion. */
+export function startCompanionClient() {
+  const m = /[#&]pair=(\d{2,5})\.([A-Za-z0-9_-]{16,})/.exec(location.hash)
+  if (m) {
+    history.replaceState(null, '', location.pathname + location.search)
+    useCompanion.setState({ pairOffer: { port: Number(m[1]), token: m[2] } })
+  }
+  const s = stored()
+  if (s) connect(s.port, s.token)
+}
+
+export function acceptPairing() {
+  const offer = useCompanion.getState().pairOffer
+  if (!offer) return
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(offer))
+  useCompanion.setState({ pairOffer: null })
+  connect(offer.port, offer.token)
+}
+
+export function declinePairing() { useCompanion.setState({ pairOffer: null }) }
+
+/** Disconnects and forgets the companion (a new pairing link is needed to reconnect). */
+export function forget(close = true) {
+  localStorage.removeItem(STORAGE_KEY)
+  if (retry) { clearTimeout(retry); retry = null }
+  const s = ws
+  ws = null
+  if (close) s?.close()
+  useCompanion.setState({ status: 'off', port: null, info: null, runs: [] })
+}
+
+export const companion = {
+  runStart: (params: Omit<Extract<ControlRequest, { type: 'runStart' }>, 'id' | 'type'>) => request<NativeRun>({ type: 'runStart', ...params } as never),
+  cancel: (runId: string) => request({ type: 'runCancel', runId } as never),
+  remove: async (runId: string) => { await request({ type: 'runDelete', runId } as never); useCompanion.setState((s) => ({ runs: s.runs.filter((r) => r.runId !== runId) })) },
+  refresh: async () => useCompanion.setState({ runs: await request<NativeRun[]>({ type: 'runs' } as never) }),
+  reveal: (runId: string) => request({ type: 'reveal', runId } as never),
+  dataTicket: () => request<string>({ type: 'dataTicket' } as never),
+  /** Progress records of a run until the returned function is called. */
+  watch(runId: string, onRecord: (record: unknown) => void) {
+    let set = progressListeners.get(runId)
+    if (!set) progressListeners.set(runId, (set = new Set()))
+    set.add(onRecord)
+    void request({ type: 'watch', runId } as never).catch(() => {})
+    return () => { set!.delete(onRecord); if (!set!.size) { progressListeners.delete(runId); void request({ type: 'unwatch', runId } as never).catch(() => {}) } }
+  },
+  onStatus(f: (run: NativeRun) => void) { statusListeners.add(f); return () => { statusListeners.delete(f) } },
+}

@@ -31,6 +31,7 @@ describe('run progress', () => {
   })
 
   it('formats durations', () => {
+    expect(formatDuration(0.33)).toBe('0.3 s')
     expect(formatDuration(42)).toBe('42 s')
     expect(formatDuration(125)).toBe('2 min 5 s')
     expect(formatDuration(3 * 3600 + 120)).toBe('3 h 2 min')

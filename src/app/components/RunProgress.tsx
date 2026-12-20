@@ -66,6 +66,7 @@ export function RunProgressDetails({ p, running }: { p: RunProgress; running: bo
 export function RunProgressStatus() {
   const run = useAppStore((s) => s.carapaceRun)
   const cancel = useAppStore((s) => s.cancelCarapaceRun)
+  const detach = useAppStore((s) => s.detachNativeRun)
   if (run.status !== 'running' || !run.progress) return null
   const p = run.progress, f = runFraction(p), left = timeRemaining(p)
   return (
@@ -73,10 +74,11 @@ export function RunProgressStatus() {
       <Popover>
         <PopoverTrigger render={<button className="flex items-center gap-2 rounded px-1.5 py-0.5 hover:bg-accent" aria-label="Run progress" />}>
           <Progress value={f === null ? null : f * 100} className="w-24" />
-          <span className="tabular-nums">{percent(f)}{left !== null ? ` · ${formatDuration(left)} left` : ''}</span>
+          <span className="tabular-nums">{run.engine === 'native' ? 'Native ' : ''}{percent(f)}{left !== null ? ` · ${formatDuration(left)} left` : ''}</span>
         </PopoverTrigger>
         <PopoverContent side="top" align="end" className="w-80"><RunProgressDetails p={p} running /></PopoverContent>
       </Popover>
+      {run.engine === 'native' && <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs" title="Stop following this run here; it goes on natively (Results › Runs)" onClick={detach}>Detach</Button>}
       <Button variant="ghost" size="icon" className="size-6" aria-label="Cancel the run" title="Cancel the run" onClick={cancel}><X className="size-3.5" /></Button>
     </div>
   )

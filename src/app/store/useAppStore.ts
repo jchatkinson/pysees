@@ -15,7 +15,10 @@ import { previewDeleteEntity, type ModelDeletableKind } from '@/app/lib/modelWri
 import { runMaterialPreview as runCarapaceMaterialPreview } from '@/app/lib/carapace/materialPreview'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carapaceWorkerClient'
-import { deleteRun } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { deleteRun, getRunLayout, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { companion, engineMismatch, isNative, nativeId, useCompanion } from '@/app/lib/companion/client'
+import { inputHash, runInfoFor } from '@/app/lib/resultsStore/runInfo'
+import type { ProgressRecord } from '@/app/lib/carapace/runProgress'
 import { emptyProgress, nextProgress, stagePlan } from '@/app/lib/carapace/runProgress'
 import { serializeProject } from '@/app/lib/project/serialize'
 import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
@@ -51,10 +54,14 @@ export interface CarapaceRunState {
   error: string | null
   progress: CarapaceRunProgress | null
   runId: string | null
+  /** Where it runs: in this tab, or natively through the companion. */
+  engine?: 'browser' | 'native'
 }
 
 const IDLE_CARAPACE_RUN: CarapaceRunState = { status: 'idle', diagnostics: [], result: null, error: null, progress: null, runId: null }
 let activeCarapaceCancel: (() => void) | null = null
+/** Stops following a native run without stopping it (the run goes on; it is in the run list). */
+let detachNative: (() => void) | null = null
 
 const DEFAULT_STRAIN_PROTOCOL = [0, 0.001, -0.001, 0.002, -0.002, 0.003, -0.003, 0]
 let activePreviewJob: string | null = null
@@ -155,6 +162,12 @@ export interface AppStore {
   // Carapace run
   carapaceRun: CarapaceRunState
   runCarapace: () => Promise<void>
+  /** Runs the model on the companion's native Carapace (`lib/companion`); the run goes on if the tab closes. */
+  runNative: (options?: { threads?: number; precision?: 'f32' | 'f64' }) => Promise<void>
+  /** Stops following the native run on screen; it goes on in the companion (Results › Runs shows it). */
+  detachNativeRun: () => void
+  /** A companion is paired with a matching engine (mirrored from `useCompanion` so commands re-render). */
+  nativeReady: boolean
   cancelCarapaceRun: () => void
   clearCarapaceRun: () => void
   /** Drop the stored results (and the run's status), keeping the display preferences. */
@@ -510,7 +523,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   clearResults: () => {
     activeCarapaceCancel?.()
     const runId = get().resultsView.runId ?? get().carapaceRun.runId
-    if (runId) void deleteRun(runId)
+    // A native run's folder is the user's, on their disk: Clear only takes it off screen (Results › Runs deletes it).
+    if (runId && !isNative(runId)) void deleteRun(runId)
     set((s) => ({ carapaceRun: IDLE_CARAPACE_RUN, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
   },
   runCarapace: async () => {
@@ -547,6 +561,52 @@ export const useAppStore = create<AppStore>((set, get) => {
       set((s) => ({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics, result: null, error: cancelled ? null : String(error), progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId } }))
     } finally {
       activeCarapaceCancel = null
+    }
+  },
+
+  nativeReady: false,
+  detachNativeRun: () => detachNative?.(),
+  runNative: async (options = {}) => {
+    const mismatch = engineMismatch(useCompanion.getState().info)
+    if (useCompanion.getState().status !== 'paired' || mismatch) { set({ status: `Run natively: ${mismatch ?? 'the companion is not connected.'}` }); return }
+    const { model, analysisHistory } = get()
+    set({ carapaceRun: { status: 'compiling', diagnostics: [], result: null, error: null, progress: null, runId: null, engine: 'native' } })
+    const compiled = compileInputV1(model, analysisHistory)
+    const { input, diagnostics } = compiled
+    if (!input) { set({ carapaceRun: { status: 'error', diagnostics, result: null, error: 'Compile failed — see diagnostics.', progress: null, runId: null, engine: 'native' } }); return }
+    const runId = nextCarapaceRunId(), id = nativeId(runId)
+    const hash = await inputHash(input)
+    let project: string | null = null
+    try { project = serializeProject(captureProject(get())) } catch { /* reopening with its project won't be offered */ }
+    set((s) => ({ carapaceRun: { status: 'running', diagnostics, result: null, error: null, progress: emptyProgress(stagePlan(input)), runId: id, engine: 'native' }, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
+    const mine = () => get().carapaceRun.runId === id
+    const unwatch = companion.watch(runId, (record) => set((s) => (mine() && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record as ProgressRecord) } } : {})))
+    let unstatus = () => {}
+    const stop = () => { unwatch(); unstatus(); activeCarapaceCancel = null; detachNative = null }
+    detachNative = () => { stop(); if (mine()) set({ carapaceRun: IDLE_CARAPACE_RUN, status: 'The native run goes on: Results › Runs shows it.' }) }
+    activeCarapaceCancel = () => { void companion.cancel(runId).catch(() => {}) }
+    unstatus = companion.onStatus(async (run) => {
+      if (run.runId !== runId || run.status === 'running' || run.status === 'queued') return
+      stop()
+      if (!mine()) return
+      if (run.status !== 'complete') {
+        set((s) => ({ carapaceRun: { ...s.carapaceRun, status: run.status === 'cancelled' ? 'cancelled' : 'error', error: run.status === 'cancelled' ? null : run.error ?? run.status } }))
+        return
+      }
+      try {
+        const { run: meta } = await getRunLayout(id)
+        const modalStageCount = (await queryModal(id)).stages.length
+        const sampleCount = meta?.sampleCount ?? 0
+        set((s) => ({ carapaceRun: { ...s.carapaceRun, status: 'done', result: { stagesRun: s.carapaceRun.progress?.plan.map((p) => p.id) ?? [], finalStageId: undefined, error: null, sampleCount, modalStageCount } } }))
+        get().showRun({ runId: id, sampleCount, modalStageCount })
+      } catch (e) { set((s) => ({ carapaceRun: { ...s.carapaceRun, status: 'error', error: `The run finished, but its results could not be read: ${e}` } })) }
+    })
+    try {
+      const info = runInfoFor(id, { ...compiled, input }, hash)
+      await companion.runStart({ runId, input, info, project, inputHash: hash, threads: options.threads ?? 0, precision: options.precision ?? 'f32' })
+    } catch (e) {
+      stop()
+      set((s) => ({ carapaceRun: { ...s.carapaceRun, status: 'error', error: e instanceof Error ? e.message : String(e) } }))
     }
   },
 
@@ -656,7 +716,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   runsDialogOpen: false,
   setRunsDialogOpen: (open) => set({ runsDialogOpen: open }),
   showRun: ({ runId, sampleCount, modalStageCount = 0 }) => set((s) => ({
-    carapaceRun: IDLE_CARAPACE_RUN,
+    // Keep the run's status and progress when it is the run that just finished; another run replaces them.
+    carapaceRun: s.carapaceRun.runId === runId ? s.carapaceRun : IDLE_CARAPACE_RUN,
     resultsView: sampleCount > 0
       ? { ...s.resultsView, runId, caseStage: null, step: sampleCount - 1, stepFrac: 0, playing: false, type: s.resultsView.type === 'none' || s.resultsView.type === 'mode' ? 'deformed' : s.resultsView.type }
       : modalStageCount > 0 ? { ...s.resultsView, runId, step: 0, stepFrac: 0, mode: 0, caseStage: null, playing: false, type: 'mode' } : s.resultsView,
@@ -868,7 +929,9 @@ useAppStore.subscribe((s, prev) => {
   if (s.pendingRun && s.model === prev.model && prev.importPreview && !s.importPreview) { useAppStore.setState({ pendingRun: null }); return }
   if (s.model === prev.model && s.analysisHistory === prev.analysisHistory) return
   if (s.pendingRun) { const run = s.pendingRun; useAppStore.setState({ pendingRun: null }); s.showRun(run); return }
-  if (s.carapaceRun.status === 'running' || s.carapaceRun.status === 'compiling') s.cancelCarapaceRun()
+  // A native run goes on (it is in the run list); a browser run would describe a model that no longer exists.
+  if (s.carapaceRun.engine === 'native' && detachNative) detachNative()
+  else if (s.carapaceRun.status === 'running' || s.carapaceRun.status === 'compiling') s.cancelCarapaceRun()
   if (s.carapaceRun.status === 'idle' && s.resultsView.runId === null) return
   useAppStore.setState({
     carapaceRun: s.carapaceRun.status === 'done' ? IDLE_CARAPACE_RUN : s.carapaceRun,

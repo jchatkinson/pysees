@@ -1,6 +1,8 @@
 import type { RunMetadata, StorageReply, StorageRequest } from '@/app/types/resultsStorage'
 import { deleteRunDir, FilesSource, OpfsSource, readText, RUN_INFO, RUN_PROJECT, runDir, runIds } from '@/app/lib/resultsStore/opfs'
 import { StoreReader } from '@/app/lib/resultsStore/reader'
+import { CompanionData, CompanionSource } from '@/app/lib/resultsStore/companionSource'
+import { companionRunId, isNative } from '@/app/lib/companion/ids'
 import { StoreRun, type PyseesRunInfo } from '@/app/lib/resultsStore/storeRun'
 
 /** The results worker: reads runs' results stores from OPFS (`lib/resultsStore/`) and answers the main thread's queries as
@@ -14,6 +16,11 @@ const ctx = self as unknown as {
 try { indexedDB.deleteDatabase('pysees-results') } catch { /* no IndexedDB */ }
 
 const open = new Map<string, Promise<StoreRun | null>>()
+let companionData: CompanionData | null = null
+const companionSource = (runId: string) => {
+  if (!companionData || companionData.closed) throw new Error('companion not connected')
+  return new CompanionSource(companionData, companionRunId(runId))
+}
 
 async function info(runId: string): Promise<PyseesRunInfo | null> {
   try { const text = await readText(await runDir(runId), RUN_INFO); return text ? JSON.parse(text) as PyseesRunInfo : null } catch { return null }
@@ -23,7 +30,16 @@ async function info(runId: string): Promise<PyseesRunInfo | null> {
 async function storeRun(runId: string): Promise<StoreRun | null> {
   let p = open.get(runId)
   if (!p) {
-    p = (async () => { const i = await info(runId); return i ? StoreRun.open(new OpfsSource(await runDir(runId)), i) : null })()
+    p = (async () => {
+      if (isNative(runId)) {
+        const source = companionSource(runId), text = await source.text(RUN_INFO)
+        if (!text) return null
+        const i = JSON.parse(text) as PyseesRunInfo
+        return StoreRun.open(source, { ...i, run: { ...i.run, runId } })
+      }
+      const i = await info(runId)
+      return i ? StoreRun.open(new OpfsSource(await runDir(runId)), i) : null
+    })()
     p.catch(() => open.delete(runId))
     open.set(runId, p)
     return p
@@ -67,6 +83,17 @@ async function handle(request: StorageRequest): Promise<StorageReply> {
       const old = ids.filter((id) => !request.except.includes(id)).sort((a, b) => started.get(b)! - started.get(a)!).slice(Math.max(0, request.keep))
       for (const id of old) await deleteRun(id)
       return { type: 'pruneRunsAck', requestId, deleted: old }
+    }
+    case 'companion': {
+      companionData?.close()
+      companionData = await CompanionData.open(request.port, request.ticket)
+      // Native runs opened over an earlier socket read through a closed one: reopen them.
+      for (const id of [...open.keys()]) if (isNative(id)) open.delete(id)
+      return { type: 'companionAck', requestId }
+    }
+    case 'runText': {
+      const text = isNative(request.runId) ? await companionSource(request.runId).text(request.file) : await readText(await runDir(request.runId), request.file)
+      return { type: 'runTextResult', requestId, runId: request.runId, text }
     }
     case 'openFolder': {
       const source = new FilesSource(request.files)

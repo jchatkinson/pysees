@@ -49,7 +49,7 @@ export async function readText(dir: FileSystemDirectoryHandle, name: string): Pr
 export const QUOTA_MARK = 'QuotaExceededError'
 function guarded(write: () => void) {
   try { write() } catch (e) {
-    if (e instanceof DOMException && e.name === QUOTA_MARK) throw new Error(`${QUOTA_MARK}: ${e.message}`)
+    if (e instanceof DOMException && e.name === QUOTA_MARK) throw new Error(`${QUOTA_MARK}: ${e.message}`, { cause: e })
     throw e
   }
 }

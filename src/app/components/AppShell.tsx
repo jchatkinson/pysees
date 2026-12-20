@@ -17,6 +17,7 @@ import { UnderlaysDialog } from '@/app/components/UnderlaysDialog'
 import { UnitsDialog } from '@/app/components/UnitsDialog'
 import { useRunAttention } from '@/app/lib/carapace/runAttention'
 import { RunsDialog } from '@/app/components/RunsDialog'
+import { CompanionPairing } from '@/app/components/Companion'
 import { CombosDialog } from '@/app/components/CombosDialog'
 import { ModelTablesDialog } from '@/app/components/ModelTablesDialog'
 import { MassSourceDialog } from '@/app/components/MassSourceDialog'
@@ -107,6 +108,7 @@ export function AppShell() {
       <ConnectedUnitsDialog />
       <CombosDialog />
       <RunsDialog />
+      <CompanionPairing />
       <ModelTablesDialog />
       <MassSourceDialog />
       <EditDialog />

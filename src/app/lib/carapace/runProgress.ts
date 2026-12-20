@@ -96,6 +96,7 @@ export function stageStates(p: RunProgress): { id: string; kind: string; steps: 
 
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds)) return '—'
+  if (seconds < 10) return `${seconds.toFixed(1)} s`
   const s = Math.round(seconds)
   if (s < 60) return `${s} s`
   const m = Math.floor(s / 60)

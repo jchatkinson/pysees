@@ -124,6 +124,10 @@ export type StorageRequest =
   /** Opens a results store from files the user picked (read in place, for this session only) as run `runId`. Its own
    * `pysees.json` if it has one, else `info` (the current model's), which the store's input hash must match. */
   | { type: 'openFolder'; requestId: string; runId: string; files: File[]; info: unknown }
+  /** Opens the companion's data socket (a one-time ticket from the tab's control connection) for native runs (`native:<id>`). */
+  | { type: 'companion'; requestId: string; port: number; ticket: string }
+  /** A text file next to a run's store (`project.pysees.py`), or null. */
+  | { type: 'runText'; requestId: string; runId: string; file: string }
 
 // Every reply carries the requestId of the StorageRequest it answers. `storageError` can be sent in place of any other reply.
 export type StorageReply =
@@ -144,4 +148,6 @@ export type StorageReply =
   | { type: 'queryColumnsResult'; requestId: string; runId: string; sampleCount: number; pseudoTime: Float64Array; stage: Uint16Array; data: Float64Array[] }
   | { type: 'queryStageEndsResult'; requestId: string; runId: string; ends: { initial: Float64Array; last: Float64Array } | null }
   | { type: 'openFolderResult'; requestId: string; runId: string; run: RunMetadata }
+  | { type: 'companionAck'; requestId: string }
+  | { type: 'runTextResult'; requestId: string; runId: string; text: string | null }
   | { type: 'storageError'; requestId: string; runId: string; detail: string }

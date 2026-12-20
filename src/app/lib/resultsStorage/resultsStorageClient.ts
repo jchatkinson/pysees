@@ -1,4 +1,6 @@
 import type { RecorderKind, StorageReply, StorageRequest } from '@/app/types/resultsStorage'
+import { companion, useCompanion } from '@/app/lib/companion/client'
+import { isNative } from '@/app/lib/companion/ids'
 
 let worker: Worker | null = null
 /** Requests awaiting a reply, by request id: one listener routes every reply, rather than one listener per request checking each. */
@@ -22,12 +24,36 @@ function nextRequestId(): string {
   return `req-${Date.now()}-${requestCounter++}`
 }
 
-function send<R extends StorageReply>(request: StorageRequest): Promise<R> {
+function post<R extends StorageReply>(request: StorageRequest): Promise<R> {
   const w = getWorker()
   return new Promise((resolve, reject) => {
     pending.set(request.requestId, { resolve: (reply) => resolve(reply as R), reject })
     w.postMessage(request)
   })
+}
+
+// Native runs are read over the companion's data socket, which the worker opens with a ticket from the tab's control connection.
+let companionReady: Promise<void> | null = null
+function ensureCompanionData(): Promise<void> {
+  companionReady ??= (async () => {
+    const port = useCompanion.getState().port
+    if (port === null || useCompanion.getState().status !== 'paired') throw new Error('The companion is not connected: start pysees-mcp to read native runs.')
+    const ticket = await companion.dataTicket()
+    await post({ type: 'companion', requestId: nextRequestId(), port, ticket })
+  })().catch((e) => { companionReady = null; throw e })
+  return companionReady
+}
+
+async function send<R extends StorageReply>(request: StorageRequest): Promise<R> {
+  if (!('runId' in request) || !isNative(request.runId) || request.type === 'openFolder') return post<R>(request)
+  await ensureCompanionData()
+  try { return await post<R>(request) } catch (e) {
+    if (!String(e).includes('companion not connected')) throw e
+    // The data socket closed (companion restarted): once more with a new one.
+    companionReady = null
+    await ensureCompanionData()
+    return post<R>({ ...request, requestId: nextRequestId() })
+  }
 }
 
 /** Main-thread client of the results worker (resultsStorageWorker.ts), which reads runs' results stores from OPFS. Runs
@@ -86,4 +112,9 @@ export function openFolder(runId: string, files: File[], info: unknown) {
 /** A stage's first and last rows (pseudo-time NaN), from the store's summary; null when it has none. */
 export function queryStageEnds(runId: string, stageIndex: number) {
   return send<Extract<StorageReply, { type: 'queryStageEndsResult' }>>({ type: 'queryStageEnds', requestId: nextRequestId(), runId, stageIndex })
+}
+
+/** A text file next to a run's store (`project.pysees.py`), browser or native. */
+export function runText(runId: string, file: string) {
+  return send<Extract<StorageReply, { type: 'runTextResult' }>>({ type: 'runText', requestId: nextRequestId(), runId, file })
 }
