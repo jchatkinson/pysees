@@ -51,7 +51,7 @@ export interface StepFrame {
   row: Float64Array
 }
 
-function buildLayout(run: RunMetadata, recorders: RecorderMetadata[], stages: StageMetadata[]): RunLayout {
+export function buildLayout(run: RunMetadata, recorders: RecorderMetadata[], stages: StageMetadata[]): RunLayout {
   const columns: RunLayout['columns'] = { disp: new Map(), vel: new Map(), accel: new Map(), reaction: new Map(), force: new Map(), shell: new Map(), studWall: new Map(), joistFloor: new Map() }
   for (const rec of recorders) {
     const kind = rec.kind ?? 'disp'

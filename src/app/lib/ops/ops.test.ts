@@ -161,6 +161,14 @@ describe('layout, analysis and report operations', () => {
     ctx = run(ctx, 'analysis.delete', { index: 0 })
     expect(ctx.project.analysis.cursor).toBe(0)
   })
+
+  it('analysis.set replaces the sequence with the cursor on its last command', () => {
+    const cmd = (n: number) => ({ id: `c${n}` }) as never
+    let ctx = run(ctxOf(frame()), 'analysis.push', { command: cmd(1) })
+    ctx = run(ctx, 'analysis.set', { commands: [cmd(2), cmd(3)] })
+    expect(ctx.project.analysis.commands.map((c) => (c as unknown as { id: string }).id)).toEqual(['c2', 'c3'])
+    expect(ctx.project.analysis.cursor).toBe(1)
+  })
 })
 
 describe('project operations', () => {

@@ -20,7 +20,7 @@ export const OPS = {
   'grid.set': layout.gridSet, 'grid.add': layout.gridAdd, 'grid.update': layout.gridUpdate, 'grid.remove': layout.gridRemove,
   'level.set': layout.levelSet, 'level.add': layout.levelAdd, 'level.update': layout.levelUpdate, 'level.remove': layout.levelRemove, 'level.move': layout.levelMove,
   'underlay.add': layout.underlayAdd, 'underlay.update': layout.underlayUpdate, 'underlay.remove': layout.underlayRemove,
-  'analysis.push': analysis.analysisPush, 'analysis.insert': analysis.analysisInsert, 'analysis.update': analysis.analysisUpdate, 'analysis.toggle': analysis.analysisToggle,
+  'analysis.push': analysis.analysisPush, 'analysis.set': analysis.analysisSet, 'analysis.insert': analysis.analysisInsert, 'analysis.update': analysis.analysisUpdate, 'analysis.toggle': analysis.analysisToggle,
   'analysis.move': analysis.analysisMove, 'analysis.delete': analysis.analysisDelete, 'analysis.undo': analysis.analysisUndo, 'analysis.redo': analysis.analysisRedo,
   'combos.set': report.combosSet, 'sectionCuts.set': report.sectionCutsSet, 'plots.save': report.plotSave, 'plots.update': report.plotUpdate, 'plots.rename': report.plotRename, 'plots.delete': report.plotDelete,
   'project.new': project.projectNew, 'project.init': project.projectInit, 'project.open': project.projectOpen, 'template.apply': project.templateApply,
