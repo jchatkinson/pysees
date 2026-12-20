@@ -30,7 +30,7 @@ case "${1:-}" in
       for pair in x86_64-pc-windows-msvc:win32-x64 aarch64-apple-darwin:darwin-arm64 x86_64-unknown-linux-gnu:linux-x64; do
         target=${pair%%:*} plat=${pair##*:}
         gh release download "$release" -R jchatkinson/carapace -p "carapace-cli-$release-$target.*" -D "$dl/$plat"
-        (cd "$dl/$plat" && for f in *.zip *.tar.gz; do [ -f "$f" ] || continue; sha256sum -c "$f.sha256" > /dev/null || { echo "$f: checksum mismatch" >&2; exit 1; }
+        (cd "$dl/$plat" && for f in *.zip *.tar.gz; do [ -f "$f" ] || continue; want=$(head -c 64 "$f.sha256" | tr 'A-F' 'a-f'); [ "$want" = "$(sha256sum "$f" | cut -c1-64)" ] || { echo "$f: checksum mismatch" >&2; exit 1; }
           case "$f" in *.zip) python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall('.')" "$f" ;; *) tar xzf "$f" ;; esac; done)
         mkdir -p "$stage/server/carapace/$plat"
         find "$dl/$plat" -type f \( -name carapace -o -name carapace.exe \) -exec cp {} "$stage/server/carapace/$plat/" \;

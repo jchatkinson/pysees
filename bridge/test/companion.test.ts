@@ -165,7 +165,7 @@ describe('finding Carapace', () => {
     expect(expandPath('%PYSEES_TEST_DIR%/carapace')).toBe('/opt/x/carapace')
     expect(expandPath('%pysees_test_dir%/carapace')).toBe('/opt/x/carapace')
     expect(expandPath('"${PYSEES_TEST_DIR}/carapace"')).toBe('/opt/x/carapace')
-    expect(expandPath('~/carapace')).toBe(join(homedir(), 'carapace'))
+    expect(expandPath('~/carapace')).toBe(`${homedir()}/carapace`)
     expect(expandPath('%NOT_SET_HERE%/c')).toBe('%NOT_SET_HERE%/c')
   })
 
