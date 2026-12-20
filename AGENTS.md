@@ -99,15 +99,18 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   runs are kept (Results › Runs, `RunsDialog`; Open results folder reads a `carapace run --store` folder in place). Client side:
   `lib/carapace/carapaceWorkerClient.ts`. Store state: `carapaceRun`.
 - **Progress**: Carapace's progress record (wasm `progress()`, native `run --progress`) every 250 ms; `lib/carapace/runProgress.ts` folds it
-  into a run fraction, smoothed rate, time left and convergence history (`RunProgress.tsx`: status bar, details; `runAttention.ts`: tab
-  title, finish notification).
+  into a run fraction, smoothed rate, time left and convergence history (`RunProgress.tsx`: status bar, details, Show latest step;
+  `runAttention.ts`: tab title, finish notification). Showing a run bumps `resultsEpoch` so results views reopen it (a running store grows).
+  Results › Run options (`RunOptionsDialog`, `lib/carapace/runOptions.ts`; `runOptions` in the `display` directive): precision, steps kept
+  of time-history stages (per-stage `recordEvery`), native threads, with a size estimate.
 - **Native runs** (`docs/native-run-and-bridge-plan.md`): the user runs the companion `pysees-mcp` (`bridge/`, Node ≥ 23.6 runs its
   TypeScript directly, no dependencies; `node bridge/src/main.ts --dev` for the dev server) and opens the `#pair=` link it prints. It listens
   on 127.0.0.1 (47610–47619), accepts only the Studio's origins and the pairing token, and runs `carapace run --store` children in run
   folders (`<root>/runs/<id>/`), which outlive the tab and the companion. Tab side: `lib/companion/` (client, protocol shared with
   `bridge/`), Results › Run natively (`runNative` / `followNativeRun`), native runs (`native:<id>`) read by the results worker over the
-  companion's data socket (`companionSource.ts`) and listed in Results › Runs. A native run needs the bundled wasm's release (or both dev
-  builds). Tests: `bridge/test/` against a fake `carapace`.
+  companion's data socket (`companionSource.ts`) and listed in Results › Runs. A native run needs the bundled wasm's release, or for dev
+  builds its commit (`carapace version`'s `commit` against `build-info.json`). Tests: `bridge/test/` against a fake `carapace`;
+  `CARAPACE_BIN=<carapace> npx vitest run src/app/lib/carapace/native` runs the verification cases natively against the wasm.
 - Large-model timings: `PERF=1 npx vitest run src/app/lib/perf` (`towerTemplate`; `TOWER=stories,baysX,baysY,mesh`, `DUMP=file.json` for the native CLI).
 - The bundled wasm is a Carapace **release** (`scripts/fetch-carapace.sh <tag>`: a GitHub release asset made by Carapace's `release.yml` on a
   `vX.Y.Z` tag; checksum checked; `wasm/build-info.json` records release, commit, checksum), then regenerate the verification page.

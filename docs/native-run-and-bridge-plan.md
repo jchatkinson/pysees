@@ -240,11 +240,15 @@ beyond the run failing with the browser's error, the large-run benchmark (Phase 
 millisecond reads; one model size, elastic only); progress records (wasm `progress()`, `run --progress`; transient stages now report
 iterations), the progress UI (status bar, details with stages and convergence, tab title, finish notification); the companion
 (`bridge/`, role runner: pairing, origin and token checks, run folders, queue, cancel, detach, adoption as `interrupted`, data socket) and the
-tab side (Run natively, follow and detach, native runs in the run list, results over the data socket). Not yet: live result channel and
-Show latest step in the progress panel; reading `steps.dat` to fill a reattached run's convergence history; the run menu (threads,
-precision, recording interval, size estimate); npm packaging (`pysees-mcp` with platform binaries), `.mcpb`, signing; native release
-assets in Carapace's release workflow; native parity tests; a check that the companion's dev build is the wasm's commit (the CLI's
-`version` reports `commit: null` in dev builds); Firefox/Safari; Phase 6 (MCP role) and 7.
+tab side (Run natively, follow and detach, native runs in the run list, results over the data socket). Then (same day): Show latest step
+in the progress panel (results views reopen a run each time it is shown); a reattached run's convergence history from `steps.dat`;
+Results › Run options (precision, steps kept of time-history stages as a per-stage `run --record-every` list, native threads, a label;
+saved in the `display` directive; size estimate against free browser storage and the companion's disk); dev builds matched by commit
+(`carapace version` reports `commit` and `dirty`; the build script reruns on engine source changes); native parity test
+(`lib/carapace/native.test.ts`, `CARAPACE_BIN`: every non-modal verification case, within 1e-6 of each channel's largest value; worst
+seen 4e-8); native CLI assets (Linux x86-64, macOS arm64, Windows x86-64) in Carapace's `release.yml`, not yet exercised by a tag. Not yet:
+a live result channel (a chosen history plotted as the run goes); npm packaging (`pysees-mcp` with platform binaries), `.mcpb`, signing;
+Firefox/Safari; Phase 6 (MCP role) and 7.
 
 1. **Store crate and browser runs on it.** Carapace: `carapace-store` (writer core, sans-IO reader, native and wasm adapters), store spec,
    wasm session API with the store, transient diagnostics, recording interval, `version`, `run --store`, `store info`, native release
