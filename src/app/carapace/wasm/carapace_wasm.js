@@ -320,6 +320,30 @@ export class WasmSession {
         return takeFromExternrefTable0(ret[0]);
     }
     /**
+     * Writes this run's results to a results store through `sink` from here on (`docs/results-store.md`): call it before
+     * the first `advance`. `advance` then returns no recorder samples. Returns the store's manifest (its channels and
+     * stages).
+     * @param {StoreSink} sink
+     * @param {StoreConfig} config
+     * @returns {any}
+     */
+    attachStore(sink, config) {
+        const ret = wasm.wasmsession_attachStore(this.__wbg_ptr, sink, config);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
+     * Makes recent samples, the step table and the running summary readable (call every second or two).
+     */
+    checkpointStore() {
+        const ret = wasm.wasmsession_checkpointStore(this.__wbg_ptr);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * The `AnalysisSequence` stage id `advance` is currently in (or, once
      * done, whichever stage stopped it) — `undefined` once every stage has
      * completed.
@@ -333,6 +357,19 @@ export class WasmSession {
             wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         }
         return v1;
+    }
+    /**
+     * Ends the store: writes the modal results, the status (`complete`, `failed`, `cancelled`) and an error, flushes.
+     * @param {string} status
+     * @param {any} error
+     */
+    finishStore(status, error) {
+        const ptr0 = passStringToWasm0(status, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmsession_finishStore(this.__wbg_ptr, ptr0, len0, error);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
     }
     /**
      * Frequencies, mode shapes and participation of every `Modal` stage finished so far
@@ -497,6 +534,17 @@ export function meshAreas(input) {
 }
 
 /**
+ * The results store's file names, in the order a `StoreSink` receives them as numbers.
+ * @returns {string[]}
+ */
+export function storeFiles() {
+    const ret = wasm.storeFiles();
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+/**
  * Re-meshes shells (see `carapace_areamesh::subdivide_shells`); input that cannot be read throws
  * `{ kind: "invalidShellMesh", reason }`.
  * @param {ShellMeshInput} input
@@ -619,6 +667,10 @@ function __wbg_get_imports() {
             const ret = arg0.call(arg1);
             return ret;
         }, arguments); },
+        __wbg_deleteProperty_a40aedf449952ca0: function() { return handleError(function (arg0, arg1) {
+            const ret = Reflect.deleteProperty(arg0, arg1);
+            return ret;
+        }, arguments); },
         __wbg_done_cffed884d87aa22e: function(arg0) {
             const ret = arg0.done;
             return ret;
@@ -627,6 +679,9 @@ function __wbg_get_imports() {
             const ret = Object.entries(arg0);
             return ret;
         },
+        __wbg_flush_f4085e378fbdd934: function() { return handleError(function (arg0) {
+            arg0.flush();
+        }, arguments); },
         __wbg_get_6cf5a4d4d8ad3c5a: function() { return handleError(function (arg0, arg1) {
             const ret = Reflect.get(arg0, arg1);
             return ret;
@@ -705,12 +760,20 @@ function __wbg_get_imports() {
             const ret = arg0.length;
             return ret;
         },
+        __wbg_message_1cbc5bc03dcf1dee: function(arg0) {
+            const ret = arg0.message;
+            return ret;
+        },
         __wbg_new_1da3429bc3c4541c: function(arg0) {
             const ret = new Uint8Array(arg0);
             return ret;
         },
         __wbg_new_2c9d94cfe8b14283: function(arg0) {
             const ret = new Float64Array(arg0);
+            return ret;
+        },
+        __wbg_new_8d36e20aa758e411: function() {
+            const ret = new Map();
             return ret;
         },
         __wbg_new_a32a1ab6c6655abe: function(arg0, arg1) {
@@ -745,6 +808,10 @@ function __wbg_get_imports() {
             const ret = arg0.next();
             return ret;
         }, arguments); },
+        __wbg_now_d1fb6650485d7f3e: function() {
+            const ret = Date.now();
+            return ret;
+        },
         __wbg_prototypesetcall_5c62be9626638df9: function(arg0, arg1, arg2) {
             Float64Array.prototype.set.call(getArrayF64FromWasm0(arg0, arg1), arg2);
         },
@@ -755,6 +822,9 @@ function __wbg_get_imports() {
             const ret = arg0.push(arg1);
             return ret;
         },
+        __wbg_replace_12fc4a9df8c8f501: function() { return handleError(function (arg0, arg1, arg2, arg3) {
+            arg0.replace(arg1 >>> 0, getArrayU8FromWasm0(arg2, arg3));
+        }, arguments); },
         __wbg_set_13d25b81ab403f5e: function(arg0, arg1, arg2) {
             arg0[arg1 >>> 0] = arg2;
         },
@@ -765,10 +835,17 @@ function __wbg_get_imports() {
             const ret = Reflect.set(arg0, arg1, arg2);
             return ret;
         }, arguments); },
+        __wbg_set_bf6dde4923b9b059: function(arg0, arg1, arg2) {
+            const ret = arg0.set(arg1, arg2);
+            return ret;
+        },
         __wbg_value_c227f843d21da141: function(arg0) {
             const ret = arg0.value;
             return ret;
         },
+        __wbg_write_d414f0de8edc7780: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4) {
+            arg0.write(arg1 >>> 0, arg2, getArrayU8FromWasm0(arg3, arg4));
+        }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0) {
             // Cast intrinsic for `F64 -> Externref`.
             const ret = arg0;
@@ -894,6 +971,17 @@ function getArrayF64FromWasm0(ptr, len) {
 function getArrayI32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getInt32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayJsValueFromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    const mem = getDataViewMemory0();
+    const result = [];
+    for (let i = ptr; i < ptr + 4 * len; i += 4) {
+        result.push(wasm.__wbindgen_externrefs.get(mem.getUint32(i, true)));
+    }
+    wasm.__externref_drop_slice(ptr, len);
+    return result;
 }
 
 function getArrayU32FromWasm0(ptr, len) {

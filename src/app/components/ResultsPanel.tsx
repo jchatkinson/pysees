@@ -82,16 +82,18 @@ export function ResultsPanel() {
   const modalTable = isModalTable(resultType)
   const modelNdm = useAppStore((s) => s.model.config?.ndm ?? 2)
   const [modalRows, setModalRows] = useState<ModalRow[]>([])
+  const shownRunId = useAppStore((s) => s.resultsView.runId)
 
   const load = () => {
     setLoading(true)
     setError(null)
     void (async () => {
       try {
-        const { runs: allRuns } = await listRuns()
+        // The run on screen (other kept runs are in the run list).
+        const allRuns = (await listRuns()).runs.filter((r) => r.runId === shownRunId)
         if (modalTable) {
           const m0 = Array.from({ length: modelNdm }, () => 0)
-          const withModal = allRuns.filter((r) => (r.modalStageCount ?? 0) > 0)
+          const withModal = allRuns
           const rows: ModalRow[] = []
           for (const run of withModal) {
             const { nodeTags, stages } = await queryModal(run.runId)
@@ -141,7 +143,8 @@ export function ResultsPanel() {
     })()
   }
 
-  useEffect(() => { setCaseFilter('all'); load() }, [kind, resultType])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load reads the current state each call
+  useEffect(() => { setCaseFilter('all'); load() }, [kind, resultType, shownRunId])
 
   const columns = useMemo<ColumnDef<DisplacementRow>[]>(() => {
     const base: ColumnDef<DisplacementRow>[] = [

@@ -1,19 +1,6 @@
-// Frozen wire protocol between the analysis worker and the results-storage worker, and the
-// schema the storage worker persists to IndexedDB (db `pysees-results`). Mirrors
-// carapace/docs/results-storage-indexeddb.md's "IndexedDB layout" and "Cross-worker protocol"
-// sections exactly — keep both in sync, do not fork the shape here without updating that doc.
-// `interrupted` is written only by the storage worker's startup reconciliation pass (see
-// "Interrupted runs" in that doc), never sent over this protocol by a caller.
-//
-// Every recorded node always captures its full displacement vector (no per-recorder DOF
-// selection — every node/disp recorder just requests every DOF), so every recorded node has the
-// same width (`dofsPerNode`, the model's `ndf`). That makes the run's `responseBlocks` a single
-// dense time-major layout per run — no per-recorder blocks, no offset table: sample row stride is
-// `1 + nodeCount * dofsPerNode` (`[pseudoTime, node0.dof0..dof(D-1), node1.dof0.., ...]`), and a
-// given node's columns start at `1 + nodeIndex * dofsPerNode`. This is what lets "give me every
-// node's displacement at time T" (deformed-shape scrubbing, the hot path) be a single row fetch
-// instead of one fetch per node; a single node's time-history instead scans the run's blocks and
-// slices its own columns out of each row.
+// The results worker's protocol (workers/resultsStorageWorker.ts). Runs are Carapace results stores in OPFS
+// (lib/resultsStore/), read as PySees' dense step rows: `[pseudoTime, ...columns]`, `1 + columnCount` wide, the layout
+// `compileInputV1`'s recorder plans describe (`RecorderMetadata.columnOffset`).
 
 import type { ModalStageResult } from '@/app/carapace/wasm/carapace_wasm'
 
@@ -113,43 +100,40 @@ export interface JointDisplacementRow {
 export type RunExtents = Record<RecorderKind, Record<string, number>>
 
 export type StorageRequest =
-  | { type: 'beginRun'; requestId: string; run: RunMetadata; stages: StageMetadata[]; recorders: RecorderMetadata[] }
-  | { type: 'writeBlocks'; requestId: string; runId: string; batchId: string; blocks: ResultBlock[] }
-  /** Modal-stage results (modes, shapes, participation); not part of the step timeline. */
-  | { type: 'writeModal'; requestId: string; runId: string; stages: ModalStageResult[] }
   | { type: 'queryModal'; requestId: string; runId: string }
-  | { type: 'query'; requestId: string; runId: string; recorderId: string; firstSample?: number; limit?: number }
-  | { type: 'finishRun'; requestId: string; runId: string; status: 'complete' | 'failed' | 'cancelled' | 'storage-failed'; detail?: string }
   | { type: 'deleteRun'; requestId: string; runId: string }
   | { type: 'clearAllRuns'; requestId: string }
+  /** Deletes all but the newest `keep` runs (and any in `except`). */
+  | { type: 'pruneRuns'; requestId: string; keep: number; except: string[] }
+  /** Drops the worker's open copy of a run, so the next read sees it as now written. */
+  | { type: 'forgetRun'; requestId: string; runId: string }
   | { type: 'listRuns'; requestId: string }
   | { type: 'queryJointDisplacements'; requestId: string; runId: string; kind?: RecorderKind }
   | { type: 'getRunLayout'; requestId: string; runId: string }
   | { type: 'queryBlock'; requestId: string; runId: string; sample: number }
   /** Max |value| per kind/label; with `firstSample`/`lastSample` (inclusive) only over those steps — one case's extents — and with
-   * `kinds` only for those recorder kinds. */
+   * `kinds` only for those recorder kinds. Whole stages come from the store's summaries. */
   | { type: 'queryRunExtents'; requestId: string; runId: string; firstSample?: number; lastSample?: number; kinds?: RecorderKind[] }
   | { type: 'queryColumns'; requestId: string; runId: string; columns: number[] }
+  /** A stage's first and last rows, from its summary. */
+  | { type: 'queryStageEnds'; requestId: string; runId: string; stageIndex: number }
 
-// Every reply carries the requestId of the StorageRequest it answers. `storageError` can be
-// sent in place of any other reply for the same requestId when the underlying transaction fails.
+// Every reply carries the requestId of the StorageRequest it answers. `storageError` can be sent in place of any other reply.
 export type StorageReply =
-  | { type: 'beginRunAck'; requestId: string; runId: string }
-  | { type: 'writeBlocksAck'; requestId: string; runId: string; batchId: string; committedBlockKeys: [runId: string, blockIndex: number][]; committedSampleCount: number }
-  | { type: 'writeModalAck'; requestId: string; runId: string }
   /** `nodeTags[i]` is node `i` of every stage's node-major shape. */
   | { type: 'queryModalResult'; requestId: string; runId: string; nodeTags: number[]; stages: ModalStageResult[] }
-  | { type: 'queryResult'; requestId: string; runId: string; recorderId: string; samples: ResultSample[]; nextFirstSample?: number }
-  | { type: 'finishRunAck'; requestId: string; runId: string; status: RunStatus }
   | { type: 'deleteRunAck'; requestId: string; runId: string }
   | { type: 'clearAllRunsAck'; requestId: string }
+  | { type: 'pruneRunsAck'; requestId: string; deleted: string[] }
+  | { type: 'forgetRunAck'; requestId: string; runId: string }
   | { type: 'listRunsResult'; requestId: string; runs: RunMetadata[] }
   | { type: 'queryJointDisplacementsResult'; requestId: string; runId: string; recorders: RecorderMetadata[]; rows: JointDisplacementRow[] }
   | { type: 'getRunLayoutResult'; requestId: string; runId: string; run: RunMetadata | null; recorders: RecorderMetadata[]; stages: StageMetadata[] }
   /** The block containing `sample`, or null if none does. `data` is transferred, not cloned. */
   | { type: 'queryBlockResult'; requestId: string; runId: string; block: ResultBlock | null }
   | { type: 'queryRunExtentsResult'; requestId: string; runId: string; extents: RunExtents }
-  /** Every step's value of each requested row index (`columns[i]` -> `data[i]`), plus the pseudo-time and stage index of each step
-   * (with no columns, read from the per-block timeline without loading block data). All buffers are transferred. */
+  /** Every step's value of each requested row index (`columns[i]` -> `data[i]`), plus the pseudo-time and stage index of each step.
+   * All buffers are transferred. */
   | { type: 'queryColumnsResult'; requestId: string; runId: string; sampleCount: number; pseudoTime: Float64Array; stage: Uint16Array; data: Float64Array[] }
+  | { type: 'queryStageEndsResult'; requestId: string; runId: string; ends: { initial: Float64Array; last: Float64Array } | null }
   | { type: 'storageError'; requestId: string; runId: string; detail: string }

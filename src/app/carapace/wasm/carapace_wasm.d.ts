@@ -1,6 +1,25 @@
 /* tslint:disable */
 /* eslint-disable */
 
+/** Where a results store's bytes go (`attachStore`). `file` indexes `storeFiles()`. `write` puts bytes at an offset (the
+ * array is a view into wasm memory, valid only during the call); `replace` sets a file's whole content. */
+export interface StoreSink {
+    write(file: number, at: number, bytes: Uint8Array): void
+    replace(file: number, bytes: Uint8Array): void
+    flush(): void
+}
+/** `attachStore`'s options. */
+export interface StoreConfig {
+    precision?: 'f32' | 'f64'
+    bufferBytes?: number
+    chunkBytes?: number
+    /** Per stage: keep every n-th sample's frame (and each stage's first and last). */
+    recordEvery?: number[]
+    inputHash?: string
+}
+
+
+
 export interface TriangulateInput {
     /** Flat x, y pairs. */
     pointlist: Float64Array | number[];
@@ -279,6 +298,32 @@ export type ProbeMaterialSpec = { kind: "core"; index: number } | { kind: "combi
 export type ShellSectionSpec = { kind: "elasticMembranePlate"; e: number; nu: number; h: number; rho: number; modifiers?: ShellModifiersSpec; massRho?: number };
 
 /**
+ * ACI 318-25 21.2.2.3: for `0.1 f'c Ag <= Pn <= Pn,bal`, `phi` may not exceed the straight line from `phi_low` at
+ * `0.1 f'c Ag` to `phi_compression` at `Pn,bal`. Forces follow the probe's sign convention (compression
+ * negative), so `n_low = -0.1 f'c Ag` and the band is `n_bal <= n <= n_low`.
+ *
+ * `Pn,bal` depends on the orientation of the neutral axis. `n_bal[k]` is the balanced nominal axial force whose
+ * most compressed side faces the direction `2 pi k / len` in the probe's `(y, z)` plane, the profile angle `theta`
+ * of [`SectionProbe::profile_state`] with the compression strain at the largest `r`; between entries it is
+ * interpolated linearly around the full turn. A non-finite entry (no bar in tension at balance) leaves that
+ * direction uncapped, as does a band that is empty (`n_bal >= n_low`, the commentary's `Pn,bal < 0.1 f'c Ag`).
+ */
+export interface AciAxialCap {
+    /**
+     * `-0.1 f'c Ag`.
+     */
+    nLow: number;
+    /**
+     * `phi` at `n_low` (0.9).
+     */
+    phiLow: number;
+    /**
+     * Balanced nominal axial force for equally spaced compression-side directions over a full turn.
+     */
+    nBal: number[];
+}
+
+/**
  * An anchorage end spring: yield force `fau` (N), elastic stiffness `ka` (N/mm), hardening `ksn * ka`.
  */
 export interface AnchorageSpringWire {
@@ -362,10 +407,20 @@ export interface ShellModifiersSpec {
 }
 
 /**
+ * Elements left out of the model until an `installStaged` stage (3D only): each row names one element by kind and row.
+ * Until then a staged element stiffens, loads and weighs nothing; installed, it is stress-free at the state it joins
+ * (Perform-3D's `*BUILD`, a construction sequence).
+ */
+export interface StagedElementTable {
+    elementKind: ElementKind[];
+    elementIndex: number[];
+}
+
+/**
  * Every element formulation, 2D and 3D. A kind that does not belong to the
  * model's `ndm` is `DecodeError::ElementKindNotInProfile`.
  */
-export type ElementKind = "truss" | "elasticBeamColumn2d" | "elasticBeamColumn3d" | "dispBeamColumn2d" | "dispBeamColumn3d" | "forceBeamColumn2d" | "forceBeamColumn3d" | "zeroLength" | "zeroLengthSection" | "tri3" | "quad4" | "shell3" | "shellT3" | "shell4" | "embeddedBar" | "studWall" | "diaphragm" | "joistFloor";
+export type ElementKind = "truss" | "elasticBeamColumn2d" | "elasticBeamColumn3d" | "dispBeamColumn2d" | "dispBeamColumn3d" | "forceBeamColumn2d" | "forceBeamColumn3d" | "zeroLength" | "zeroLengthSection" | "tri3" | "quad4" | "shell3" | "shellT3" | "shell4" | "embeddedBar" | "studWall" | "diaphragm" | "joistFloor" | "fiberWall";
 
 /**
  * Everything a finished `Modal` stage computed.
@@ -591,7 +646,7 @@ export interface EmbeddedBarGroup {
  * One arena entry. Composite variants reference other entries by their
  * `u32` index into the same arena, resolved by [`resolve_materials`].
  */
-export type MaterialSpec = { kind: "elastic"; e: number } | { kind: "elasticPp"; e: number; eyp: number } | { kind: "gap"; e: number; gap: number } | { kind: "ent"; e: number } | { kind: "steel01"; fy: number; e0: number; b: number; a1: number; a2: number; a3: number; a4: number } | { kind: "concrete01"; fpc: number; epsc0: number; fpcu: number; epscu: number } | { kind: "steel02"; fy: number; e0: number; b: number; r0: number; cr1: number; cr2: number; a1: number; a2: number; a3: number; a4: number } | { kind: "concrete02"; fc: number; epsc0: number; fcu: number; epscu: number; rat: number; ft: number; ets: number } | { kind: "parallel"; children: [number, number][] } | { kind: "series"; children: number[] } | { kind: "minMax"; inner: number; minStrain: number; maxStrain: number } | { kind: "csfmRebar"; es: number; fy: number; ft: number; epsU: number; fctm: number; ecm: number; diameter: number; rhoEff: number; lambda: number; tensionStiffening: boolean } | { kind: "anchorage"; tension: number; slack: number; bearing: AnchorageBearingSpec } | { kind: "hysteretic"; mom1p: number; rot1p: number; mom2p: number; rot2p: number; mom3p: number; rot3p: number; mom1n: number; rot1n: number; mom2n: number; rot2n: number; mom3n: number; rot3n: number; pinchX: number; pinchY: number; damfc1: number; damfc2: number; beta: number } | { kind: "pinching4"; stress1p: number; strain1p: number; stress2p: number; strain2p: number; stress3p: number; strain3p: number; stress4p: number; strain4p: number; stress1n: number; strain1n: number; stress2n: number; strain2n: number; stress3n: number; strain3n: number; stress4n: number; strain4n: number; rDispP: number; rForceP: number; uForceP: number; rDispN: number; rForceN: number; uForceN: number; gammaKParams: [number, number, number, number]; gammaKLimit: number; gammaDParams: [number, number, number, number]; gammaDLimit: number; gammaFParams: [number, number, number, number]; gammaFLimit: number; gammaE: number; dmgCyc: Pinching4DmgCycSpec };
+export type MaterialSpec = { kind: "elastic"; e: number } | { kind: "elasticPp"; e: number; eyp: number } | { kind: "gap"; e: number; gap: number } | { kind: "ent"; e: number } | { kind: "steel01"; fy: number; e0: number; b: number; a1: number; a2: number; a3: number; a4: number } | { kind: "concrete01"; fpc: number; epsc0: number; fpcu: number; epscu: number } | { kind: "steel02"; fy: number; e0: number; b: number; r0: number; cr1: number; cr2: number; a1: number; a2: number; a3: number; a4: number } | { kind: "concrete02"; fc: number; epsc0: number; fcu: number; epscu: number; rat: number; ft: number; ets: number } | { kind: "parallel"; children: [number, number][] } | { kind: "series"; children: number[] } | { kind: "minMax"; inner: number; minStrain: number; maxStrain: number } | { kind: "csfmRebar"; es: number; fy: number; ft: number; epsU: number; fctm: number; ecm: number; diameter: number; rhoEff: number; lambda: number; tensionStiffening: boolean } | { kind: "anchorage"; tension: number; slack: number; bearing: AnchorageBearingSpec } | { kind: "hysteretic"; mom1p: number; rot1p: number; mom2p: number; rot2p: number; mom3p: number; rot3p: number; mom1n: number; rot1n: number; mom2n: number; rot2n: number; mom3n: number; rot3n: number; pinchX: number; pinchY: number; damfc1: number; damfc2: number; beta: number } | { kind: "hystereticSm"; posEnv: [number, number][]; negEnv?: [number, number][]; pinch?: [number, number]; damage?: [number, number]; beta?: number; degEnv?: [number, number]; rotY?: [number, number] } | { kind: "pinching4"; stress1p: number; strain1p: number; stress2p: number; strain2p: number; stress3p: number; strain3p: number; stress4p: number; strain4p: number; stress1n: number; strain1n: number; stress2n: number; strain2n: number; stress3n: number; strain3n: number; stress4n: number; strain4n: number; rDispP: number; rForceP: number; uForceP: number; rDispN: number; rForceN: number; uForceN: number; gammaKParams: [number, number, number, number]; gammaKLimit: number; gammaDParams: [number, number, number, number]; gammaDLimit: number; gammaFParams: [number, number, number, number]; gammaFLimit: number; gammaE: number; dmgCyc: Pinching4DmgCycSpec };
 
 /**
  * One bulk recorder's output over the accepted steps of one `advance` call. `values` holds
@@ -776,6 +831,22 @@ export interface ArcStopSpec {
      * rupture, optionally tightened by user strain limits).
      */
     materialLimit?: MaterialLimitSpec;
+}
+
+/**
+ * Perform-3D style shear-wall panels (`core::FiberWall`, 3D models only). `nodeIds` has stride 4 in Perform's order: `I`,
+ * `J` along the bottom edge, `K` above `I`, `L` above `J` (a rectangle). `fiberSection` indexes `fibers` (`y` across the
+ * panel from its centre toward `J`, `z` zero). `shearStiffness` is G times the shear thickness, `transverseStiffness` the
+ * horizontal modulus times the transverse thickness; `outOfPlane` is `[bending thickness, modulus, torsion thickness,
+ * Poisson ratio]`. `pDelta` (optional, default false) adds the panel's leaning-column geometric stiffness.
+ */
+export interface FiberWallTable {
+    nodeIds: number[];
+    fiberSection: number[];
+    shearStiffness: number[];
+    transverseStiffness: number[];
+    outOfPlane: [number, number, number, number][];
+    pDelta?: boolean[];
 }
 
 /**
@@ -1025,6 +1096,8 @@ export interface CarapaceInputV1 {
     shell3s?: Shell3Table;
     shellT3s?: ShellT3Table;
     shell4s?: Shell4Table;
+    fiberWalls?: FiberWallTable;
+    stagedElements?: StagedElementTable;
     studWalls?: StudWallSpec[];
     diaphragms?: DiaphragmSpec[];
     joistFloors?: JoistFloorSpec[];
@@ -2133,7 +2206,7 @@ export type ElementLoadSpec = { kind: "uniform"; wx: number; wy: number; wz?: nu
 
 export type EmbeddedBarHostsSpec = AllHosts | HostElementSpec[];
 
-export type Factoring = { kind: "groups"; factors: number[] } | { kind: "aci"; barGroup: number; phiTension: number; phiCompression: number; epsY: number; epsTl?: number };
+export type Factoring = { kind: "groups"; factors: number[] } | { kind: "aci"; barGroup: number; phiTension: number; phiCompression: number; epsY: number; epsTl?: number; axialCap?: AciAxialCap | undefined };
 
 export type FloorContinuitySpec = "simple" | "continuous";
 
@@ -2165,7 +2238,7 @@ export type ShellMeshMode = "divide" | "size";
 
 export type SpanAxis = "x" | "z";
 
-export type StageSpec = { kind: "static"; id: string; steps: number; integrator: IntegratorSpec; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; holdPatternsAfter: number[] } | { kind: "modal"; id: string; modes: number } | { kind: "responseSpectrum"; id: string; modes: number; direction: number; series: TimeSeriesSpec; scaleFactor: number } | { kind: "reset"; id: string } | { kind: "installSheathing"; id: string } | { kind: "transient"; id: string; steps: number; dt: number; damping: DampingSpec; groundMotions: GroundMotionSpec[]; algorithm?: AlgorithmSpec; convergence?: ConvergenceSpec };
+export type StageSpec = { kind: "static"; id: string; steps: number; integrator: IntegratorSpec; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; holdPatternsAfter: number[] } | { kind: "modal"; id: string; modes: number } | { kind: "responseSpectrum"; id: string; modes: number; direction: number; series: TimeSeriesSpec; scaleFactor: number } | { kind: "reset"; id: string } | { kind: "installSheathing"; id: string } | { kind: "installStaged"; id: string } | { kind: "transient"; id: string; steps: number; dt: number; damping: DampingSpec; groundMotions: GroundMotionSpec[]; algorithm?: AlgorithmSpec; convergence?: ConvergenceSpec };
 
 export type SteelModel = "elastic" | "elasticNoCompression" | "elasticPlastic" | "userCurve";
 
@@ -2290,11 +2363,25 @@ export class WasmSession {
      */
     advance(step_budget: number): StepOutcome;
     /**
+     * Writes this run's results to a results store through `sink` from here on (`docs/results-store.md`): call it before
+     * the first `advance`. `advance` then returns no recorder samples. Returns the store's manifest (its channels and
+     * stages).
+     */
+    attachStore(sink: StoreSink, config: StoreConfig): any;
+    /**
+     * Makes recent samples, the step table and the running summary readable (call every second or two).
+     */
+    checkpointStore(): void;
+    /**
      * The `AnalysisSequence` stage id `advance` is currently in (or, once
      * done, whichever stage stopped it) — `undefined` once every stage has
      * completed.
      */
     currentStageId(): string | undefined;
+    /**
+     * Ends the store: writes the modal results, the status (`complete`, `failed`, `cancelled`) and an error, flushes.
+     */
+    finishStore(status: string, error: any): void;
     /**
      * Frequencies, mode shapes and participation of every `Modal` stage finished so far
      * (`{ stages: ModalStageResult[] }`); empty until a modal stage completes. Read it after
@@ -2361,6 +2448,11 @@ export function joistLines(spec: JoistFloorSpec): JoistLinesSpec;
 export function meshAreas(input: AreaMeshInput): AreaMeshOutput;
 
 /**
+ * The results store's file names, in the order a `StoreSink` receives them as numbers.
+ */
+export function storeFiles(): string[];
+
+/**
  * Re-meshes shells (see `carapace_areamesh::subdivide_shells`); input that cannot be read throws
  * `{ kind: "invalidShellMesh", reason }`.
  */
@@ -2382,6 +2474,7 @@ export interface InitOutput {
     readonly joistFloorTakedown: (a: any) => [number, number, number];
     readonly joistLines: (a: any) => [number, number, number];
     readonly meshAreas: (a: any) => [number, number, number];
+    readonly storeFiles: () => [number, number];
     readonly subdivideShells: (a: any) => [number, number, number];
     readonly triangulate: (a: any, b: any) => [number, number, number];
     readonly wasmmaterialprobe_applyStrain: (a: number, b: number) => [number, number, number];
@@ -2402,7 +2495,10 @@ export interface InitOutput {
     readonly wasmsectionprobe_solveIsolines: (a: number, b: any) => [number, number, number];
     readonly wasmsectionprobe_solveProfile: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly wasmsession_advance: (a: number, b: number) => [number, number, number];
+    readonly wasmsession_attachStore: (a: number, b: any, c: any) => [number, number, number];
+    readonly wasmsession_checkpointStore: (a: number) => [number, number];
     readonly wasmsession_currentStageId: (a: number) => [number, number];
+    readonly wasmsession_finishStore: (a: number, b: number, c: number, d: any) => [number, number];
     readonly wasmsession_modalResults: (a: number) => [number, number, number];
     readonly wasmsession_modelOutput: (a: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
@@ -2412,6 +2508,7 @@ export interface InitOutput {
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

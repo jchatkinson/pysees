@@ -15,7 +15,8 @@ import { previewDeleteEntity, type ModelDeletableKind } from '@/app/lib/modelWri
 import { runMaterialPreview as runCarapaceMaterialPreview } from '@/app/lib/carapace/materialPreview'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carapaceWorkerClient'
-import { clearAllRuns } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { deleteRun } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { serializeProject } from '@/app/lib/project/serialize'
 import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
 import { DEFAULT_RESULTS_VIEW, type ResultsView } from '@/app/types/resultsView'
 import { EMPTY_COMBO_SET, type ComboSet } from '@/app/types/combos'
@@ -23,7 +24,7 @@ import type { SectionCut } from '@/app/lib/sectionCuts'
 import type { SavedPlot } from '@/app/types/savedPlot'
 import { restorePlot, snapshotPlot } from '@/app/lib/plot/savedPlots'
 import { DEFAULT_PLOT_VIEW, SERIES_COLORS, type Channel, type PlotView, type SeriesSpec } from '@/app/types/plotView'
-import { RESULTS_PREF_KEYS, PLOT_PREF_KEYS } from '@/app/lib/project/types'
+import { RESULTS_PREF_KEYS, PLOT_PREF_KEYS, captureProject } from '@/app/lib/project/types'
 import type { Category, UnitPrefs } from '@/app/lib/units/units'
 import { DEFAULT_NUMBER_FORMAT, type NumberFormat } from '@/app/lib/formatResult'
 import type { CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
@@ -500,7 +501,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   cancelCarapaceRun: () => activeCarapaceCancel?.(),
   clearResults: () => {
     activeCarapaceCancel?.()
-    void clearAllRuns()
+    const runId = get().resultsView.runId ?? get().carapaceRun.runId
+    if (runId) void deleteRun(runId)
     set((s) => ({ carapaceRun: IDLE_CARAPACE_RUN, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
   },
   runCarapace: async () => {
@@ -513,8 +515,12 @@ export const useAppStore = create<AppStore>((set, get) => {
     }
     const runId = nextCarapaceRunId()
     set((s) => ({ carapaceRun: { status: 'running', diagnostics, result: null, error: null, progress: null, runId }, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
-    const { promise, cancel } = runCarapaceOnWorker(runId, input, recordedNodeTags, dofsPerNode, recorderPlans, rowLayout, nodeTags, {
+    let project: string | null = null
+    try { project = serializeProject(captureProject(get())) } catch { /* the run list then can't reopen it with its project */ }
+    const shown = get().resultsView.runId
+    const { promise, cancel } = runCarapaceOnWorker(runId, { input, recordedNodeTags, dofsPerNode, recorderPlans, rowLayout, nodeTags }, {
       onProgress: (progress) => set((s) => (s.carapaceRun.runId === runId ? { carapaceRun: { ...s.carapaceRun, progress } } : {})),
+      project, keep: shown ? [shown] : [],
     })
     activeCarapaceCancel = cancel
     try {
@@ -685,7 +691,6 @@ export const useAppStore = create<AppStore>((set, get) => {
     const r = executeOp(opContext(s), id, params)
     if (hasErrors(r.diagnostics)) { set({ status: r.diagnostics!.find((d) => d.severity === 'error')!.message }); return r }
     const def = opDef(id)
-    if (def.history === 'replace') void clearAllRuns()
     set({ ...applyOpResult(s, def.label, def.history, r), lastParams: { ...s.lastParams, [id]: params ?? def.defaults?.(opContext(s)) }, ...(def.history === 'snapshot' && r.project?.model ? { lastOp: { id, params: params ?? def.defaults?.(opContext(s)) } } : {}) })
     return r
   },
@@ -836,14 +841,13 @@ useAppStore.subscribe((s, prev) => {
   useAppStore.setState({ previousSelection: { nodes: prev.selectedNodeIds, elements: prev.selectedElementIds } })
 })
 
-// Stored results describe the model and analysis sequence they were run on, and runs aren't hashed
-// (see `runMetadataFor`), so any edit to either makes them stale: drop them rather than show a
-// shape that no longer matches. Display preferences (type, scales, toggles) are kept.
+// Results describe the model and analysis sequence they were run on, so any edit to either takes them off screen rather than
+// show a shape that no longer matches. The run itself stays in the run list (with the project it was made from). Display
+// preferences (type, scales, toggles) are kept.
 useAppStore.subscribe((s, prev) => {
   if (s.model === prev.model && s.analysisHistory === prev.analysisHistory) return
   if (s.carapaceRun.status === 'running' || s.carapaceRun.status === 'compiling') s.cancelCarapaceRun()
   if (s.carapaceRun.status === 'idle' && s.resultsView.runId === null) return
-  void clearAllRuns()
   useAppStore.setState({
     carapaceRun: s.carapaceRun.status === 'done' ? IDLE_CARAPACE_RUN : s.carapaceRun,
     resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false },

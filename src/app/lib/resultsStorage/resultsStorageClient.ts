@@ -1,4 +1,4 @@
-import type { RecorderKind, RecorderMetadata, ResultBlock, RunMetadata, StageMetadata, StorageReply, StorageRequest } from '@/app/types/resultsStorage'
+import type { RecorderKind, StorageReply, StorageRequest } from '@/app/types/resultsStorage'
 
 let worker: Worker | null = null
 /** Requests awaiting a reply, by request id: one listener routes every reply, rather than one listener per request checking each. */
@@ -30,28 +30,10 @@ function send<R extends StorageReply>(request: StorageRequest): Promise<R> {
   })
 }
 
-/** Main-thread client for the results-storage worker (resultsStorageWorker.ts). Stage 4 of
- * carapace/docs/results-storage-indexeddb.md's delivery plan replaces most of this traffic with
- * a direct analysis-worker\<->storage-worker `MessagePort` for writes/progress; this client stays
- * the path for query/delete/export calls the main thread makes on its own. */
-export function beginRun(run: RunMetadata, stages: StageMetadata[], recorders: RecorderMetadata[]) {
-  return send<Extract<StorageReply, { type: 'beginRunAck' }>>({ type: 'beginRun', requestId: nextRequestId(), run, stages, recorders })
-}
-
-export function writeBlocks(runId: string, batchId: string, blocks: ResultBlock[]) {
-  return send<Extract<StorageReply, { type: 'writeBlocksAck' }>>({ type: 'writeBlocks', requestId: nextRequestId(), runId, batchId, blocks })
-}
-
+/** Main-thread client of the results worker (resultsStorageWorker.ts), which reads runs' results stores from OPFS. Runs
+ * are written by the Carapace worker directly; nothing here writes results. */
 export function queryModal(runId: string) {
   return send<Extract<StorageReply, { type: 'queryModalResult' }>>({ type: 'queryModal', requestId: nextRequestId(), runId })
-}
-
-export function queryResults(runId: string, recorderId: string, firstSample?: number, limit?: number) {
-  return send<Extract<StorageReply, { type: 'queryResult' }>>({ type: 'query', requestId: nextRequestId(), runId, recorderId, firstSample, limit })
-}
-
-export function finishRun(runId: string, status: 'complete' | 'failed' | 'cancelled' | 'storage-failed', detail?: string) {
-  return send<Extract<StorageReply, { type: 'finishRunAck' }>>({ type: 'finishRun', requestId: nextRequestId(), runId, status, detail })
 }
 
 export function deleteRun(runId: string) {
@@ -60,6 +42,16 @@ export function deleteRun(runId: string) {
 
 export function clearAllRuns() {
   return send<Extract<StorageReply, { type: 'clearAllRunsAck' }>>({ type: 'clearAllRuns', requestId: nextRequestId() })
+}
+
+/** Deletes all but the newest `keep` runs, never one in `except`. */
+export function pruneRuns(keep: number, except: string[]) {
+  return send<Extract<StorageReply, { type: 'pruneRunsAck' }>>({ type: 'pruneRuns', requestId: nextRequestId(), keep, except })
+}
+
+/** Tells the worker a run's writer has finished, so it rereads the run. */
+export function forgetRun(runId: string) {
+  return send<Extract<StorageReply, { type: 'forgetRunAck' }>>({ type: 'forgetRun', requestId: nextRequestId(), runId })
 }
 
 export function listRuns() {
@@ -86,9 +78,7 @@ export function queryRunExtents(runId: string, range?: { first: number; last: nu
   return send<Extract<StorageReply, { type: 'queryRunExtentsResult' }>>({ type: 'queryRunExtents', requestId: nextRequestId(), runId, firstSample: range?.first, lastSample: range?.last, kinds })
 }
 
-/** Hands one side of a `MessageChannel` to the storage worker (see resultsStorageWorker.ts's
- * `{ type: 'connect' }` handling) so the analysis worker, given the other side, can send
- * `writeBlocks` directly instead of relaying every batch through the main thread. */
-export function connect(port: MessagePort) {
-  getWorker().postMessage({ type: 'connect', port }, [port])
+/** A stage's first and last rows (pseudo-time NaN), from the store's summary; null when it has none. */
+export function queryStageEnds(runId: string, stageIndex: number) {
+  return send<Extract<StorageReply, { type: 'queryStageEndsResult' }>>({ type: 'queryStageEnds', requestId: nextRequestId(), runId, stageIndex })
 }
