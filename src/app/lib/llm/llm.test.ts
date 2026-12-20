@@ -24,6 +24,10 @@ async function portal(h: MemoryHost) {
 }
 
 describe('LLM tools', () => {
+  it('the companion ships the current tool list (bridge/src/tools.json; update with vitest -u)', async () => {
+    await expect(`${JSON.stringify(toolList(), null, 1)}\n`).toMatchFileSnapshot('../../../../bridge/src/tools.json')
+  })
+
   it('lists every tool with a JSON schema and unique name', () => {
     const list = toolList()
     expect(new Set(list.map((t) => t.name)).size).toBe(TOOLS.length)
@@ -100,6 +104,14 @@ ops.layer('straight', 1, 3, 0.0005, -0.15, -0.15, -0.15, 0.15)
     expect(e).toMatch(/Nothing was applied/)
     expect(h.project().model.materials.has(5)).toBe(false)
     expect(h.project().model.materials.size).toBe(before.materials.size + 2)
+  })
+
+  it('draw_members copyTo draws on the level given and repeats on the others', async () => {
+    const h = new MemoryHost()
+    await call(h, 'new_model', { ndm: 3, units: { length: 'm', force: 'kN' } })
+    await call(h, 'set_layout', { x: [6], y: [5], stories: [3.5, 3] })
+    await call(h, 'draw_members', { ...COLUMN, members: [{ from: { grid: ['1', 'A'] }, to: { grid: ['1', 'A'], level: 'L1' } }], copyTo: ['L2'], fromLevel: 'L1' })
+    expect([...h.project().model.nodes.values()].map((n) => n.coords[2]).sort()).toEqual([0, 3.5, 6.5])
   })
 
   it('modes: periods and mass ratios of a frame with masses', async () => {

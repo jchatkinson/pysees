@@ -1,0 +1,144 @@
+/// <reference types="node" />
+// MCP over stdio (newline-delimited JSON-RPC 2.0), hand-written: initialize, ping, tools/list, tools/call, and tools/list_changed when the
+// tab's tools change. Every tool but open_studio runs in the Studio tab, through an AgentLink.
+import { spawn } from 'node:child_process'
+import type { AgentLink } from './companion.ts'
+import { NO_TAB } from './companion.ts'
+import { PROTOCOL_VERSION, type AgentCallResult, type AgentMessage, type AgentTool } from '../../src/app/lib/companion/protocol.ts'
+
+const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+
+export const INSTRUCTIONS = `PySees builds and analyses structural models (OpenSees-style: nodes, elements, materials, sections, load
+patterns) in the user's browser tab, which they watch while you work. Call status first, then guide (topics overview, units) before
+building. Numbers are in the model's units unless given as strings with units ("12 ft"). Every change is one undoable step for the user.
+Look at what you built with screenshot. If no tab is connected, ask the user to open PySees Studio (or call open_studio).`
+
+/** A tool the MCP server answers itself, without the tab. */
+const OPEN_STUDIO: AgentTool = {
+  name: 'open_studio',
+  description: 'Open PySees Studio in the user\'s default browser, paired with this companion, when no Studio tab is connected.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+}
+
+interface Rpc { jsonrpc: '2.0'; id?: number | string | null; method?: string; params?: Record<string, unknown> }
+
+export interface McpOptions {
+  /** Connects to the companion as this MCP client (its `clientInfo.name`), once, at initialize. */
+  connect: (client: string) => Promise<AgentLink>
+  version: string
+  /** The pairing link open_studio opens (never shown to the model). */
+  pairUrl: string
+  input?: NodeJS.ReadableStream
+  output?: NodeJS.WritableStream
+  log?: (line: string) => void
+  /** Opens a URL (default: the platform's opener). */
+  openUrl?: (url: string) => void
+}
+
+function openUrlDefault(url: string) {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]]
+  spawn(cmd as string, args as string[], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+}
+
+/** Serves MCP on stdio until the input ends. */
+export function serveMcp(o: McpOptions): Promise<void> {
+  const input: NodeJS.ReadableStream = o.input ?? process.stdin, output = o.output ?? process.stdout, log = o.log ?? (() => {})
+  const write = (msg: unknown) => output.write(`${JSON.stringify(msg)}\n`)
+  const result = (id: Rpc['id'], r: unknown) => write({ jsonrpc: '2.0', id, result: r })
+  const error = (id: Rpc['id'], code: number, message: string) => write({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
+  let link: Promise<AgentLink> | null = null
+  const linked = () => link ?? Promise.reject(new Error('Not initialized.'))
+
+  async function handle(m: Rpc) {
+    const id = m.id
+    const isRequest = id !== undefined && id !== null
+    try {
+      switch (m.method) {
+        case 'initialize': {
+          const asked = String(m.params?.protocolVersion ?? '')
+          const client = String((m.params?.clientInfo as { name?: string } | undefined)?.name ?? 'MCP client')
+          if (!link) {
+            link = o.connect(client)
+            ;(await link).onToolsChanged(() => write({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }))
+            log(`${client} connected`)
+          }
+          return result(id, {
+            protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
+            capabilities: { tools: { listChanged: true } },
+            serverInfo: { name: 'pysees', title: 'PySees', version: o.version },
+            instructions: INSTRUCTIONS,
+          })
+        }
+        case 'ping': return result(id, {})
+        case 'tools/list': return result(id, { tools: [...(await (await linked()).tools()), OPEN_STUDIO] })
+        case 'tools/call': {
+          const name = String(m.params?.name ?? ''), args = m.params?.arguments ?? {}
+          let r: AgentCallResult
+          if (name === OPEN_STUDIO.name) {
+            if (await (await linked()).tab()) r = { content: [{ type: 'text', text: 'A Studio tab is already connected.' }] }
+            else { (o.openUrl ?? openUrlDefault)(o.pairUrl); r = { content: [{ type: 'text', text: 'Opened PySees Studio in the user\'s browser. They may need to confirm the pairing in the tab; call status once they have.' }] } }
+          } else r = await (await linked()).call(name, args)
+          log(`${name}${r.isError ? ' (error)' : ''}`)
+          return result(id, r)
+        }
+        default:
+          if (m.method?.startsWith('notifications/')) return // initialized, cancelled, ...: nothing to answer
+          if (isRequest) return error(id, -32601, `Method not found: ${m.method}`)
+      }
+    } catch (e) {
+      if (isRequest) error(id, -32603, e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  return new Promise((done) => {
+    let buf = ''
+    input.setEncoding?.('utf8')
+    input.on('data', (chunk: string) => {
+      buf += chunk
+      for (let nl = buf.indexOf('\n'); nl >= 0; nl = buf.indexOf('\n')) {
+        const line = buf.slice(0, nl).trim()
+        buf = buf.slice(nl + 1)
+        if (!line) continue
+        let m: Rpc
+        try { m = JSON.parse(line) } catch { error(null, -32700, 'Parse error'); continue }
+        if (Array.isArray(m)) { error(null, -32600, 'Batches are not supported'); continue }
+        void handle(m)
+      }
+    })
+    const end = () => { void link?.then((l) => l.close(), () => {}); done() }
+    input.on('end', end)
+    input.on('close', end)
+  })
+}
+
+/** An AgentLink to a companion running in another process, over its `/agent` socket. */
+export async function remoteAgent(port: number, token: string, client: string): Promise<AgentLink> {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/agent`)
+  let nextId = 1
+  const pending = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>()
+  const listeners = new Set<() => void>()
+  let closed = false
+  await new Promise<void>((ok, fail) => { ws.onopen = () => ok(); ws.onerror = () => fail(new Error(`could not connect to the companion on port ${port}`)) })
+  ws.onmessage = (e) => {
+    const m = JSON.parse(String(e.data)) as AgentMessage
+    if (m.type === 'reply') { const p = pending.get(m.id); pending.delete(m.id); if (m.ok) p?.ok(m.result); else p?.fail(new Error(m.error)) }
+    else if (m.type === 'toolsChanged') listeners.forEach((f) => f())
+  }
+  ws.onclose = () => { closed = true; for (const [, p] of pending) p.fail(new Error('The companion closed the connection.')); pending.clear() }
+  const request = <T>(body: Record<string, unknown>): Promise<T> => new Promise((ok, fail) => {
+    if (closed) return fail(new Error('The companion is not running any more.'))
+    const id = nextId++
+    pending.set(id, { ok: ok as (v: unknown) => void, fail })
+    ws.send(JSON.stringify({ ...body, id }))
+  })
+  const hello = await request<{ tab: boolean }>({ type: 'hello', token, protocol: PROTOCOL_VERSION, client })
+  void hello
+  return {
+    tools: () => request<AgentTool[]>({ type: 'tools' }),
+    call: async (name, args) => { try { return await request<AgentCallResult>({ type: 'call', name, args }) } catch (e) { return { content: [{ type: 'text', text: `${e instanceof Error ? e.message : e} ${NO_TAB}` }], isError: true } } },
+    onToolsChanged: (f) => { listeners.add(f) },
+    tab: async () => (await request<{ tab: boolean }>({ type: 'hello', token, protocol: PROTOCOL_VERSION, client })).tab,
+    close: () => ws.close(),
+  }
+}

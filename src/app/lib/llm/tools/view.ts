@@ -1,4 +1,4 @@
-import { S, fail, levelIndex, resolveTarget, TARGET_SCHEMA } from '../args'
+import { S, fail, gridline, levelIndex, resolveTarget, TARGET_SCHEMA } from '../args'
 import type { ResultSpec, ToolDef, ViewSpec } from '../types'
 
 const RESULT_TYPES = ['deformed', 'axial', 'shear', 'moment', 'torsion', 'contour', 'mode', 'reactions'] as const
@@ -13,7 +13,7 @@ export const VIEW_TOOLS: ToolDef<any>[] = [
       if (!p.model.config) fail('No model yet.')
       const view: ViewSpec = { view: a.view ?? '3d' }
       if (view.view === 'plan') view.level = a.level !== undefined ? levelIndex(p.layout.levels, a.level) : fail('plan: give level.')
-      if (view.view === 'elevation') view.grid = a.grid ?? fail('elevation: give grid.')
+      if (view.view === 'elevation') view.grid = gridline(p.layout.gridlines, a.grid ?? fail('elevation: give grid.')).label
       if (a.target) view.target = resolveTarget(p, h.selection().scene, a.target)
       const result: ResultSpec | null = a.result ? { type: a.result, ...(a.case ? { case: a.case } : {}), ...(a.step !== undefined ? { step: a.step } : {}), ...(a.mode ? { mode: a.mode } : {}), ...(a.component ? { component: a.component } : {}), ...(a.combo ? { combo: a.combo } : {}) } : null
       if (result && !(await h.results())) fail('No results to draw: run first (or screenshot without result).')

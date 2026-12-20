@@ -86,6 +86,10 @@ export type ControlRequest =
   | { type: 'reveal'; id: number; runId: string }
   /** Free and total bytes on the disk holding the run folders (`{ free, total }`). */
   | { type: 'disk'; id: number }
+  /** The tab takes agent calls: its tool list (MCP `tools/list` entries), or null to stop taking them. */
+  | { type: 'agentTools'; id: number; tools: AgentTool[] | null }
+  /** The answer to an `agentCall`. */
+  | { type: 'agentResult'; id: number; callId: number; result: AgentCallResult }
 
 export type ControlMessage =
   | { type: 'reply'; id: number; ok: true; result?: unknown }
@@ -96,6 +100,10 @@ export type ControlMessage =
   | { type: 'runStatus'; run: NativeRun }
   /** Unrequested, then the socket closes: another tab paired. */
   | { type: 'replaced' }
+  /** An agent (an MCP client through the companion) calls a tool; the tab answers with `agentResult`. */
+  | { type: 'agentCall'; callId: number; name: string; args: unknown; client: string }
+  /** The agents connected to the companion now (their client names). */
+  | { type: 'agents'; clients: string[] }
 
 /** The data socket: JSON requests, each answered by a binary frame `[u32 id LE][bytes]` (a read) or a JSON frame (size, error). Files
  * are a run's store files (`STORE_FILES`) and `pysees.json` / `project.pysees.py`. */
@@ -104,3 +112,22 @@ export type DataRequest =
   | { id: number; runId: string; file: string; size: true }
 
 export type DataJsonReply = { id: number; size: number } | { id: number; error: string }
+
+// ---- agents (plan: docs/llm-integration-plan.md) ---------------------------------------------------------------------------------------
+
+/** A tool as MCP lists it. */
+export interface AgentTool { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, boolean> }
+/** MCP `tools/call` content. */
+export interface AgentCallResult { content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]; isError?: boolean }
+
+/** A local MCP process → the companion, on `/agent` (no browser origin; the saved pairing token). */
+export type AgentRequest =
+  | { type: 'hello'; id: number; token: string; protocol: number; client: string }
+  | { type: 'tools'; id: number }
+  | { type: 'call'; id: number; name: string; args: unknown }
+
+export type AgentMessage =
+  | { type: 'reply'; id: number; ok: true; result?: unknown }
+  | { type: 'reply'; id: number; ok: false; error: string }
+  /** The tab's tool list changed (a tab with another Studio version paired). */
+  | { type: 'toolsChanged' }

@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { useAppStore } from '@/app/store/useAppStore'
 import { ViewportScene, type ViewportSceneRef } from './r3f/ViewportScene'
+import { CaptureBridge } from './r3f/CaptureBridge'
 import { MaterialPreviewOverlay } from './MaterialPreviewOverlay'
 import { SectionPreviewOverlay } from './SectionPreviewOverlay'
 import { ResultExtremaOverlay } from './ResultExtremaOverlay'
@@ -148,6 +149,7 @@ export function Viewport() {
           }}
         >
           <ViewportScene ref={sceneRef} />
+          <CaptureBridge />
         </Canvas>
       </div>
 

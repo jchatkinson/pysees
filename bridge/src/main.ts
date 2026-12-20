@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 /// <reference types="node" />
-// pysees-mcp, role runner: `node bridge/src/main.ts [--dev] [--carapace <path>] [--root <dir>] [--max-runs n] [--keep-alive|--no-keep-alive]`
+// pysees-mcp: `pysees-mcp [--dev] [--carapace <path>] [--root <dir>] [--max-runs n] [--no-keep-alive]` runs the companion for the Studio
+// tab; `pysees-mcp mcp [same options]` is an MCP server on stdio (for Claude Desktop, Claude Code, ...) that relays tool calls to the tab
+// through a running companion, or hosts the companion itself when none is running.
 import { mkdir, readFile, writeFile, chmod } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { startCompanion, VERSION } from './companion.ts'
+import { remoteAgent, serveMcp } from './mcp.ts'
+import { FIRST_PORT, PORT_COUNT, PROTOCOL_VERSION } from '../../src/app/lib/companion/protocol.ts'
 
 const STUDIO = 'https://pysees.app'
 const DEV_STUDIO = 'http://localhost:5173'
@@ -33,9 +37,54 @@ async function loadToken(): Promise<string> {
   return token
 }
 
+/** The port of a companion already running on this machine (same protocol), if any. */
+async function findCompanion(): Promise<number | null> {
+  const found = await Promise.all(Array.from({ length: PORT_COUNT }, async (_, i) => {
+    try {
+      const r = await fetch(`http://127.0.0.1:${FIRST_PORT + i}/whoami`, { signal: AbortSignal.timeout(400) })
+      const w = await r.json() as { name?: string; protocol?: number }
+      return w.name === 'pysees-mcp' && w.protocol === PROTOCOL_VERSION ? FIRST_PORT + i : null
+    } catch { return null }
+  }))
+  return found.find((p) => p !== null) ?? null
+}
+
+function companionOptions() {
+  const dev = flag('--dev')
+  return { dev, origins: [STUDIO, ...(dev ? [DEV_STUDIO] : []), ...(arg('--origin') ? [arg('--origin')!] : [])], root: arg('--root') ?? join(homedir(), 'Documents', 'PySees'), studio: dev ? DEV_STUDIO : STUDIO }
+}
+
+/** MCP on stdio. stdout carries only MCP messages; logs go to stderr. */
+async function mcp() {
+  const log = (l: string) => console.error(`[pysees-mcp] ${l}`)
+  const token = await loadToken(), o = companionOptions()
+  let pairUrl = ''
+  await serveMcp({
+    version: VERSION, log,
+    get pairUrl() { return pairUrl },
+    connect: async (client) => {
+      const port = await findCompanion()
+      if (port !== null) {
+        pairUrl = `${o.studio}/studio#pair=${port}.${token}`
+        log(`relaying through the companion on port ${port}`)
+        return remoteAgent(port, token, client)
+      }
+      const c = await startCompanion({ ...o, token, carapace: arg('--carapace'), maxRuns: Number(arg('--max-runs') ?? 1), log })
+      pairUrl = `${o.studio}/studio#pair=${c.port}.${token}`
+      log(`companion on 127.0.0.1:${c.port}${c.info.carapace ? '' : ` (no native runs: ${c.info.reason})`}`)
+      return c.agent(client)
+    },
+  })
+  process.exit(0)
+}
+
 async function main() {
+  if (process.argv[2] === 'mcp') return mcp()
   if (flag('--help') || flag('-h')) {
-    console.log(`pysees-mcp ${VERSION}: runs PySees models natively with Carapace, for the PySees Studio tab.
+    console.log(`pysees-mcp ${VERSION}: runs PySees models natively with Carapace for the PySees Studio tab, and connects AI agents to it.
+
+  pysees-mcp          the companion: pair the Studio tab with the link it prints
+  pysees-mcp mcp      an MCP server on stdio for an AI client (relays to a running companion, or hosts one)
 
   --carapace <path>   the Carapace CLI (default: PYSEES_CARAPACE, then carapace on PATH)
   --root <dir>        where run folders go (default: ~/Documents/PySees)
@@ -46,9 +95,7 @@ async function main() {
   --port <n>          listen on this port instead of the first free one of 47610–47619`)
     return
   }
-  const dev = flag('--dev')
-  const origins = [STUDIO, ...(dev ? [DEV_STUDIO] : []), ...(arg('--origin') ? [arg('--origin')!] : [])]
-  const root = arg('--root') ?? join(homedir(), 'Documents', 'PySees')
+  const { dev, origins, root } = companionOptions()
   const token = await loadToken()
   const c = await startCompanion({ root, token, origins, dev, carapace: arg('--carapace'), port: arg('--port') ? Number(arg('--port')) : undefined, maxRuns: Number(arg('--max-runs') ?? 1), log: (l) => console.log(`[pysees-mcp] ${l}`) })
   const studio = dev ? DEV_STUDIO : STUDIO

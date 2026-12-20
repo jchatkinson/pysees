@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import buildInfo from '@/app/carapace/wasm/build-info.json'
 import { PROTOCOL_VERSION, type CompanionInfo, type ControlMessage, type ControlRequest, type NativeRun } from './protocol'
+import { useAgent } from '@/app/lib/llm/agentState'
 
 /** The tab's side of the companion (plan §5): pairing, the control socket, native runs. Main thread only; the results worker reads
  * native runs' files over the data socket with tickets from here (`dataTicket`). */
@@ -68,6 +69,8 @@ function connect(port: number, token: string) {
       const info = await request<CompanionInfo>({ type: 'hello', token, studioVersion: import.meta.env.VITE_APP_VERSION ?? 'dev', protocol: PROTOCOL_VERSION } as never)
       const runs = await request<NativeRun[]>({ type: 'runs' } as never)
       useCompanion.setState({ status: 'paired', info, runs, error: null })
+      // Agent calls (MCP clients through the companion) run here on this tab's project.
+      if (info.roles?.includes('agent')) { const { toolList } = await import('@/app/lib/llm/index'); await request({ type: 'agentTools', tools: toolList() } as never) }
     } catch (e) { useCompanion.setState({ status: 'unreachable', error: e instanceof Error ? e.message : String(e) }) }
   }
   socket.onmessage = (e) => {
@@ -80,13 +83,19 @@ function connect(port: number, token: string) {
     else if (m.type === 'runStatus') {
       useCompanion.setState((s) => ({ runs: [m.run, ...s.runs.filter((r) => r.runId !== m.run.runId)].sort((a, b) => b.startedAt - a.startedAt) }))
       statusListeners.forEach((f) => f(m.run))
-    } else if (m.type === 'replaced') { forget(false); useCompanion.setState({ error: 'Another tab paired with the companion.' }) }
+    } else if (m.type === 'agentCall') {
+      void import('@/app/lib/llm/storeHost').then((h) => h.handleAgentCall(m.name, m.args, m.client))
+        .catch((e) => ({ content: [{ type: 'text' as const, text: `The tab failed: ${e instanceof Error ? e.message : e}` }], isError: true }))
+        .then((result) => request({ type: 'agentResult', callId: m.callId, result } as never)).catch(() => {})
+    } else if (m.type === 'agents') useAgent.setState({ clients: m.clients })
+    else if (m.type === 'replaced') { forget(false); useCompanion.setState({ error: 'Another tab paired with the companion.' }) }
   }
   socket.onclose = () => {
     if (ws !== socket) return
     ws = null
     for (const [, p] of pending) p.fail(new Error('The companion disconnected.'))
     pending.clear()
+    useAgent.setState({ clients: [] })
     const s = stored()
     if (!s) return useCompanion.setState({ status: 'off', info: null, runs: [] })
     // Keep trying while the companion is away (it may not be started yet).

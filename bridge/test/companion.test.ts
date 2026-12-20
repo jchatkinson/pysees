@@ -61,7 +61,7 @@ describe('companion', () => {
 
   it('runs, reports progress and status, serves the store, deletes', async () => {
     const t = await connect(c.port)
-    expect(await t.request({ type: 'hello', token: TOKEN, protocol: 1, studioVersion: 't' })).toMatchObject({ ok: true, result: { roles: ['runner'] } })
+    expect(await t.request({ type: 'hello', token: TOKEN, protocol: 1, studioVersion: 't' })).toMatchObject({ ok: true, result: { roles: ['runner', 'agent'] } })
     const started = await t.request({ type: 'runStart', runId: 'r1', input: { steps: 20 }, info: { run: { runId: 'r1' } }, project: '# project', inputHash: 'h', threads: 4, precision: 'f32', label: 'test' })
     expect(started).toMatchObject({ ok: true, result: { runId: 'r1', status: 'queued', hasProject: true } })
     const status = () => t.pushed.filter((m): m is Extract<ControlMessage, { type: 'runStatus' }> => m.type === 'runStatus').map((m) => m.run.status)

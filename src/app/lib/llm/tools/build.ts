@@ -156,7 +156,9 @@ export const BUILD_TOOLS: ToolDef<any>[] = [
     input: S.obj({ property: S.str('Existing frame property name or key'), type: S.str('Element type for a new property'), args: { type: 'object', description: 'Element args by name, numbers in model units' }, members: S.arr(S.obj({ from: POINT_SCHEMA, to: POINT_SCHEMA }, ['from', 'to'])), copyTo: S.arr(S.str(), 'Level labels to repeat on (members drawn relative to fromLevel)'), fromLevel: S.str('The level the points are on, for copyTo') }, ['members']),
     run: (a: { property?: string; type?: string; args?: Record<string, unknown>; members: { from: unknown; to: unknown }[]; copyTo?: string[]; fromLevel?: string }, h) => {
       const template = templateFor(h, a), p = h.project()
-      const story = a.copyTo?.length ? { from: levelIndex(p.layout.levels, a.fromLevel ?? fail('copyTo needs fromLevel.')), to: a.copyTo.map((l) => levelIndex(p.layout.levels, l)) } : undefined
+      // The op draws on every level of `to`: the level drawn on is one of them.
+      const from = a.copyTo?.length ? levelIndex(p.layout.levels, a.fromLevel ?? fail('copyTo needs fromLevel.')) : -1
+      const story = from >= 0 ? { from, to: [...new Set([from, ...a.copyTo!.map((l) => levelIndex(p.layout.levels, l))])] } : undefined
       const created: number[] = [], warnings: string[] = []
       for (const [i, mem] of a.members.entries()) {
         const r = h.op('draw.member', { template, a: point(h.project(), mem.from, `members[${i}].from`), b: point(h.project(), mem.to, `members[${i}].to`), ...(story ? { story } : {}) })
