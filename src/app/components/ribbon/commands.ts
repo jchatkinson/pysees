@@ -3,7 +3,7 @@ import {
   Paintbrush, Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
   Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
-  Crop, FunnelX, Orbit, Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, FileJson, FolderClock, Cpu, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
+  Crop, FunnelX, Orbit, Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, FileJson, FolderClock, Cpu, SlidersHorizontal, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -235,6 +235,7 @@ const COMMAND_TABLE = {
     enabled: (s) => s.nativeReady && s.analysisHistory.commands.length > 0 && s.carapaceRun.status !== 'running' && s.carapaceRun.status !== 'compiling',
     run: (s) => { askRunNotifications(); void s.runNative() },
   },
+  runOptions: { id: 'runOptions', label: 'Options', icon: SlidersHorizontal, tip: 'Run options: precision, steps kept, native threads; the size of the results', enabled: hasModel, run: (s) => s.setRunOptionsOpen(true) },
   runs: { id: 'runs', label: 'Runs', icon: FolderClock, tip: 'Stored runs: show one, open the project it was made from, delete, or open a results folder', run: (s) => s.setRunsDialogOpen(true) },
   clearResults: { id: 'clearResults', label: 'Clear', icon: Eraser, tip: 'Delete the stored results', hotkey: ['shift+f5'], enabled: (s) => hasRun(s) || s.carapaceRun.status !== 'idle', run: (s) => s.clearResults() },
   resultNone: resultType('none', 'None', CircleOff, 'Show no results', '0'),
@@ -315,7 +316,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
   ] },
   { id: 'results', label: 'Results', groups: [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
-    { label: 'Analysis', commands: ['runAnalysis', 'runNative', 'runs', 'clearResults'] },
+    { label: 'Analysis', commands: ['runAnalysis', 'runNative', 'runOptions', 'runs', 'clearResults'] },
     { label: 'Case', custom: 'case' },
     { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
     { label: 'Wood frame', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },

@@ -134,6 +134,7 @@ export const companion = {
   refresh: async () => useCompanion.setState({ runs: await request<NativeRun[]>({ type: 'runs' } as never) }),
   reveal: (runId: string) => request({ type: 'reveal', runId } as never),
   dataTicket: () => request<string>({ type: 'dataTicket' } as never),
+  disk: () => request<{ free: number; total: number }>({ type: 'disk' } as never),
   /** Progress records of a run until the returned function is called. */
   watch(runId: string, onRecord: (record: unknown) => void) {
     let set = progressListeners.get(runId)

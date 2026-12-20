@@ -117,7 +117,7 @@ export class Runner {
   private async spawnRun(p: RunStartParams) {
     const dir = this.dirOf(p.runId)
     const args = ['run', '--store', 'store', '--progress', '--threads', String(p.threads), '--precision', p.precision, '--input-hash', p.inputHash]
-    if (p.recordEvery && p.recordEvery > 1) args.push('--record-every', String(p.recordEvery))
+    if (p.recordEvery?.some((n) => n > 1)) args.push('--record-every', p.recordEvery.map((n) => Math.max(1, Math.floor(n))).join(','))
     args.push('input.json')
     const child = spawn(this.carapace!, args, { cwd: dir, detached: true, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     const live: Live = { child, record: null }

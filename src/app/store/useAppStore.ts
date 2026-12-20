@@ -20,6 +20,7 @@ import { companion, engineMismatch, isNative, nativeId, useCompanion } from '@/a
 import { inputHash, runInfoFor } from '@/app/lib/resultsStore/runInfo'
 import type { ProgressRecord, StagePlan } from '@/app/lib/carapace/runProgress'
 import { emptyProgress, nextProgress, stagePlan } from '@/app/lib/carapace/runProgress'
+import { DEFAULT_RUN_OPTIONS, recordEvery, type RunOptions } from '@/app/lib/carapace/runOptions'
 import { serializeProject } from '@/app/lib/project/serialize'
 import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
 import { DEFAULT_RESULTS_VIEW, type ResultsView } from '@/app/types/resultsView'
@@ -163,7 +164,8 @@ export interface AppStore {
   carapaceRun: CarapaceRunState
   runCarapace: () => Promise<void>
   /** Runs the model on the companion's native Carapace (`lib/companion`); the run goes on if the tab closes. */
-  runNative: (options?: { threads?: number; precision?: 'f32' | 'f64' }) => Promise<void>
+  /** With `options` the run's own, else the project's run options. */
+  runNative: (options?: Partial<RunOptions> & { label?: string }) => Promise<void>
   /** Follows a native run (its progress, then its results): one just started, or one from the run list (`plan` from the current model). */
   followNativeRun: (runId: string, from?: { plan?: StagePlan[]; diagnostics?: CompileDiagnostic[] }) => void
   /** Stops following the native run on screen; it goes on in the companion (Results › Runs shows it). */
@@ -235,6 +237,11 @@ export interface AppStore {
   hiddenLoadPatterns: number[]
   /** What the viewport shows by category, element type, story and section box (`lib/editor/viewFilter.ts`). */
   viewFilter: ViewFilter
+  /** How runs are made (Results › Run options); saved with the project's display settings. */
+  runOptions: RunOptions
+  setRunOptions: (patch: Partial<RunOptions>) => void
+  runOptionsOpen: boolean
+  setRunOptionsOpen: (open: boolean) => void
   setViewFilter: (f: ViewFilter | ((f: ViewFilter) => ViewFilter)) => void
   sectionBoxOpen: boolean
   setSectionBoxOpen: (open: boolean) => void
@@ -417,6 +424,7 @@ function applyOpResult(s: AppStore, label: string, history: HistoryPolicy, r: Op
       plotView: d ? { ...DEFAULT_PLOT_VIEW, ...keepKeys<PlotView>(d.plotView, PLOT_PREF_KEYS) } : DEFAULT_PLOT_VIEW,
       selectedModelEntity: null, selectedAnalysisIndex: null, analysisInsertionIndex: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null,
       viewFilter: d?.viewFilter ?? EMPTY_VIEW_FILTER,
+      runOptions: d?.runOptions ?? DEFAULT_RUN_OPTIONS,
       activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, areaTemplate: null, wallTemplate: null, floorTemplate: null, nodePickMode: 'none', pendingNodePick: null,
       results: null, lastOp: null, projectFileName: r.replace?.fileName ?? s.projectFileName,
     } satisfies Partial<AppStore>)
@@ -545,6 +553,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     const { promise, cancel } = runCarapaceOnWorker(runId, { input, recordedNodeTags, dofsPerNode, recorderPlans, rowLayout, nodeTags }, {
       onProgress: (record) => set((s) => (s.carapaceRun.runId === runId && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record) } } : {})),
       project, keep: shown ? [shown] : [],
+      config: { precision: get().runOptions.precision, recordEvery: recordEvery(input, get().runOptions) },
     })
     activeCarapaceCancel = cancel
     try {
@@ -584,7 +593,8 @@ export const useAppStore = create<AppStore>((set, get) => {
     const stop = () => detachNative?.()
     try {
       const info = runInfoFor(id, { ...compiled, input }, hash)
-      await companion.runStart({ runId, input, info, project, inputHash: hash, threads: options.threads ?? 0, precision: options.precision ?? 'f32' })
+      const o = { ...get().runOptions, ...options }
+      await companion.runStart({ runId, input, info, project, inputHash: hash, threads: o.threads, precision: o.precision, recordEvery: recordEvery(input, o), label: options.label })
     } catch (e) {
       stop()
       set({ carapaceRun: { status: 'error', diagnostics, result: null, error: e instanceof Error ? e.message : String(e), progress: null, runId: id, engine: 'native' } })
@@ -703,6 +713,10 @@ export const useAppStore = create<AppStore>((set, get) => {
   },
   hiddenLoadPatterns: [],
   viewFilter: EMPTY_VIEW_FILTER,
+  runOptions: DEFAULT_RUN_OPTIONS,
+  setRunOptions: (patch) => set((s) => ({ runOptions: { ...s.runOptions, ...patch } })),
+  runOptionsOpen: false,
+  setRunOptionsOpen: (runOptionsOpen) => set({ runOptionsOpen }),
   setViewFilter: (f) => set((s) => ({ viewFilter: typeof f === 'function' ? f(s.viewFilter) : f })),
   sectionBoxOpen: false,
   setSectionBoxOpen: (sectionBoxOpen) => set({ sectionBoxOpen }),

@@ -5,7 +5,7 @@
 //   /data?ticket=…        byte reads of run files for the tab's results worker
 import { createServer, type Server } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { open } from 'node:fs/promises'
+import { open, statfs } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import { spawn } from 'node:child_process'
 import { acceptWebSocket, refuseUpgrade, type WebSocketLike } from './ws.ts'
@@ -145,6 +145,10 @@ export async function startCompanion(o: CompanionOptions): Promise<Companion> {
             const t = randomBytes(18).toString('base64url')
             tickets.set(t, Date.now() + 60_000)
             return reply(t)
+          }
+          case 'disk': {
+            const s = await statfs(o.root)
+            return reply({ free: s.bavail * s.bsize, total: s.blocks * s.bsize })
           }
           case 'reveal': {
             const dir = runner.dirOf(req.runId)

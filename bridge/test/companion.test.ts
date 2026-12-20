@@ -95,6 +95,9 @@ describe('companion', () => {
     // A ticket works once.
     await expect(new Promise((ok, fail) => { const w = new WebSocket(`ws://127.0.0.1:${c.port}/data?ticket=${ticket}`, { headers: { Origin: ORIGIN } } as never); w.onopen = ok; w.onerror = fail })).rejects.toBeTruthy()
 
+    const disk = (await t.request({ type: 'disk' })) as { result: { free: number; total: number } }
+    expect(disk.result.free).toBeGreaterThan(0)
+    expect(disk.result.total).toBeGreaterThanOrEqual(disk.result.free)
     expect(await t.request({ type: 'runDelete', runId: 'r1' })).toMatchObject({ ok: true })
     expect(existsSync(join(dir, 'runs', 'r1'))).toBe(false)
   })

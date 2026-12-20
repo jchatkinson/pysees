@@ -65,7 +65,8 @@ export interface RunStartParams {
   inputHash: string
   threads: number
   precision: 'f32' | 'f64'
-  recordEvery?: number
+  /** Recording interval per stage (`run --record-every`). */
+  recordEvery?: number[]
   label?: string
 }
 
@@ -83,6 +84,8 @@ export type ControlRequest =
   | { type: 'dataTicket'; id: number }
   /** Shows the run's folder in the system file manager. */
   | { type: 'reveal'; id: number; runId: string }
+  /** Free and total bytes on the disk holding the run folders (`{ free, total }`). */
+  | { type: 'disk'; id: number }
 
 export type ControlMessage =
   | { type: 'reply'; id: number; ok: true; result?: unknown }
