@@ -22,7 +22,7 @@ Paths below are relative to `src/app` unless they start with `src/`, `scripts/`,
 
 Vite, React, TypeScript, Zustand (`src/app/store/useAppStore.ts`), Three.js via @react-three/fiber +
 drei, shadcn/Base UI + Tailwind v4, recharts (charts), TanStack Table, react-router.
-Carapace wasm runs in Web Workers; results persist in IndexedDB through a storage worker.
+Carapace wasm runs in Web Workers; each run writes a Carapace results store to OPFS, read by a results worker.
 
 Routes: marketing pages (`src/marketing`) and the app at `/studio` (`AppShell`), accessible without an account.
 
@@ -34,7 +34,7 @@ The user builds a parametric model; everything downstream is derived from it.
 
 ```
 Model (entity maps)  ─┬─► 3D viewport (r3f)
-AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─► results (IndexedDB) ─► results viewport / plots
+AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─► results store (OPFS) ─► results viewport / plots
                       └─► exportScript ─► OpenSeesPy .py / Tcl
 ```
 
@@ -88,11 +88,16 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   (`lib/studWallExport.ts`) and writes joist floors as their joists (`lib/joistElements.ts`, solved with `UmfPack`). Templates:
   `lib/studBuildingTemplate.ts` and the BC Rowhouse (`lib/rowhouseTemplate.ts`, `docs/rowhouse-template.md`: the stud-wall test case, with its
   known gaps). Results: the Wood frame mode (`resultsView.wallResults`; `lib/studWallPierForces.ts`, `lib/studWallTakedown.ts`).
-- Recorders compile to Carapace **bulk** recorders (one per node quantity and per element table), each returning one flat `Float64Array` per
-  step; `rowLayout` maps values onto the stored row, which keeps OpenSees' recorder layout (`recorderPlans`). `lib/resultsStorage/recorderRows.ts`
-  builds the rows for the worker and the test runner alike.
-- `workers/carapaceWorker.ts` decodes the input, advances in chunks (cooperative cancel), and streams step rows to
-  `workers/resultsStorageWorker.ts` over a `MessageChannel`. Client side: `lib/carapace/carapaceWorkerClient.ts`. Store state: `carapaceRun`.
+- Recorders compile to Carapace **bulk** recorders (one per node quantity and per element table); `rowLayout` maps their values onto PySees'
+  row, which keeps OpenSees' recorder layout (`recorderPlans`). `lib/resultsStorage/recorderRows.ts` builds rows from advance() samples (the
+  verification runner); browser runs build them from the store.
+- **Results store** (Carapace `docs/results-store.md`; native and browser runs alike): step records, row chunks, 64-column tiles and per-stage
+  summaries. `workers/carapaceWorker.ts` attaches the wasm session's store writer to the run's OPFS folder (`pysees-runs/<runId>`, sync access
+  handles; `lib/resultsStore/opfs.ts`) with the run's layout (`pysees.json`, `runInfo.ts`) and project (`project.pysees.py`), advances in chunks
+  (cooperative cancel) and checkpoints every second. `workers/resultsStorageWorker.ts` reads stores (`lib/resultsStore/reader.ts`) as PySees
+  rows (`storeRun.ts`): frames for a step, tiles for histories, summaries for whole-stage extents and case changes (no scans). The newest 5
+  runs are kept (Results › Runs, `RunsDialog`; Open results folder reads a `carapace run --store` folder in place). Client side:
+  `lib/carapace/carapaceWorkerClient.ts`. Store state: `carapaceRun`.
 - Large-model timings: `PERF=1 npx vitest run src/app/lib/perf` (`towerTemplate`; `TOWER=stories,baysX,baysY,mesh`, `DUMP=file.json` for the native CLI).
 - The bundled wasm is a Carapace **release** (`scripts/fetch-carapace.sh <tag>`: a GitHub release asset made by Carapace's `release.yml` on a
   `vX.Y.Z` tag; checksum checked; `wasm/build-info.json` records release, commit, checksum), then regenerate the verification page.
@@ -178,7 +183,7 @@ PDF underlays (`types/underlays.ts`, `lib/underlays/`, `components/r3f/Underlays
 plan (layout, like grids: not in the model or undo). PDF bytes live in their own IndexedDB store keyed by SHA-256 and are never embedded in
 saved projects.
 
-Results views: results live in IndexedDB (`lib/resultsStorage`), read per step (`useResultsSource`, `stepFrames`); `useResultFrame` is the one
+Results views: results live in OPFS results stores (`lib/resultsStore`, queried through `lib/resultsStorage`), read per step (`useResultsSource`, `stepFrames`); `useResultFrame` is the one
 place views read a row (step, "This case only" via `useCaseBase`, combination or spectrum). Load combinations and envelopes (`types/combos.ts`,
 `lib/combos.ts`, `CombosDialog`) superpose each static case's change over its stage; includes the NBC 2020 Table 4.1.3.2.-A generator.
 Section cuts (`lib/sectionCuts.ts`, `planCut`, `SectionCutsPanel`, `r3f/SectionCutsLayer.tsx`), member detail (`MemberDetailPanel`,

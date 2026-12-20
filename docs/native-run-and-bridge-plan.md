@@ -111,7 +111,10 @@ prefix at any time, and a killed run keeps everything indexed.
 
 ## 2. Carapace side
 
-- **Store crate** (`carapace-store`): writer and sans-IO reader, no threads or I/O in the core; native and wasm adapters.
+- **Store module** (`carapace-input`'s `store`, built in Phase 1; a crate of its own only if the native writer threads need one): writer and
+  sans-IO reader, no threads or I/O in the core; native and wasm adapters. PySees reads stores with its own TS reader
+  (`lib/resultsStore/reader.ts`, byte ranges over OPFS or picked files), not the Rust reader through wasm: reads stay off the solver's worker
+  and need no wasm instance; the Rust reader serves native tools and tests.
   - Writer core: `push(StepOutcome)` updates summaries and the step table and returns finished chunks/tiles to write; adapters do I/O.
   - Native adapter: solver → bounded channel → writer threads (pack, tile, compress, write; back-pressure on the solver when the disk
     falls behind). `--threads` covers both.
@@ -225,6 +228,13 @@ runs. `status()` reports the runner and its engine version.
 ## 7. Phases
 
 Each phase ships on its own; after Phase 1 every run uses the new store.
+
+**Phase 1 status (2026-12-19, branches `results-store` in both repos):** built: the store writer/reader, wasm `attachStore` / store-mode
+`advance`, `run --store`, `store info`, `version`, the recording interval, the OPFS writer in `carapaceWorker`, the store-backed results
+worker, summaries for extents and case changes, the run list (keep 5, delete, reopen with its project, browser storage use), Open results
+folder, File › Export input; IndexedDB results removed. Not yet: native writer threads, native release assets, transient step diagnostics
+in the step records (iterations/retries are written, the dynamic stage's extra fields are not), Firefox/Safari checks, a quota error path
+beyond the run failing with the browser's error, the large-run benchmark (Phase 2).
 
 1. **Store crate and browser runs on it.** Carapace: `carapace-store` (writer core, sans-IO reader, native and wasm adapters), store spec,
    wasm session API with the store, transient diagnostics, recording interval, `version`, `run --store`, `store info`, native release
