@@ -15,7 +15,7 @@
  },
  {
   "name": "guide",
-  "description": "How to model in PySees through these tools. Topics: overview, units, geometry, define, analysis, results, debugging. Read overview and units before building.",
+  "description": "How to model in PySees through these tools. Topics: overview, units, geometry, define, analysis, results, debugging, loads, areas, wood, combos, dynamics, underlays. Read overview and units before building.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -29,7 +29,13 @@
       "define",
       "analysis",
       "results",
-      "debugging"
+      "debugging",
+      "loads",
+      "areas",
+      "wood",
+      "combos",
+      "dynamics",
+      "underlays"
      ]
     }
    },
@@ -43,7 +49,7 @@
  },
  {
   "name": "undo",
-  "description": "Undo the last model changes (yours or the user's), by step; returns what was undone. redo: true to redo instead.",
+  "description": "Undo the last model changes (yours or the user's), by step; returns what was undone. Your changes close together (each within 20 s of the last, with nothing of the user's between, for at most a minute) are one step, as the user sees them; the reply lists what each step held. Past the first step, undo restores a project that new_model, apply_template or import_script replaced. redo: true to redo instead.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -104,7 +110,7 @@
     },
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     },
     "pattern": {
      "type": "integer",
@@ -175,7 +181,7 @@
    "properties": {
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     }
    },
    "required": [
@@ -285,7 +291,7 @@
  },
  {
   "name": "apply_template",
-  "description": "Replace the open model with a starter model. Without name, lists templates and their parameters. Names: frame, frame3d, cantilever, beam, bracedFrame, plate, tower, wallFooting, precastWall, flatPlate, irregularSlab, matFoundation, spreadFootings, coreFooting, strapFooting, precastFrame, momentCurvature, studBuilding, studTests.",
+  "description": "Replace the open model with a starter model. Without name, lists templates, their parameters and the units those are in (each template sets the model's units). Names: frame, frame3d, cantilever, beam, bracedFrame, plate, tower, wallFooting, precastWall, flatPlate, irregularSlab, matFoundation, spreadFootings, coreFooting, strapFooting, precastFrame, momentCurvature, studBuilding, studTests, rowhouse.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -373,7 +379,7 @@
  },
  {
   "name": "define",
-  "description": "Add OpenSeesPy model commands to the open model, one per line: uniaxialMaterial, nDMaterial, section (then fiber / patch / layer lines), geomTransf, beamIntegration, timeSeries, pattern (then load / eleLoad / sp lines), node, fix, mass, element, equalDOF, rigidDiaphragm, rigidLink. Numbers are in model units. The whole call is refused if any line has an error.",
+  "description": "Add OpenSeesPy model commands to the open model, one per line: uniaxialMaterial, nDMaterial, section (then fiber / patch / layer lines), geomTransf, beamIntegration, timeSeries, pattern (then load / eleLoad / sp lines), node, fix, mass, element, equalDOF, rigidDiaphragm, rigidLink. Numbers are in model units; a quoted quantity with a unit ('200 GPa', \"12 ft\") is converted. A # comment line directly above a pattern names it (# Dead): results then list the case by that name. The whole call is refused if any line has an error.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -585,7 +591,7 @@
             "description": "3D: two crossing grid lines [\"A\", \"1\"]; 2D: one [\"A\"]"
            },
            "level": {
-            "description": "Level label or index (the base when omitted)"
+            "description": "Level label or index, or \"base\" (the base when omitted)"
            },
            "offset": {
             "type": "array",
@@ -637,7 +643,7 @@
             "description": "3D: two crossing grid lines [\"A\", \"1\"]; 2D: one [\"A\"]"
            },
            "level": {
-            "description": "Level label or index (the base when omitted)"
+            "description": "Level label or index, or \"base\" (the base when omitted)"
            },
            "offset": {
             "type": "array",
@@ -732,7 +738,7 @@
              "description": "3D: two crossing grid lines [\"A\", \"1\"]; 2D: one [\"A\"]"
             },
             "level": {
-             "description": "Level label or index (the base when omitted)"
+             "description": "Level label or index, or \"base\" (the base when omitted)"
             },
             "offset": {
              "type": "array",
@@ -812,7 +818,7 @@
               "description": "3D: two crossing grid lines [\"A\", \"1\"]; 2D: one [\"A\"]"
              },
              "level": {
-              "description": "Level label or index (the base when omitted)"
+              "description": "Level label or index, or \"base\" (the base when omitted)"
              },
              "offset": {
               "type": "array",
@@ -859,7 +865,7 @@
  },
  {
   "name": "assign",
-  "description": "Assign to a target: support (preset fixed | pinned | roller, or dofs [1..ndf] fixed), unsupport, property (a frame property to members), releases (end moment releases on elastic members: z and y codes 0 none, 1 end i, 2 end j, 3 both), offsets (rigid end zones: auto from the joints, or lengthI/lengthJ), rigidDiaphragm / flexibleDiaphragm / noDiaphragm (nodes of a floor), frameMesh (split members at intersections or a max length), nodeSpring (a spring to ground: k, dir x|y|z, linear|compression).",
+  "description": "Assign to a target: support (preset fixed | pinned | roller, or dofs [1..ndf] fixed), edgeSupport (area objects: fix every mesh node along their outline edges on the line from–to, e.g. a wall's base; the corners alone are model nodes, so support on an area fixes only them), unsupport (with from–to on areas: remove edge supports), property (a frame property to members), propertyArgs (change element args of the target members, e.g. { property: \"...\" } as target and args { Iy: 1.2e-4, E: \"200 GPa\" }), releases (end moment releases on elastic members: z and y codes 0 none, 1 end i, 2 end j, 3 both), offsets (rigid end zones: auto from the joints, or lengthI/lengthJ), rigidDiaphragm / flexibleDiaphragm / noDiaphragm (nodes of a floor), frameMesh (split members at intersections or a max length), nodeSpring (a spring to ground: k, dir x|y|z, linear|compression).",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -868,8 +874,10 @@
      "description": "What to assign",
      "enum": [
       "support",
+      "edgeSupport",
       "unsupport",
       "property",
+      "propertyArgs",
       "releases",
       "offsets",
       "rigidDiaphragm",
@@ -881,7 +889,7 @@
     },
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     },
     "preset": {
      "type": "string",
@@ -1017,6 +1025,116 @@
       "linear",
       "compression"
      ]
+    },
+    "from": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         }
+        ]
+       },
+       "minItems": 2,
+       "maxItems": 3,
+       "description": "Coordinates [x, y] (2D) or [x, y, z] (3D, Z up), numbers in model units or strings with units"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "grid": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "3D: two crossing grid lines [\"A\", \"1\"]; 2D: one [\"A\"]"
+        },
+        "level": {
+         "description": "Level label or index, or \"base\" (the base when omitted)"
+        },
+        "offset": {
+         "type": "array",
+         "items": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "string"
+           }
+          ]
+         }
+        }
+       },
+       "required": [
+        "grid"
+       ],
+       "additionalProperties": false
+      }
+     ],
+     "description": "edgeSupport / unsupport: one end of the line the supported area edges lie on (e.g. a wall's base)"
+    },
+    "to": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         }
+        ]
+       },
+       "minItems": 2,
+       "maxItems": 3,
+       "description": "Coordinates [x, y] (2D) or [x, y, z] (3D, Z up), numbers in model units or strings with units"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "grid": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "3D: two crossing grid lines [\"A\", \"1\"]; 2D: one [\"A\"]"
+        },
+        "level": {
+         "description": "Level label or index, or \"base\" (the base when omitted)"
+        },
+        "offset": {
+         "type": "array",
+         "items": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "string"
+           }
+          ]
+         }
+        }
+       },
+       "required": [
+        "grid"
+       ],
+       "additionalProperties": false
+      }
+     ],
+     "description": "edgeSupport / unsupport: the other end of that line"
+    },
+    "args": {
+     "type": "object",
+     "description": "propertyArgs: element args to change, numbers in model units or strings with units"
     }
    },
    "required": [
@@ -1032,7 +1150,7 @@
  },
  {
   "name": "loads",
-  "description": "Loads in a pattern: nodal (values per DOF: forces then moments) on target nodes; member (uniform wy, wz, wx along local axes, force per length) on target members; pressure on area objects (force per area, along the area normal; replaces its pressure in that pattern); remove (by index from list loads). Patterns are made with define (ops.timeSeries + ops.pattern).",
+  "description": "Loads in a pattern: nodal (values per DOF: forces then moments) on target nodes; member (uniform force per length: global [wx, wy, wz] in global axes, e.g. [0, 0, -10] for gravity in 3D or [0, -10] in 2D, turned into each member's local components; or wy, wz, wx along local axes) on target members; pressure on area objects (force per area, positive pushes down on a horizontal area and along +normal otherwise, see guide areas; replaces its pressure in that pattern); remove (by index from list loads). Patterns are made with define (ops.timeSeries + ops.pattern).",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -1051,7 +1169,7 @@
     },
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     },
     "values": {
      "type": "array",
@@ -1101,6 +1219,21 @@
      ],
      "description": "member load along the axis (a number in model units, or a string with a unit such as \"12 ft\")"
     },
+    "global": {
+     "type": "array",
+     "items": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "member load per length along a global axis (a number in model units, or a string with a unit such as \"12 ft\")"
+     },
+     "description": "member: the load in global axes [wx, wy, wz] (2D: [wx, wy]) instead of local wy, wz, wx"
+    },
     "pressure": {
      "anyOf": [
       {
@@ -1149,7 +1282,7 @@
     },
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     },
     "offset": {
      "type": "array",
@@ -1293,7 +1426,7 @@
        "type": "string"
       }
      ],
-     "description": "gravity acceleration (a number in model units, or a string with a unit such as \"12 ft\")"
+     "description": "gravity acceleration (default 9.80665 m/s² in the model's units) (a number in model units, or a string with a unit such as \"12 ft\")"
     },
     "lateralOnly": {
      "type": "boolean"
@@ -1318,7 +1451,7 @@
    "properties": {
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     }
    },
    "required": [
@@ -1782,6 +1915,41 @@
   }
  },
  {
+  "name": "wall_forces",
+  "description": "Stud wall results at a case and step (or a combination), as the Wood frame results show them: each wall's whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall's line (force at each member position per storey, compression positive; members marks a position whose force includes a jack stud J or cripple C).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "target": {
+     "type": "object",
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+    },
+    "takedown": {
+     "type": "boolean",
+     "description": "Also the takedown along each wall's line"
+    },
+    "case": {
+     "type": "string"
+    },
+    "step": {
+     "type": "integer"
+    },
+    "caseOnly": {
+     "type": "boolean"
+    },
+    "combo": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "ground_motion",
   "description": "A ground motion record as a Path time series, for run-earthquake-analysis: from file (a path on the user's computer, read by the MCP server: PEER .AT2, two columns time and value, or a list of values with dt) or values. Values in g (default) are converted to the model's acceleration units; scale multiplies them.",
   "inputSchema": {
@@ -1826,6 +1994,10 @@
     "tag": {
      "type": "integer",
      "description": "Time series tag (default the next free)"
+    },
+    "direction": {
+     "type": "integer",
+     "description": "Also make the UniformExcitation pattern that shakes the base along this DOF (1 = X, 2 = Y, 3 = Z)"
     }
    },
    "required": [],
@@ -1955,7 +2127,7 @@
  },
  {
   "name": "check",
-  "description": "Compile the model and analysis without running: Carapace errors and warnings (unsupported elements, materials, missing sections), plus model lint (free nodes, zero-length members, no supports, unused patterns, no mass for a modal run, no recorder). Fix errors before run.",
+  "description": "Compile the model and analysis and have Carapace read it, without running: errors and warnings (unsupported elements, materials, missing sections), plus model lint (free nodes, zero-length members, no supports, unused patterns, no mass for a modal run, no recorder). Fix errors before run.",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -2079,7 +2251,7 @@
     },
     "step": {
      "type": "integer",
-     "description": "Step within the case, 0-based; negative counts from the end (default -1, the last)"
+     "description": "Step within the case, 0-based; negative counts from the end (default -1, the last). A response spectrum case without step gives its modes combined (CQC or SRSS, unsigned); step k gives mode k + 1 alone"
     },
     "caseOnly": {
      "type": "boolean",
@@ -2106,7 +2278,7 @@
    "properties": {
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     },
     "top": {
      "type": "integer",
@@ -2118,7 +2290,7 @@
     },
     "step": {
      "type": "integer",
-     "description": "Step within the case, 0-based; negative counts from the end (default -1, the last)"
+     "description": "Step within the case, 0-based; negative counts from the end (default -1, the last). A response spectrum case without step gives its modes combined (CQC or SRSS, unsigned); step k gives mode k + 1 alone"
     },
     "caseOnly": {
      "type": "boolean",
@@ -2151,7 +2323,7 @@
    "properties": {
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     },
     "case": {
      "type": "string",
@@ -2159,7 +2331,7 @@
     },
     "step": {
      "type": "integer",
-     "description": "Step within the case, 0-based; negative counts from the end (default -1, the last)"
+     "description": "Step within the case, 0-based; negative counts from the end (default -1, the last). A response spectrum case without step gives its modes combined (CQC or SRSS, unsigned); step k gives mode k + 1 alone"
     },
     "caseOnly": {
      "type": "boolean",
@@ -2186,13 +2358,13 @@
  },
  {
   "name": "member_forces",
-  "description": "Element end forces in local axes (beams: N, Vy, Vz, T, My, Mz at ends i and j; 2D: N, V, M; trusses: global end forces; shells: resultants per node) at a case and step, for target elements; top: the n with the largest moment (or force).",
+  "description": "Element end forces in local axes (beams: N, Vy, Vz, T, My, Mz at ends i and j; 2D: N, V, M; trusses: global end forces) at a case and step, for target elements; an area object (or shell) answers with its largest resultants per unit length (Nx, Ny, Nxy, Mx, My, Mxy, Qx, Qy, in the shells' local axes) over its mesh and the shell where each occurs. top: the n with the largest moment (or force).",
   "inputSchema": {
    "type": "object",
    "properties": {
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     },
     "top": {
      "type": "integer"
@@ -2203,7 +2375,7 @@
     },
     "step": {
      "type": "integer",
-     "description": "Step within the case, 0-based; negative counts from the end (default -1, the last)"
+     "description": "Step within the case, 0-based; negative counts from the end (default -1, the last). A response spectrum case without step gives its modes combined (CQC or SRSS, unsigned); step k gives mode k + 1 alone"
     },
     "caseOnly": {
      "type": "boolean",
@@ -2447,7 +2619,7 @@
  },
  {
   "name": "history",
-  "description": "A response history over the run's steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to at most points rows. save: also save it as a plot in the project's report (Report tab), under this name.",
+  "description": "A response history over the run's steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to about points rows (each bucket of steps keeps its lowest and highest y1, so peaks stay); extremes gives each y channel's max and min over every step and the x there. save: also save it as a plot in the project's report (Report tab), under this name.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -2509,7 +2681,7 @@
  },
  {
   "name": "screenshot",
-  "description": "An image of the model as the user's viewport draws it: view 3d (default), plan (a level) or elevation (a grid line), optionally framed on a target, optionally with a result (deformed shape, member force diagrams, shell contours, a mode shape, reactions) at a case and step. The user's view is restored afterwards. Use it to check geometry after drawing and the response after a run.",
+  "description": "An image of the model as the user's viewport draws it: view 3d (default; a 2D model is drawn face on unless 3d is asked), plan (a level) or elevation (a grid line), optionally framed on a target, optionally with a result (deformed shape, member force diagrams, shell contours, a mode shape, reactions) at a case and step. The user's view is restored afterwards. Use it to check geometry after drawing and the response after a run. With a result the reply gives what it shows in numbers: the component, its range and where (moment defaults to the component that bends most).",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -2531,7 +2703,7 @@
     },
     "target": {
      "type": "object",
-     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { story: \"level label\" }, { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
+     "description": "Which objects. One of: { all: true }, { selection: true } (what the user selected), { elements: [ids] }, { nodes: [ids] }, { type: \"ElasticBeamColumn\" }, { property: \"name or key\" }, { material: id }, { kind: \"columns\" | \"beams\" | \"braces\" | \"walls\" | \"floors\" | \"springs\" | \"other\" }, { level: \"label\" } (the nodes at that level's elevation and the members, floors and slabs lying there; \"base\" for elevation 0), { story: \"level label\" } (the story below that level: its columns, walls and braces with the floor at the level), { box: [[xmin, ymin, zmin], [xmax, ymax, zmax]] }, { supports: true } (supported nodes); combine with { and: [...] } and { not: {...} }."
     },
     "result": {
      "type": "string",
@@ -2559,11 +2731,15 @@
     },
     "component": {
      "type": "string",
-     "description": "Force or contour component, e.g. Mz, My, Vy, M11, Sxx"
+     "description": "Force component (Mz, My, Vy, ...) or contour component (Uz, Ux, Uy, U, q, Nx, Ny, Nxy, Mx, My, Mxy, Qx, Qy; M11, F22, V13 are read as Mx, Ny, Qx)"
     },
     "combo": {
      "type": "string",
      "description": "A load combination name instead of case"
+    },
+    "scale": {
+     "type": "number",
+     "description": "Drawing scale of the result (deformed: displacement magnification); default auto"
     },
     "size": {
      "type": "integer",
@@ -2575,6 +2751,266 @@
   },
   "annotations": {
    "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "underlay",
+  "description": "PDF drawings under a level's plan, to trace over (layout, like grids: not in the model or its undo; the PDF stays in the user's browser). Actions: list; add (file: a PDF path on the user's computer, page, level, scale \"1:100\" or '1/8\" = 1\\'-0\"', origin); page_text (the page's words with their page points and where they land in the model now, filter by text: find grid bubbles, dimensions, title-block scale; each item's center is the middle of its text, which for a bubble label is on its grid line); place (set scale, origin, rotationDeg; or align: one or two { page: [x, y], to: point } pairs, a point being [x, y] or { grid: [\"A\", \"1\"] }: one pair moves the sheet, two also rotate and, unless keepScale, rescale; or calibrate: { from: page point, to: page point, distance } rescales about from); update (name, level, page, opacity 0–1, knockout, visible, crop [x0, y0, x1, y1] in page points, or null for the whole page); remove. To line a drawing up with the model: page_text for two grid bubbles far apart (or their intersections), then place with align to the matching grid intersections; check with screenshot view plan.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "list",
+      "add",
+      "page_text",
+      "place",
+      "update",
+      "remove"
+     ]
+    },
+    "id": {
+     "description": "Underlay id or name (optional when there is only one)"
+    },
+    "file": {
+     "type": "string",
+     "description": "add: path of the PDF on the user's computer"
+    },
+    "page": {
+     "type": "integer",
+     "description": "add/update: 1-based page"
+    },
+    "level": {
+     "description": "add/update: level label or index (the base when omitted)"
+    },
+    "name": {
+     "type": "string"
+    },
+    "scale": {
+     "description": "Drawing scale \"1:100\" or '1/4\" = 1\\'-0\"', or a number: model length units per PDF point"
+    },
+    "origin": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         }
+        ]
+       },
+       "minItems": 2,
+       "maxItems": 3,
+       "description": "Coordinates [x, y] (2D) or [x, y, z] (3D, Z up), numbers in model units or strings with units"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "grid": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "3D: two crossing grid lines [\"A\", \"1\"]; 2D: one [\"A\"]"
+        },
+        "level": {
+         "description": "Level label or index, or \"base\" (the base when omitted)"
+        },
+        "offset": {
+         "type": "array",
+         "items": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "string"
+           }
+          ]
+         }
+        }
+       },
+       "required": [
+        "grid"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    },
+    "rotationDeg": {
+     "type": "number",
+     "description": "Counter-clockwise, degrees"
+    },
+    "align": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "page": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "A point on the page in PDF points [x, y] (1/72 in of paper, origin bottom left, y up), as page_text gives them"
+       },
+       "to": {
+        "anyOf": [
+         {
+          "type": "array",
+          "items": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "minItems": 2,
+          "maxItems": 3,
+          "description": "Coordinates [x, y] (2D) or [x, y, z] (3D, Z up), numbers in model units or strings with units"
+         },
+         {
+          "type": "object",
+          "properties": {
+           "grid": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            },
+            "description": "3D: two crossing grid lines [\"A\", \"1\"]; 2D: one [\"A\"]"
+           },
+           "level": {
+            "description": "Level label or index, or \"base\" (the base when omitted)"
+           },
+           "offset": {
+            "type": "array",
+            "items": {
+             "anyOf": [
+              {
+               "type": "number"
+              },
+              {
+               "type": "string"
+              }
+             ]
+            }
+           }
+          },
+          "required": [
+           "grid"
+          ],
+          "additionalProperties": false
+         }
+        ]
+       }
+      },
+      "required": [
+       "page",
+       "to"
+      ],
+      "additionalProperties": false
+     },
+     "description": "place: one or two page → model point pairs"
+    },
+    "keepScale": {
+     "type": "boolean",
+     "description": "place with two align pairs: rotate only, keep the scale"
+    },
+    "calibrate": {
+     "type": "object",
+     "properties": {
+      "from": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "A point on the page in PDF points [x, y] (1/72 in of paper, origin bottom left, y up), as page_text gives them"
+      },
+      "to": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "A point on the page in PDF points [x, y] (1/72 in of paper, origin bottom left, y up), as page_text gives them"
+      },
+      "distance": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        }
+       ],
+       "description": "Their real distance apart (a number in model units, or a string with a unit such as \"12 ft\")"
+      }
+     },
+     "required": [
+      "from",
+      "to",
+      "distance"
+     ],
+     "additionalProperties": false
+    },
+    "text": {
+     "type": "string",
+     "description": "page_text: only items containing this (case ignored); a regex when it starts and ends with /"
+    },
+    "opacity": {
+     "type": "number"
+    },
+    "knockout": {
+     "type": "boolean"
+    },
+    "visible": {
+     "type": "boolean"
+    },
+    "crop": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 4,
+       "maxItems": 4
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "update: [x0, y0, x1, y1] in page points, or null"
+    },
+    "data": {
+     "type": "string",
+     "description": "Filled in by the MCP server from file (base64)"
+    },
+    "fileName": {
+     "type": "string",
+     "description": "Filled in by the MCP server"
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
    "destructiveHint": false
   }
  }

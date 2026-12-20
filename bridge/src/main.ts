@@ -49,9 +49,12 @@ async function findCompanion(): Promise<number | null> {
   return found.find((p) => p !== null) ?? null
 }
 
+/** A path from the environment; an extension's unset setting arrives as its literal `${user_config.…}` template, or empty. */
+const envPath = (name: string) => { const v = process.env[name]?.trim(); return v && !v.includes('${') ? v : undefined }
+
 function companionOptions() {
   const dev = flag('--dev')
-  return { dev, origins: [STUDIO, ...(dev ? [DEV_STUDIO] : []), ...(arg('--origin') ? [arg('--origin')!] : [])], root: arg('--root') ?? join(homedir(), 'Documents', 'PySees'), studio: dev ? DEV_STUDIO : STUDIO }
+  return { dev, origins: [STUDIO, ...(dev ? [DEV_STUDIO] : []), ...(arg('--origin') ? [arg('--origin')!] : [])], root: arg('--root') ?? envPath('PYSEES_ROOT') ?? join(homedir(), 'Documents', 'PySees'), studio: dev ? DEV_STUDIO : STUDIO }
 }
 
 /** MCP on stdio. stdout carries only MCP messages; logs go to stderr. */
@@ -87,7 +90,7 @@ async function main() {
   pysees-mcp mcp      an MCP server on stdio for an AI client (relays to a running companion, or hosts one)
 
   --carapace <path>   the Carapace CLI (default: PYSEES_CARAPACE, then carapace on PATH)
-  --root <dir>        where run folders go (default: ~/Documents/PySees)
+  --root <dir>        where run folders go (default: PYSEES_ROOT, then ~/Documents/PySees)
   --max-runs <n>      runs at once (default 1; the rest queue)
   --dev               allow http://localhost:5173 and a Carapace development build
   --origin <url>      also allow this Studio origin

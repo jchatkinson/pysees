@@ -29,11 +29,11 @@ describe('compiling multi-point constraints', () => {
     expect(input).not.toHaveProperty('rigidDiaphragms')
   })
 
-  it('gives a 3D diaphragm its normal and ties the rotation about it', () => {
+  it('gives a 3D diaphragm its normal (Carapace ties the rotation about it)', () => {
     const { input, errors } = withConstraints(constraintFixtures()[1], [{ kind: 'rigidDiaphragm', args: { perpDirn: '3', rNodeTag: 9, cNodeTags: [5, 6] } }])
     expect(errors).toEqual([])
     expect(input?.rigidDiaphragms).toEqual({ retained: [8], normal: ['z'], constrained: [[0, 4], [0, 5]] })
-    expect(input?.equalDofs).toEqual({ retained: [8, 8], constrained: [4, 5], dofs: [[0, 5], [1, 5]] })
+    expect(input).not.toHaveProperty('equalDofs')
   })
 
   it('compiles a model without constraints to no constraint tables', () => {

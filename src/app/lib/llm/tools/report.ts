@@ -5,9 +5,9 @@ import { caseType, comboCases, nbc2020Combos } from '@/app/lib/combos'
 import { sectionCut, type SectionCut } from '@/app/lib/sectionCuts'
 import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
 import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
-import { S, fail, r6, unitsOf } from '../args'
+import { S, fail, qty, r6, unitsOf } from '../args'
 import { opOut } from './build'
-import { frameAt, peaks, resultsOf } from './results'
+import { frameAt, memberPeaks, peaks, resultsOf, shellPeaks } from './results'
 import { statusOf } from './model'
 import type { Host, AnyTool, Args } from '../types'
 
@@ -37,6 +37,16 @@ function channel(v: Args, name: string): Channel {
 }
 
 const CHANNEL = { type: 'object', description: '{ type: "step" | "time" }, or a response: { kind: disp | vel | accel | reaction | force, component (dx, dy, dz, rx, Fx, Mz, Mzi, ...), node | element | nodes (summed) | elements, difference: true with two nodes (a - b), scale (e.g. -1, or 1/h for drift) }' }
+
+/** A component by its label, any case, or by the same axis under another kind's letter (dx for an acceleration means ax; ux, x too). */
+function componentIndex(labels: string[], want: string): number {
+  const exact = labels.indexOf(want)
+  if (exact >= 0) return exact
+  const lc = want.toLowerCase(), k = labels.findIndex((l) => l.toLowerCase() === lc)
+  if (k >= 0) return k
+  const axis = lc.length === 1 ? lc : lc.length === 2 && /^[duvax]/.test(lc) ? lc.slice(1) : null
+  return axis ? labels.findIndex((l) => l.length === 2 && /^[dva]/i.test(l) && l.slice(1).toLowerCase() === axis) : -1
+}
 
 export const REPORT_TOOLS: AnyTool[] = [
   {
@@ -89,7 +99,7 @@ export const REPORT_TOOLS: AnyTool[] = [
     input: S.obj({ action: S.str(undefined, ['list', 'set', 'remove', 'results']), cuts: S.arr(S.obj({ name: S.str(), kind: S.str(undefined, ['level', 'x', 'y', 'line']), at: S.qty('plane coordinate'), line: S.arr(S.arr(S.qty('coordinate'))), elements: S.arr(S.int()), shells: S.str(undefined, ['edges', 'interior']) }, ['name', 'kind'])), names: S.arr(S.str()), case: S.str(), step: S.int(), caseOnly: S.bool(), combo: S.str() }, ['action']),
     run: async (a: Args, h) => {
       const p = h.project(), cuts = p.report.sectionCuts, m = p.model
-      const L = (v: unknown, n: string) => { const x = typeof v === 'number' ? v : Number(v); return Number.isFinite(x) ? x : fail(`${n}: a number in model units.`) }
+      const L = (v: unknown, n: string) => qty(h.project().model, typeof v === 'string' && Number.isFinite(Number(v)) ? Number(v) : v, 'length', n)
       switch (a.action) {
         case 'list': return { data: { cuts: cuts.map(cutRow), units: unitsOf(m) } }
         case 'set': {
@@ -108,7 +118,7 @@ export const REPORT_TOOLS: AnyTool[] = [
         case 'remove': { const names = new Set<string>(a.names ?? []); h.op('sectionCuts.set', { cuts: cuts.filter((c) => !names.has(c.name)) }); return { data: { cuts: h.project().report.sectionCuts.map(cutRow) } } }
         case 'results': {
           if (!cuts.length) fail('No section cuts: set some first.')
-          const { res } = await resultsOf(h), f = await frameAt(res, a, p.report.comboSet)
+          const { res } = await resultsOf(h), f = await frameAt(res, a, p)
           const ndm = (res.model.config?.ndm ?? 3) as 2 | 3, index = buildSceneIndex(res.model.nodes, res.model.elements, res.model.geomTransfs, ndm)
           const rows = cuts.filter((c) => !a.names || a.names.includes(c.name)).map((c) => {
             const r = sectionCut(res.model, index, res.layout, f.row, c)
@@ -122,7 +132,7 @@ export const REPORT_TOOLS: AnyTool[] = [
   },
   {
     name: 'history',
-    description: 'A response history over the run\'s steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to at most points rows. save: also save it as a plot in the project\'s report (Report tab), under this name.',
+    description: 'A response history over the run\'s steps (a pushover curve, a roof displacement against time, a base shear): y channels against x (step, time or another channel), within one case or the whole run, thinned to about points rows (each bucket of steps keeps its lowest and highest y1, so peaks stay); extremes gives each y channel\'s max and min over every step and the x there. save: also save it as a plot in the project\'s report (Report tab), under this name.',
     input: S.obj({ y: S.arr(CHANNEL), x: CHANNEL, case: S.str('Only this case\'s steps'), points: S.int('Rows at most (default 200)'), save: S.str('Save as a plot with this name') }, ['y']),
     run: async (a: Args, h) => {
       const { res } = await resultsOf(h)
@@ -130,7 +140,7 @@ export const REPORT_TOOLS: AnyTool[] = [
       const resolve = (c: Channel, n: string): { cols: number[]; sign: number[]; scale: number } | null => {
         if (c.type !== 'response') { if (c.type === 'cut') fail(`${n}: cut channels are plotted in the app (save), not read here.`); return null }
         const map = res.layout.columns[c.kind]
-        const cols = c.tags.map((t) => { const col = map.get(t) ?? fail(`${n}: ${c.kind} of ${t} was not recorded.`); const k = col.labels.indexOf(c.component); if (k < 0) fail(`${n}: no component ${c.component}; ${c.kind} has ${col.labels.join(', ')}.`); return col.offset + k })
+        const cols = c.tags.map((t) => { const col = map.get(t) ?? fail(`${n}: ${c.kind} of ${t} was not recorded.`); const k = componentIndex(col.labels, c.component); if (k < 0) fail(`${n}: no component ${c.component}; ${c.kind} has ${col.labels.join(', ')}.`); return col.offset + k })
         return { cols, sign: c.mode === 'difference' ? [1, -1] : cols.map(() => 1), scale: c.scale }
       }
       const parts = [x, ...ys].map((c, i) => resolve(c, i ? `y[${i - 1}]` : 'x'))
@@ -138,18 +148,30 @@ export const REPORT_TOOLS: AnyTool[] = [
       const hist = await res.history(idx), at = new Map(idx.map((c, k) => [c, hist.data[k]]))
       const cases = await res.cases(), c = a.case ? cases.find((q) => q.stageId === a.case) ?? fail(`No case ${a.case}.`) : null
       const first = c?.first ?? 0, last = c ? c.first + c.count - 1 : hist.pseudoTime.length - 1, n = last - first + 1
-      const every = Math.max(1, Math.ceil(n / Math.max(2, a.points ?? 200)))
       const value = (q: ReturnType<typeof resolve>, ch: Channel, s: number) => q ? r6(q.scale * q.cols.reduce((sum, col, j) => sum + q.sign[j] * at.get(col)![s], 0)) : ch.type === 'time' ? r6(hist.pseudoTime[s]) : s
-      const rows: number[][] = []
-      for (let s = first; s <= last; s += every) rows.push([value(parts[0], x, s), ...ys.map((ch, j) => value(parts[j + 1], ch, s))])
-      if ((last - first) % every) rows.push([value(parts[0], x, last), ...ys.map((ch, j) => value(parts[j + 1], ch, last))])
+      const y1 = (s: number) => value(parts[1], ys[0], s)
+      // Thinned by buckets that keep their lowest and highest y1 step (in step order), so no peak falls between the rows kept.
+      const limit = Math.max(2, a.points ?? 200), every = n <= limit ? 1 : Math.ceil(n / Math.floor(limit / 2))
+      const keep = new Set<number>([first, last])
+      for (let s0 = first; s0 <= last; s0 += every) {
+        let lo = s0, hi = s0
+        for (let s = s0 + 1; s < Math.min(last + 1, s0 + every); s++) { const v = y1(s); if (v < y1(lo)) lo = s; if (v > y1(hi)) hi = s }
+        keep.add(lo).add(hi)
+      }
+      const rows = [...keep].sort((p, q) => p - q).map((s) => [value(parts[0], x, s), ...ys.map((ch, j) => value(parts[j + 1], ch, s))])
+      // Each y channel's extremes over every step, and the x there.
+      const extremes = ys.map((ch, j) => {
+        let lo = first, hi = first
+        for (let s = first + 1; s <= last; s++) { const v = value(parts[j + 1], ch, s); if (v < value(parts[j + 1], ch, lo)) lo = s; if (v > value(parts[j + 1], ch, hi)) hi = s }
+        return { y: `y${j + 1}`, max: value(parts[j + 1], ch, hi), atX: value(parts[0], x, hi), min: value(parts[j + 1], ch, lo), atXMin: value(parts[0], x, lo) }
+      })
       let saved: unknown
       if (a.save) {
         const series: SeriesSpec[] = ys.map((y, i) => ({ id: `s${i + 1}`, label: '', color: SERIES_COLORS[i % SERIES_COLORS.length], visible: true, x, y }))
         const r = h.op('plots.save', { config: { series, sharedX: true, x, showStageTicks: true, showStepMarker: true }, name: a.save })
         saved = r.diagnostics?.some((d) => d.severity === 'error') ? r.diagnostics.map((d) => d.message).join(' ') : r.message
       }
-      return { data: { columns: ['x', ...ys.map((_, i) => `y${i + 1}`)], rows, steps: n, every, units: unitsOf(res.model), ...(saved ? { saved } : {}) } }
+      return { data: { columns: ['x', ...ys.map((_, i) => `y${i + 1}`)], rows, steps: n, ...(every > 1 ? { thinned: `buckets of ${every} steps, each kept at its lowest and highest y1` } : {}), extremes, units: unitsOf(res.model), ...(saved ? { saved } : {}) } }
     },
   },
   {
@@ -167,13 +189,15 @@ export const REPORT_TOOLS: AnyTool[] = [
       else {
         const fmt = (o: Record<string, { value: number; at: number }>) => Object.entries(o).filter(([, v]) => v.value !== 0).map(([k, v]) => `${k} ${v.value} (${v.at})`).join(', ')
         for (const c of await res.cases()) {
-          const f = await frameAt(res, { case: c.stageId })
+          const f = await frameAt(res, { case: c.stageId }, h.project())
           const sum: Record<string, number> = {}
           for (const col of res.layout.columns.reaction.values()) col.labels.forEach((l, k) => { sum[l] = (sum[l] ?? 0) + f.row[col.offset + k] })
           lines.push(`## ${c.stageId} (${c.kind}, ${c.count} steps)`, '')
           if (Object.keys(sum).length) lines.push(`Reaction sum: ${Object.entries(sum).map(([k, v]) => `${k} ${r6(v)}`).join(', ')}`, '')
           lines.push(`Peak displacement (node): ${fmt(peaks(res, f.row, 'disp'))}`, '')
-          if (res.layout.columns.force.size) lines.push(`Peak member force (element): ${fmt(peaks(res, f.row, 'force'))}`, '')
+          const mp = memberPeaks(res, f.row)
+          if (mp && Object.keys(mp).length) lines.push(`Peak member force (element): ${fmt(mp)}`, '')
+          if (res.layout.columns.shell.size) lines.push(`Peak shell resultant per length (area): ${fmt(shellPeaks(res, f.row))}`, '')
         }
         const modal = await res.modal()
         for (const s of modal.stages) lines.push(`## Modes: ${s.stageId}`, '', '| Mode | Period | Mass ratio |', '|---|---|---|', ...s.modes.slice(0, 12).map((md, i) => `| ${i + 1} | ${r6((2 * Math.PI) / md.frequency)} | ${md.massRatio.map(r6).join(' / ')} |`), '')

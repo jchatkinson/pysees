@@ -4,7 +4,7 @@ import { makeUnitContext } from '@/app/lib/units/units'
 import { resolveQty } from '@/app/lib/units/quantities'
 
 /** An argument as tools describe it: name, type, unit in model units, default, and what it chooses between. */
-export interface ArgDoc { name: string; type: string; unit?: string; default?: unknown; required?: boolean; description?: string; length?: unknown; options?: string[]; then?: Record<string, ArgDoc[]>; args?: ArgDoc[] }
+export interface ArgDoc { name: string; type: string; unit?: string; default?: unknown; example?: unknown; note?: string; required?: boolean; description?: string; length?: unknown; options?: string[]; then?: Record<string, ArgDoc[]>; args?: ArgDoc[] }
 
 /** Describes an argument list for a model (units resolved against its base units and dimension). */
 export function describeArgs(args: ArgDef[], model: Model, ctx: { usage?: 'stress-strain' | 'force-deformation' } = {}): ArgDoc[] {
@@ -15,11 +15,13 @@ export function describeArgs(args: ArgDef[], model: Model, ctx: { usage?: 'stres
     const cats = tags.map((t, i) => resolveQty(t, { ndm, usage: ctx.usage, dof: i + 1 }, i)).map((c) => (c ? u.symbol(c) || c : '1'))
     return [...new Set(cats)].join(' | ') || undefined
   }
+  // A dimensioned default (Steel02's Fy 50, E0 200000) is a form placeholder in no particular units: shown as an example, not a value in model units.
+  const dflt = (a: ArgDef, v: unknown) => (v === undefined ? {} : unit(a) && unit(a) !== '1' ? { example: v, note: 'placeholder, not in model units' } : { default: v })
   const common = (a: ArgDef) => ({ ...(a.required ? { required: true } : {}), ...(a.description ? { description: a.description } : {}) })
   return args.map((a): ArgDoc => {
     switch (a.kind) {
-      case 'int': case 'float': case 'str': return { name: a.name, type: a.kind === 'float' ? 'number' : a.kind === 'int' ? 'integer' : 'string', ...(unit(a) ? { unit: unit(a) } : {}), ...(a.defaultValue !== undefined ? { default: a.defaultValue } : {}), ...common(a) }
-      case 'vec': return { name: a.name, type: 'number[]', length: a.length, ...(unit(a) ? { unit: unit(a) } : {}), ...(a.defaultValue ? { default: a.defaultValue } : {}), ...common(a) }
+      case 'int': case 'float': case 'str': return { name: a.name, type: a.kind === 'float' ? 'number' : a.kind === 'int' ? 'integer' : 'string', ...(unit(a) ? { unit: unit(a) } : {}), ...dflt(a, a.defaultValue), ...common(a) }
+      case 'vec': return { name: a.name, type: 'number[]', length: a.length, ...(unit(a) ? { unit: unit(a) } : {}), ...(a.defaultValue ? dflt(a, a.defaultValue) : {}), ...common(a) }
       case 'idlist': return { name: a.name, type: 'integer[]', ...(a.defaultValue ? { default: a.defaultValue } : {}), ...common(a) }
       case 'flag': return { name: a.flag, type: 'flag', ...(a.args.length ? { args: describeArgs(a.args, model, ctx) } : {}), ...common(a) }
       case 'choice': return { name: a.name, type: 'choice', options: a.options, ...(a.defaultValue !== undefined ? { default: a.defaultValue } : {}), then: Object.fromEntries(a.options.filter((o) => a.yields[o]?.length).map((o) => [o, describeArgs(a.yields[o], model, ctx)])), ...common(a) }

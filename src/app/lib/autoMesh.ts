@@ -139,11 +139,39 @@ function autoMesh(model: Model): AutoMesh {
   }
   problems.push(...checks.sort((a, b) => a.id - b.id).map((c) => c.p), ...later)
 
+  // Edge supports: every node of the area's mesh on a supported outline edge.
+  let fixes = model.fixes
+  for (const e of passed) {
+    const sup = areaArgs(e.args).edgeSupports, ids = areaPieces.get(e.id)
+    if (!sup?.length || !ids) continue
+    const outline = areaLoops(e)[0], meshNodes = [...new Set(ids.flatMap((id) => elements.get(id)?.nodes ?? []))], tol = mergeTolerance(model) * 10
+    for (const s of sup) {
+      const a = nodes.get(outline[s.edge])?.coords, b = nodes.get(outline[(s.edge + 1) % outline.length])?.coords
+      if (!a || !b) continue
+      for (const n of meshNodes) {
+        if (onSegment(nodes.get(n)!.coords, a, b, tol)) {
+          if (fixes === model.fixes) fixes = new Map(model.fixes)
+          fixes.set(n, { nodeId: n, dofs: [...new Set([...(fixes.get(n)?.dofs ?? []), ...s.dofs])].sort((x, y) => x - y) })
+        }
+      }
+    }
+  }
+
   const pieces = new Map<number, number[]>()
   const inner = new Set([...framePieces.values()].flat())
   for (const [id, ids] of framePieces) pieces.set(id, ids.flatMap((x) => areaPieces.get(x) ?? [x]))
   for (const [id, ids] of areaPieces) if (!inner.has(id)) pieces.set(id, ids)
-  return { model: { ...model, nodes, elements, nextIds, geomTransfs, patterns: remapLoads(framePatterns, areaPieces) }, problems, pieces }
+  return { model: { ...model, nodes, elements, nextIds, geomTransfs, fixes, patterns: remapLoads(framePatterns, areaPieces) }, problems, pieces }
+}
+
+/** Whether point p lies on segment a–b, within tol. */
+function onSegment(p: number[], a: number[], b: number[], tol: number): boolean {
+  const ab = [0, 1, 2].map((k) => (b[k] ?? 0) - (a[k] ?? 0)), ap = [0, 1, 2].map((k) => (p[k] ?? 0) - (a[k] ?? 0))
+  const l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2
+  if (!l2) return false
+  const t = (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / l2
+  if (t < -tol / Math.sqrt(l2) || t > 1 + tol / Math.sqrt(l2)) return false
+  return Math.hypot(ap[0] - t * ab[0], ap[1] - t * ab[1], ap[2] - t * ab[2]) <= tol
 }
 
 /** A tagged problem from the mesher, worded for the area card and the run's diagnostics. */

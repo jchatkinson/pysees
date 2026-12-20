@@ -67,9 +67,16 @@ const soilFixture = (): Fixture => {
   elements.set(2, { ...elements.get(2)!, args: { ...elements.get(2)!.args, autoMesh: { atIntersections: true, maxLength: 10 }, soil: { k: 50, behavior: 'linear', dir: 'z' } } })
   return { ...f, name: 'soil slab', model: { ...f.model, elements } }
 }
+/** The area fixture with its first area's first outline edge supported, one corner of it also pinned by an authored fix. */
+const edgeSupportFixture = (): Fixture => {
+  const f = areaFixture(), elements = new Map(f.model.elements), e = elements.get(1)!
+  elements.set(1, { ...e, args: { ...e.args, edgeSupports: [{ edge: 0, dofs: [1, 2, 3, 4, 5, 6] }] } })
+  const fixes = new Map(f.model.fixes); fixes.set(e.nodes[0], { nodeId: e.nodes[0], dofs: [1, 2, 3] })
+  return { ...f, name: 'edge supports', model: { ...f.model, elements, fixes } }
+}
 
 describe('save then open restores the authored project', () => {
-  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture(), soilFixture()])('$name', (f) => {
+  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture(), soilFixture(), edgeSupportFixture()])('$name', (f) => {
     const doc = docOf(f)
     const { project } = roundTrip(doc)
     expect(state(project)).toEqual(state(doc))
@@ -284,7 +291,7 @@ describe('opening files', () => {
 })
 
 describe.skipIf(!opensesAvailable)('saved scripts run in real OpenSeesPy', () => {
-  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture(), soilFixture()])('$name', (f) => {
+  it.each([...ALL_FIXTURES(), shellPressureFixture(), earthquakeFixture(), areaFixture(), soilFixture(), edgeSupportFixture()])('$name', (f) => {
     const doc = docOf(f)
     const saved = runOpenSees(serializeProject(doc)), plainRun = runOpenSees(exportScript(f.model, f.history))
     expect(saved.failures, saved.stderr).toEqual([])

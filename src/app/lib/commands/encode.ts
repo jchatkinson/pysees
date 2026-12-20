@@ -327,7 +327,8 @@ function encodeRest(model: Model, calls: Call[], ctx: SchemaContext, deferredPat
     const dofs = [...(authored?.dofs ?? []), ...extra]
     const call: Call = { fn: 'fix', args: [id, ...Array.from({ length: ctx.ndf }, (_, i) => (dofs.includes(i + 1) ? 1 : 0))] }
     // DOFs nothing stiffens once stud walls are shells (OpenSees would be singular); a project restores only the authored fix.
-    if (annotate && !annotate.authored.fixes.has(id) && !extra.length) calls.push(...generated({ kind: 'autoMesh', writes: [] }, [call])) // a soil spring's ground
+    if (annotate && !annotate.authored.fixes.has(id) && !extra.length) calls.push(...generated({ kind: 'autoMesh', writes: [] }, [call])) // a soil spring's ground, an area edge support
+    else if (annotate && !extra.length && JSON.stringify(annotate.authored.fixes.get(id)) !== JSON.stringify(authored)) calls.push(...generated({ kind: 'autoMesh', writes: [{ kind: 'fix', entity: annotate.authored.fixes.get(id)! }] }, [call])) // an authored fix an area edge support adds to
     else if (!extra.length) calls.push(call)
     else {
       call.comment = `Also fixes DOF ${extra.join(', ')}, which no element stiffens in the OpenSees stand-in for the stud walls.`

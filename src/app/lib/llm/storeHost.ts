@@ -10,8 +10,10 @@ import { engineMismatch, useCompanion } from '@/app/lib/companion/client'
 import type { ResultType } from '@/app/types/resultsView'
 import type { AgentCallResult } from '@/app/lib/companion/protocol'
 import { captureHandle } from './captureHandle'
+import { captureProject } from '@/app/lib/project/types'
 import { callTool } from './index'
 import { fromStepFrames } from './runResults'
+import { comboKey } from './tools/results'
 import { askUser, logCall, useAgent } from './agentState'
 import type { Host, ResultSpec, RunResults, RunState, ToolImage, ViewSpec } from './types'
 
@@ -23,30 +25,37 @@ useAppStore.subscribe((s, p) => {
 
 // ---- turn grouping: an agent's model changes within a quiet window are one undo step ------------------------------------------------
 const QUIET_MS = 20_000
-let group: { entry: AppStore['modelPast'][number]; length: number; until: number; tools: string[] } | null = null
+/** A group closes after this long however busy the agent is, so one undo step never swallows a whole session. */
+const GROUP_MS = 60_000
+/** Projects an agent's replace swept away (newest last), for undo past the start of the undo stack. */
+const replaced: { doc: ReturnType<typeof captureProject>; fileName: string | null; tool: string }[] = []
+let group: { entry: AppStore['modelPast'][number]; length: number; until: number; started: number; tools: string[] } | null = null
 let currentTool = ''
 
 /** Runs an op for the agent; consecutive snapshot changes (nothing else in between, within the quiet window) fold into one undo step. */
 function agentOp<K extends OpId>(id: K, params: ParamsOf<K>): OpResult<OutputOf<K>> {
   const before = useAppStore.getState()
+  // A replace (new model, template, import) clears undo: keep the project it replaces, so the agent's undo can bring it back.
+  const stash = opDef(id).history === 'replace' && (before.model.nodes.size || before.model.elements.size) ? { doc: captureProject(before), fileName: before.projectFileName, tool: currentTool || id } : null
   const r = before.runOp(id, params)
+  if (stash && !r.diagnostics?.some((d) => d.severity === 'error')) { replaced.push(stash); if (replaced.length > 3) replaced.shift() }
   const s = useAppStore.getState()
   if (opDef(id).history !== 'snapshot' || s.modelPast === before.modelPast) return r
   const tool = currentTool || id
   const top = s.modelPast[s.modelPast.length - 1]
-  const intact = group && Date.now() < group.until && before.modelPast.length === group.length && before.modelPast[group.length - 1] === group.entry
+  const intact = group && Date.now() < group.until && Date.now() - group.started < GROUP_MS && before.modelPast.length === group.length && before.modelPast[group.length - 1] === group.entry
   if (intact) {
     // Drop the step this op pushed: the group's entry already holds the model from before the turn.
     const tools = group!.tools.includes(tool) ? group!.tools : [...group!.tools, tool]
     const entry = { label: `Agent: ${tools.slice(0, 4).join(', ')}${tools.length > 4 ? ', …' : ''}`, model: group!.entry.model }
     const past = [...s.modelPast.slice(0, group!.length - 1), entry]
     useAppStore.setState({ modelPast: past })
-    group = { entry, length: past.length, until: Date.now() + QUIET_MS, tools }
+    group = { entry, length: past.length, until: Date.now() + QUIET_MS, started: group!.started, tools }
   } else {
     const entry = { label: `Agent: ${tool}`, model: top.model }
     const past = [...s.modelPast.slice(0, -1), entry]
     useAppStore.setState({ modelPast: past })
-    group = { entry, length: past.length, until: Date.now() + QUIET_MS, tools: [tool] }
+    group = { entry, length: past.length, until: Date.now() + QUIET_MS, started: Date.now(), tools: [tool] }
   }
   return r
 }
@@ -98,13 +107,16 @@ async function viewFor(spec: ResultSpec, s: AppStore): Promise<Partial<AppStore[
   const type: ResultType = spec.type === 'reactions' ? 'deformed' : spec.type === 'shear' && /z/i.test(comp) && ndm === 3 ? 'shearZ' : spec.type === 'moment' && /y/i.test(comp) && ndm === 3 ? 'momentY' : spec.type
   const out: Partial<AppStore['resultsView']> = { type, playing: false, stepFrac: 0, showReactions: spec.type === 'reactions', runId: res?.runId ?? null, combo: null }
   if (spec.type === 'contour' && spec.component) out.contour = spec.component as AppStore['resultsView']['contour']
-  if (spec.combo) { const c = s.comboSet.combos.find((x) => x.name.toLowerCase() === spec.combo!.toLowerCase()); if (c) out.combo = `c${c.id}` }
+  if (spec.scale !== undefined) { const key = type === 'contour' || type === 'mode' ? 'deformed' : type; if (key in s.resultsView.scales) out.scales = { ...s.resultsView.scales, [key]: spec.scale } }
+  if (spec.combo) out.combo = comboKey(s.comboSet, spec.combo)
   if (res && spec.type === 'mode') {
     const modal = await res.modal(), st = spec.case ? modal.stages.find((x) => x.stageId === spec.case) : modal.stages[0]
     if (st) { out.caseStage = st.stageIndex; out.mode = Math.max(0, (spec.mode ?? 1) - 1) }
   } else if (res) {
     const cases = await res.cases(), c = spec.case ? cases.find((x) => x.stageId === spec.case) : cases[cases.length - 1]
     if (c) { const k = spec.step === undefined ? c.count - 1 : spec.step < 0 ? c.count + spec.step : spec.step; out.caseStage = c.stageIndex; out.step = c.first + Math.max(0, Math.min(c.count - 1, k)) }
+    // A response spectrum case without a step: its modes combined, as the results views show it.
+    if (c?.kind === 'responseSpectrum' && spec.step === undefined && !spec.combo) out.combo = `r:${c.stageId}`
   }
   return out
 }
@@ -117,7 +129,9 @@ async function screenshot(view: ViewSpec, result: ResultSpec | null, size: numbe
   const st0 = get(), controls0 = st0.controls as unknown as { target: { clone(): unknown; copy(v: unknown): void }; update(): void } | null
   const pose = { position: st0.camera.position.clone(), quaternion: st0.camera.quaternion.clone(), zoom: (st0.camera as { zoom?: number }).zoom, target: controls0?.target.clone() }
   const grids = s0.gridlines
-  const viewMode: AppStore['viewMode'] = view.view === 'plan' ? { kind: 'plan', level: Number(view.level ?? 0) } : view.view === 'elevation' ? { kind: 'elevation', gridId: grids.find((g) => g.label === view.grid)?.id ?? grids[0]?.id ?? 0 } : { kind: '3d' }
+  // A 2D model is drawn face on (its elevation) unless 3d is asked for.
+  const flat = s0.model.config?.ndm === 2 && view.view !== '3d'
+  const viewMode: AppStore['viewMode'] = flat ? { kind: 'elevation', gridId: null } : view.view === 'plan' ? { kind: 'plan', level: Number(view.level ?? 0) } : view.view === 'elevation' ? { kind: 'elevation', gridId: grids.find((g) => g.label === view.grid)?.id ?? grids[0]?.id ?? 0 } : { kind: '3d' }
   try {
     useAppStore.setState((s) => ({
       viewMode, isolated: view.target ?? null,
@@ -157,14 +171,55 @@ async function screenshot(view: ViewSpec, result: ResultSpec | null, size: numbe
 }
 
 // ---- the host ------------------------------------------------------------------------------------------------------------------
+const pdf: NonNullable<Host['pdf']> = {
+  async store(bytes, name) {
+    const { putPdf } = await import('@/app/lib/underlays/fileStore'), { openPdf, pageSizes } = await import('@/app/lib/underlays/pdfRender')
+    const doc = await openPdf(bytes)
+    try { return { hash: await putPdf(bytes, name), pages: await pageSizes(doc) } } finally { void doc.loadingTask.destroy() }
+  },
+  async text(hash, page) {
+    const { storedDoc } = await import('@/app/lib/underlays/pdfRender')
+    const doc = await storedDoc(hash)
+    if (!doc || page < 1 || page > doc.numPages) return null
+    const p = await doc.getPage(page), vp = p.getViewport({ scale: 1 }), tc = await p.getTextContent()
+    // Page points as the underlay shows them (the page's /Rotate applied), y up from the bottom left.
+    return {
+      size: [vp.width, vp.height],
+      items: tc.items.flatMap((it) => {
+        if (!('str' in it) || !it.str.trim()) return []
+        const [a, b, c, d, e, f] = it.transform, h = Math.hypot(c, d), along = Math.hypot(a, b) || 1, up = h || 1
+        const [x, yDown] = vp.convertToViewportPoint(e, f)
+        // The run's middle: half its width along the text, and about half a capital's height (0.35 of the font size) above the baseline,
+        // which is where a grid bubble's line passes through its letter.
+        const [cx, cyDown] = vp.convertToViewportPoint(e + (a / along) * it.width / 2 + (c / up) * 0.35 * h, f + (b / along) * it.width / 2 + (d / up) * 0.35 * h)
+        return [{ str: it.str, x, y: vp.height - yDown, h, w: it.width, cx, cy: vp.height - cyDown }]
+      }),
+    }
+  },
+}
+
 export const storeHost: Host = {
+  pdf,
   project: () => projectState(useAppStore.getState()),
   selection: () => opContext(useAppStore.getState()).selection,
   view: () => useAppStore.getState().viewMode,
   revision: () => rev,
   fileName: () => useAppStore.getState().projectFileName || 'untitled',
   op: agentOp,
-  undo: (n) => { const out: string[] = []; for (let i = 0; i < n; i++) { const s = useAppStore.getState(); if (!s.modelPast.length) break; out.push(s.modelPast[s.modelPast.length - 1].label); s.modelUndo() } group = null; return out },
+  undo: (n) => {
+    const out: string[] = []
+    for (let i = 0; i < n; i++) {
+      const s = useAppStore.getState()
+      if (s.modelPast.length) { out.push(s.modelPast[s.modelPast.length - 1].label); s.modelUndo(); continue }
+      // Nothing left to undo since the agent replaced the model: restore the project it replaced.
+      const r = replaced.pop()
+      if (!r) break
+      s.runOp('project.open', { doc: r.doc, ...(r.fileName ? { fileName: r.fileName } : {}) })
+      out.push(`Agent: restored the project ${r.tool} replaced`)
+    }
+    group = null
+    return out
+  },
   redo: (n) => { const out: string[] = []; for (let i = 0; i < n; i++) { const s = useAppStore.getState(); if (!s.modelFuture.length) break; out.push(s.modelFuture[0].label); s.modelRedo() } group = null; return out },
   results,
   resultsStale: () => false, // the store clears results when the model changes

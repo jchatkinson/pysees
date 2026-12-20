@@ -8,6 +8,7 @@ import type { RunResults } from './types'
 export function fromStepFrames(src: StepFrameSource, model: Model, modal: () => Promise<{ nodeTags: number[]; stages: ModalStageResult[] }>): RunResults {
   return {
     runId: src.runId, layout: src.layout, model, cases: () => src.cases(), getSince: (s, b) => src.getSince(s, b), descriptive: () => src.descriptive(), stageEnds: (i) => src.stageEnds(i), modal,
+    extents: (range, kinds) => src.extents(range, kinds),
     history: async (idx) => { const [t, data] = await Promise.all([src.timeline(), src.columns(idx)]); return { pseudoTime: t.pseudoTime, stage: t.stage, data } },
   }
 }
@@ -28,6 +29,7 @@ export function fromStoreRun(runId: string, run: StoreRun, model: Model): RunRes
     },
     descriptive: () => descriptive,
     stageEnds: (i) => run.stageEnds(i),
+    extents: (range, kinds) => run.extents(range, kinds),
     modal: () => run.modal(),
     history: async (idx) => { const c = await run.columns(idx); return { pseudoTime: c.pseudoTime, stage: c.stage, data: c.data } },
   }

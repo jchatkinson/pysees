@@ -881,7 +881,8 @@ export interface DampingSpec {
  * Rigid diaphragm: row `i` ties every node listed against it in
  * `constrained` to `retained[i]` — in 2D the `ux` dof (`core::Domain::
  * rigid_diaphragm`'s doc comment); in 3D the two in-plane translational dofs
- * (perpendicular to `normal[i]`) plus the lever-arm rotation term
+ * (perpendicular to `normal[i]`) with the lever-arm term, and the rotation
+ * about `normal[i]`, as OpenSees' `rigidDiaphragm perpDirn`
  * (`core::Domain3::rigid_diaphragm_about`). `constrained` is sparse per row —
  * `(row, node index)` pairs — since a diaphragm's node count varies.
  * `normal` is 3D only: omitted or empty means every row's normal is Y; a

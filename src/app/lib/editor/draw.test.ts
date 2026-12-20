@@ -54,7 +54,7 @@ describe('deriveProperties', () => {
     for (const w of b.writes) m = applyModelWrite(m, w)
     const props = deriveProperties(m)
     expect(props.map((p) => p.elementIds.length)).toEqual([2, 1])
-    expect(props[0].name).toBe('Elastic A=0.1 I=0.0002')
+    expect(props[0].name).toBe('Elastic A=0.1 Iy=0.0001 Iz=0.0002')
     expect(templateOf([...m.elements.values()][0])).toEqual(elastic)
   })
 })

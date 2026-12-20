@@ -16,7 +16,10 @@ export type MeshMethod = 'grid' | 'free' | 'auto'
 /** The element of a meshed triangle; unset is ASDShellT3. */
 export type TriElement = 'ASDShellT3' | 'ShellDKGT'
 export const triElementOf = (a: { triElement?: TriElement }): TriElement => a.triElement ?? 'ASDShellT3'
-export interface AreaArgs { secTag: number; meshSize: number; shellType?: 'quad' | 'tri'; meshAngle?: number; meshMethod?: MeshMethod; triElement?: TriElement; openings?: number[]; label?: string }
+/** `edgeSupports`: outline edge k (outline node k to the next) fixed in `dofs` (1-based) at every mesh node along it, applied when the area
+ * is meshed (the corners alone are model nodes). */
+export interface EdgeSupport { edge: number; dofs: number[] }
+export interface AreaArgs { secTag: number; meshSize: number; shellType?: 'quad' | 'tri'; meshAngle?: number; meshMethod?: MeshMethod; triElement?: TriElement; openings?: number[]; label?: string; edgeSupports?: EdgeSupport[] }
 
 /** What the area tool draws. */
 export interface AreaTemplate { secTag: number; meshSize: number; shellType: 'quad' | 'tri' }
@@ -27,7 +30,7 @@ export type P2 = [number, number]
 export const isArea = (eleType: string) => eleType === 'area'
 export const areaArgs = (args: Record<string, unknown>) => args as unknown as AreaArgs
 /** The keys an `area` keeps for itself; the rest of its args (a spring property, ...) go to every shell meshed from it. */
-export const AREA_ONLY_KEYS = ['meshSize', 'shellType', 'meshAngle', 'meshMethod', 'triElement', 'openings', 'label'] as const
+export const AREA_ONLY_KEYS = ['meshSize', 'shellType', 'meshAngle', 'meshMethod', 'triElement', 'openings', 'label', 'edgeSupports'] as const
 
 export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 export const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]

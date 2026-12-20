@@ -121,9 +121,9 @@ ops.load(27, 0, 0, -2499.999999999998, 0, 0, 0)
 # shell pressure from element 18
 ops.load(28, 0, 0, -1249.9999999999984, 0, 0, 0)
 # @pysees generated end
-# @pysees analysis begin {"command":{"blockId":"run-eigen-analysis","params":{"modes":4},"type":"ANALYSIS_BLOCK"}}
+# @pysees analysis begin {"command":{"blockId":"run-eigen-analysis","params":{"modes":3},"type":"ANALYSIS_BLOCK"}}
 ops.constraints('Plain')
 ops.numberer('RCM')
 ops.system('BandGeneral')
-ops.eigen(4)
+ops.eigen(3)
 # @pysees analysis end

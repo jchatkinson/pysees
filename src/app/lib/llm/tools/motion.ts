@@ -1,16 +1,14 @@
 import { S, fail, qty, unitsOf } from '../args'
 import { BUILD_TOOLS } from './build'
 import type { AnyTool, Args } from '../types'
+import { parseGroundMotion } from '@/app/lib/groundMotion'
 
 /** A record's accelerations and step: PEER .AT2 (NPTS / DT header), two columns (time, value) or a list of values. */
 export function parseMotion(text: string, dt?: number): { values: number[]; dt: number; format: string } {
   const lines = text.split(/\r?\n/)
-  const peer = lines.slice(0, 6).findIndex((l) => /NPTS\s*=?\s*\d+.*DT\s*=?\s*[\d.eE+-]+/i.test(l))
-  if (peer >= 0) {
-    const m = /NPTS\s*=?\s*(\d+).*DT\s*=?\s*([\d.eE+-]+)/i.exec(lines[peer])!
-    const values = lines.slice(peer + 1).join(' ').trim().split(/[\s,]+/).filter(Boolean).map(Number)
-    if (values.some((v) => !Number.isFinite(v))) fail('The record has values that are not numbers.')
-    return { values: values.slice(0, Number(m[1])), dt: Number(m[2]), format: 'PEER AT2' }
+  // PEER: NGA-West2 `NPTS= 5590, DT= .0050 SEC` or the older `1999    0.0100    NPTS, DT` (as PySees's own LOS000.AT2).
+  if (lines.slice(0, 8).some((l) => /\bNPTS\b/i.test(l) && /\bDT\b/i.test(l))) {
+    try { const r = parseGroundMotion(text); return { values: r.values, dt: r.dt ?? dt ?? fail('The PEER header gives no DT: give dt.'), format: 'PEER AT2' } } catch (e) { fail(`Could not read the PEER record: ${e instanceof Error ? e.message : e}`) }
   }
   const rows = lines.map((l) => l.trim()).filter((l) => l && !/^[#%!a-z]/i.test(l)).map((l) => l.split(/[\s,]+/).map(Number))
   if (rows.length && rows.every((r) => r.length === 2 && r.every(Number.isFinite))) {
@@ -27,7 +25,7 @@ export const MOTION_TOOLS: AnyTool[] = [
   {
     name: 'ground_motion',
     description: 'A ground motion record as a Path time series, for run-earthquake-analysis: from file (a path on the user\'s computer, read by the MCP server: PEER .AT2, two columns time and value, or a list of values with dt) or values. Values in g (default) are converted to the model\'s acceleration units; scale multiplies them.',
-    input: S.obj({ file: S.str('Path of the record on the user\'s computer'), values: S.arr(S.num()), text: S.str('The record\'s text (the MCP server fills this from file)'), dt: S.qty('time step'), units: S.str('Units of the values', ['g', 'model']), scale: S.num(), tag: S.int('Time series tag (default the next free)') }),
+    input: S.obj({ file: S.str('Path of the record on the user\'s computer'), values: S.arr(S.num()), text: S.str('The record\'s text (the MCP server fills this from file)'), dt: S.qty('time step'), units: S.str('Units of the values', ['g', 'model']), scale: S.num(), tag: S.int('Time series tag (default the next free)'), direction: S.int('Also make the UniformExcitation pattern that shakes the base along this DOF (1 = X, 2 = Y, 3 = Z)') }),
     run: async (a: Args, h) => {
       const m = h.project().model
       if (a.file && a.text === undefined) fail('Files are read by the MCP server (pysees-mcp); give values or text here.')
@@ -37,8 +35,21 @@ export const MOTION_TOOLS: AnyTool[] = [
       const define = BUILD_TOOLS.find((t) => t.name === 'define')!
       const out = await define.run({ script: `ops.timeSeries('Path', ${tag}, '-dt', ${rec.dt}, '-values', ${rec.values.join(', ')}, '-factor', ${factor})` }, h)
       if (out.error) return out
-      const peak = rec.values.reduce((p, v) => Math.max(p, Math.abs(v)), 0)
-      return { data: { timeSeries: tag, format: rec.format, points: rec.values.length, dt: rec.dt, duration: rec.dt * (rec.values.length - 1), peak: peak * (a.scale ?? 1), factor, units: unitsOf(m), next: `use it in run-earthquake-analysis (analysis_blocks lists its parameters)` } }
+      const peak = rec.values.reduce((p, v) => Math.max(p, Math.abs(v)), 0) * (a.scale ?? 1)
+      let pattern: number | undefined
+      if (a.direction !== undefined) {
+        pattern = h.project().model.nextIds.pattern
+        // Named as the templates name theirs: record · direction ground motion (scale).
+        const record = typeof a.file === 'string' ? a.file.split(/[\\/]/).pop()!.replace(/\.[^.]*$/, '') : 'Record'
+        const label = `${record} · ${'XYZ'[a.direction - 1] ?? `DOF ${a.direction}`} ground motion${a.scale !== undefined && a.scale !== 1 ? ` (${a.scale}×)` : ''}`.replace(/[\r\n]/g, ' ')
+        const made = await define.run({ script: `# ${label}\nops.pattern('UniformExcitation', ${pattern}, ${a.direction}, '-accel', ${tag})` }, h)
+        if (made.error) return { error: `The time series ${tag} was made, but not the pattern: ${made.error}` }
+      }
+      const peakText = (a.units ?? 'g') === 'g' ? `${Number(peak.toPrecision(6))} g` : `${Number(peak.toPrecision(6))} (model acceleration units)`
+      return { data: {
+        timeSeries: tag, ...(pattern !== undefined ? { pattern } : {}), format: rec.format, points: rec.values.length, dt: rec.dt, duration: rec.dt * (rec.values.length - 1), peak: peakText, factor, units: unitsOf(m),
+        next: pattern !== undefined ? `set_analysis with run-earthquake-analysis (pattern ${pattern}; analysis_blocks lists its parameters), after a gravity block if the model has gravity loads.` : `A ground motion acts through a UniformExcitation pattern: call again with direction, or define ops.pattern('UniformExcitation', <tag>, <dof>, '-accel', ${tag}); then set_analysis with run-earthquake-analysis.`,
+      } }
     },
   },
 ]

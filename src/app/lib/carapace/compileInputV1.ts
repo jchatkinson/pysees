@@ -478,6 +478,18 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   for (const tag of claimedStage.keys()) {
     if (!model.patterns.has(tag)) diagnostics.push({ severity: 'warning', message: `Analysis stage references load pattern ${tag}, which does not exist in the model`, commandIndex: -1 })
   }
+  // A pattern no stage lists ramps with the first static stage (OpenSees applies every pattern that exists when an analysis runs). Where
+  // that stage lists its own patterns, the extra one is almost always a leftover (a deleted pushover's load): say so.
+  const first = staticStages[0]
+  if (first?.patterns?.length) {
+    const dcTags = new Set([...dcStageByNodeDof.keys()].map((k) => Number(k.split(':')[0])))
+    for (const id of patternIds) {
+      const p = model.patterns.get(id)!
+      if (claimedStage.has(id) || !p.children.some((c) => c.kind !== 'sp')) continue
+      if (p.children.every((c) => c.kind === 'load' && dcTags.has(Number((c.args as { nodeTag: number }).nodeTag)))) continue
+      diagnostics.push({ severity: 'warning', message: `Pattern ${id}${p.name ? ` (${p.name})` : ''} is listed by no analysis block, so it is applied in the first static stage, ${first.id}, with patterns ${first.patterns.join(', ')} (OpenSees applies every pattern that exists). List it in a block, or delete it.`, commandIndex: -1 })
+    }
+  }
 
   const nodalLoads: W.NodalLoadTable = { pattern: [], node: [], dof: [], value: [], stage: [] }
   for (const id of patternIds) {
@@ -815,7 +827,7 @@ function intList(raw: unknown): number[] | null {
  * Lowers the model's multi-point constraints to Carapace's constraint tables, with OpenSees' meaning (dofs 1-based in the model,
  * 0-based on the wire). `equalDOF` → `equalDofs`; `equalDOF_Mixed` (`rcdofs` = retained/constrained dof pairs) → `linearConstraints`;
  * `rigidLink beam` → `rigidLinks`; `rigidLink bar` (translations only) → `equalDofs`; 3D `rigidDiaphragm perpDirn` → `rigidDiaphragms`
- * with that normal, plus an `equalDofs` row tying each constrained node's rotation about the normal, which OpenSees also ties.
+ * with that normal (Carapace ties each constrained node's in-plane translations and its rotation about the normal, as OpenSees does).
  * OpenSees only has the diaphragm in 3D, so a 2D one is an error rather than Carapace's 2D (`ux`-only) variant.
  */
 function compileConstraints(model: Model, ndm: number, ndf: number, resolveNode: (id: number, context: string) => number, diagnostics: CompileDiagnostic[]): Partial<W.CarapaceInputV1> {
@@ -860,11 +872,7 @@ function compileConstraints(model: Model, ndm: number, ndf: number, resolveNode:
       if (!nodes?.length) { error('cNodeTags must list one or more nodes'); continue }
       const row = diaphragms.retained.push(r) - 1
       diaphragms.normal!.push((['x', 'y', 'z'] as const)[perp - 1])
-      for (const id of nodes) {
-        const c = resolveNode(id, ctx)
-        diaphragms.constrained.push([row, c])
-        tie(r, c, [3 + perp])
-      }
+      for (const id of nodes) diaphragms.constrained.push([row, resolveNode(id, ctx)])
     } else error('is not supported by the Carapace compiler')
   }
   return {

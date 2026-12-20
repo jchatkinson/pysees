@@ -368,7 +368,7 @@ function pulseCantileverNonzeroStart(): CaseModel {
 /** The plate template with its slab mass: frequencies of a shell model. */
 function plateModal(): CaseModel {
   const t = plateTemplate({ nx: 6, ny: 3, lx: 6, ly: 3, h: 0.2 })
-  return { model: modelFromWrites(t.ndm, t.ndf, t.writes), history: history([eigen(4)]) }
+  return { model: modelFromWrites(t.ndm, t.ndf, t.writes), history: history([eigen(3)]) }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -623,8 +623,8 @@ export const NEW_CASES: VerificationCase[] = [
     shot: { view: 'front', result: 'mode' }, sources: [SRC.modal, SRC.elastic],
   },
   {
-    id: 'modal-plate', category: 'dynamics', build: plateModal, modes: 4, plots: [],
-    rtol: { value: 0.15, why: "Carapace lumps a shell's mass at its nodes (translations only); OpenSees' ShellMITC4 forms a consistent mass matrix. Both are standard; the consistent mass gives somewhat lower frequencies for a coarse mesh, and the two converge as the mesh is refined. Stiffness is identical: static plate results agree to 1e-6." },
+    id: 'modal-plate', category: 'dynamics', build: plateModal, modes: 3, plots: [],
+    rtol: { value: 0.15, why: "Carapace lumps a shell's mass at its nodes (translations only); OpenSees' ShellMITC4 forms a consistent mass matrix. Both are standard; the consistent mass gives somewhat higher frequencies for a coarse mesh, and the two converge as the mesh is refined. Stiffness is identical: static plate results agree to 1e-6. Only the first three (bending) modes are compared: the mass formulations order the next ones differently (Carapace's 4th is a bending mode at 261 Hz, just under the first in-plane mode at 264 Hz; in OpenSees that bending mode rises to 307 Hz, above the in-plane mode at 269 Hz)." },
     shot: { view: '3d', result: 'mode' }, sources: [SRC.modal, SRC.shell4, SRC.shellSection],
   },
   ...([2, 3] as const).map((ndm): VerificationCase => ({

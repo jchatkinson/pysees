@@ -15,11 +15,12 @@
     "mcp_config": {
       "command": "node",
       "args": ["${__dirname}/server/pysees-mcp.cjs", "mcp"],
-      "env": { "PYSEES_CARAPACE": "${user_config.carapace}" }
+      "env": { "PYSEES_CARAPACE": "${user_config.carapace}", "PYSEES_ROOT": "${user_config.runs}" }
     }
   },
   "user_config": {
-    "carapace": { "type": "file", "title": "Carapace program (optional)", "description": "The carapace executable from the pysees-mcp download, for native runs. Leave empty to run analyses in the browser only.", "required": false }
+    "carapace": { "type": "file", "title": "Carapace program (optional)", "description": "The carapace executable from the pysees-mcp download, for native runs. Leave empty to run analyses in the browser only.", "required": false },
+    "runs": { "type": "directory", "title": "Run folder (optional)", "description": "Where native runs write their results (one folder per run). Leave empty for Documents/PySees.", "required": false }
   },
   "tools_generated": true,
   "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=24.0.0" } }
