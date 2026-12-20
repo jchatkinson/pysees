@@ -33,7 +33,7 @@ export const DEFAULT_SCENE_STYLE: SceneStyle = {
     element: '#4b5563', node: '#334155', selection: '#2563eb', shell: '#93c5fd', support: '#dc2626', constraint: '#ddd6fe', springGlyph: '#4b5563',
     analysisMesh: '#64748b', soilSpring: '#a16207', joists: '#a16207',
     deformed: '#2563eb', undeformed: '#9ca3af', shellEdges: '#8b95a5', positive: '#2563eb', negative: '#dc2626', diagramOutline: '#334155', reaction: '#16a34a',
-    extrudedReal: '#94a3b8', extrudedNominal: '#cbd5e1', extrudedShell: '#cbd5e1', tension: '#1d4ed8', compression: '#dc2626',
+    extrudedReal: '#64748b', extrudedNominal: '#8b9ab0', extrudedShell: '#94a3b8', tension: '#1d4ed8', compression: '#dc2626',
     sectionCut: '#c026d3', toolPreview: '#2563eb', labelText: '#334155', labelBox: '#ffffff', labelBorder: '#cbd5e1', contourLines: '#1e293b',
     load1: '#2563eb', load2: '#dc2626', load3: '#16a34a', load4: '#d97706', load5: '#7c3aed', load6: '#0891b2',
   },
@@ -64,7 +64,22 @@ export function rgbOf(hex: string): [number, number, number] {
 
 export const SCENE_STYLE_KEY = 'pysees.sceneStyle'
 export function readSceneStyle(): SceneStyleOverrides {
-  try { const v = JSON.parse(localStorage.getItem(SCENE_STYLE_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} }
+  try { const v = JSON.parse(localStorage.getItem(SCENE_STYLE_KEY) ?? '{}'); return v && typeof v === 'object' ? migrateExtruded(v) : {} } catch { return {} }
+}
+
+/** The dark presets' extruded colours before they were lightened (as saved with a preset): an unedited one moves to the preset's new colour. */
+const OLD_EXTRUDED: Partial<Record<UiThemeId, Partial<Record<SceneColorKey, string>>>> = {
+  dark: { extrudedReal: '#808080', extrudedNominal: '#5a5a5a', extrudedShell: '#5a5a5a' },
+  'solarized-dark': { extrudedReal: '#808080', extrudedNominal: '#5a5a5a', extrudedShell: '#5a5a5a' },
+  'one-dark': { extrudedReal: '#7f848e', extrudedNominal: '#5c6370', extrudedShell: '#5c6370' },
+}
+function migrateExtruded(o: SceneStyleOverrides): SceneStyleOverrides {
+  const old = o.ui && OLD_EXTRUDED[o.ui as UiThemeId], colors = o.colors as Partial<Record<SceneColorKey, string>> | undefined
+  if (!old || !colors) return o
+  const now = SCENE_PRESETS.find((x) => x.id === o.ui)?.colors
+  const next = { ...colors }
+  for (const [k, v] of Object.entries(old) as [SceneColorKey, string][]) if (next[k]?.toLowerCase() === v && now) next[k] = now[k]
+  return { ...o, colors: next }
 }
 
 /**
@@ -91,7 +106,8 @@ function palette(p: { bg: string; fg: string; dim: string; faint: string; grid: 
     background: p.bg, groundCell: p.grid, groundSection: p.gridMajor, gridlines: p.dim, storyAbove: p.faint,
     element: p.fg, node: p.fg, selection: p.blue, shell: p.surface, support: p.red, constraint: p.purple, springGlyph: p.fg, analysisMesh: p.dim, soilSpring: p.orange, joists: p.orange,
     deformed: p.cyan, undeformed: p.faint, shellEdges: p.faint, positive: p.blue, negative: p.red, diagramOutline: p.fg, reaction: p.green,
-    extrudedReal: p.dim, extrudedNominal: p.faint, extrudedShell: p.faint, tension: p.blue, compression: p.red,
+    // Lit solids: a shade lighter than linework so faces in shadow still stand off the background.
+    extrudedReal: p.fg, extrudedNominal: p.dim, extrudedShell: p.dim, tension: p.blue, compression: p.red,
     sectionCut: p.purple, toolPreview: p.cyan, labelText: p.fg, labelBox: p.panel, labelBorder: p.faint, contourLines: '#111111',
     load1: p.blue, load2: p.red, load3: p.green, load4: p.yellow, load5: p.purple, load6: p.cyan,
   }
