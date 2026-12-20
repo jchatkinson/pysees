@@ -13,8 +13,8 @@ export const STORE_FILES = ['manifest.json', 'steps.dat', 'frames.dat', 'frames.
 export const RUN_FILES = ['pysees.json', 'project.pysees.py']
 const RUN_ID = /^[A-Za-z0-9_.-]{1,80}$/
 
-/** Finds the Carapace binary: `--carapace`, `PYSEES_CARAPACE`, then `carapace` on PATH. */
-export function findCarapace(flag?: string): string | null {
+/** Finds the Carapace binary: `--carapace`, `PYSEES_CARAPACE`, then `carapace` on PATH, then `fallbacks` (dev: other likely places). */
+export function findCarapace(flag?: string, fallbacks: string[] = []): string | null {
   // An MCP bundle's optional setting may arrive empty or unsubstituted: either means none.
   const env = process.env.PYSEES_CARAPACE, explicit = flag ?? (env && !env.includes('${') ? env : undefined)
   if (explicit) return existsSync(explicit) ? resolve(explicit) : null
@@ -22,7 +22,7 @@ export function findCarapace(flag?: string): string | null {
   // A release zip ships carapace beside the pysees-mcp executable (a single executable's execPath is itself).
   const own = basename(process.execPath).toLowerCase().startsWith('pysees-mcp') ? [dirname(process.execPath)] : []
   for (const dir of [...own, ...(process.env.PATH ?? '').split(delimiter)]) for (const n of names) if (dir && existsSync(join(dir, n))) return join(dir, n)
-  return null
+  return fallbacks.find((f) => existsSync(f)) ?? null
 }
 
 /** The command for a Carapace path: a `.js`/`.mjs` script (the tests' fake Carapace) runs through Node, which Windows needs. */

@@ -103,6 +103,8 @@ export interface Host {
     store(bytes: ArrayBuffer, name: string): Promise<{ hash: string; pages: [number, number][] }>
     text(hash: string, page: number): Promise<{ size: [number, number]; items: { str: string; x: number; y: number; h: number; cx?: number; cy?: number; w?: number }[] } | null>
   }
+  /** Which Studio, companion and Carapace builds are talking (browser only), with warnings when they don't fit together. */
+  versions?(): { versions: Record<string, string>; warnings: string[] }
   /** Reads a file under the companion's root (ground motions); null when there is no companion. */
   readFile?(path: string): Promise<string | null>
   /** Writes a file under the companion's root (reports, exports); the path written, or null without a companion. */

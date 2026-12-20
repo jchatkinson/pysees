@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import buildInfo from '@/app/carapace/wasm/build-info.json'
-import { PROTOCOL_VERSION, type CompanionInfo, type ControlMessage, type ControlRequest, type NativeRun } from './protocol'
+import { portChannel, PROTOCOL_VERSION, type CompanionInfo, type ControlMessage, type ControlRequest, type NativeRun } from './protocol'
+import { STUDIO_BUILD, TAB_CHANNEL } from './channel'
 import { useAgent } from '@/app/lib/llm/agentState'
 
 /** The tab's side of the companion (plan §5): pairing, the control socket, native runs. Main thread only; the results worker reads
@@ -8,6 +9,9 @@ import { useAgent } from '@/app/lib/llm/agentState'
 
 const STORAGE_KEY = 'pysees.companion'
 const RETRY_MS = 5000
+const DEV_PAIR_MS = 3000
+const otherChannel = TAB_CHANNEL === 'dev' ? 'release' : 'dev'
+const wrongChannel = (port: number) => `pysees-mcp on port ${port} is a ${otherChannel} companion; this ${TAB_CHANNEL === 'dev' ? 'dev Studio (the Vite dev server)' : 'Studio'} pairs only with ${TAB_CHANNEL === 'dev' ? 'pysees-mcp --dev (ports 47620–47629)' : 'a released pysees-mcp (ports 47610–47619)'}.`
 export { NATIVE_PREFIX, nativeId, isNative, companionRunId } from './ids'
 
 export interface CompanionState {
@@ -39,7 +43,11 @@ export function engineMismatch(info: CompanionInfo | null): string | null {
 
 type Stored = { port: number; token: string }
 function stored(): Stored | null {
-  try { const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'); return s && typeof s.port === 'number' && typeof s.token === 'string' ? s : null } catch { return null }
+  try {
+    const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
+    // A pairing from before channels may point at the other channel's ports: forgotten.
+    return s && typeof s.port === 'number' && typeof s.token === 'string' && portChannel(s.port) === TAB_CHANNEL ? s : null
+  } catch { return null }
 }
 
 let ws: WebSocket | null = null
@@ -66,11 +74,12 @@ function connect(port: number, token: string) {
   ws = socket
   socket.onopen = async () => {
     try {
-      const info = await request<CompanionInfo>({ type: 'hello', token, studioVersion: import.meta.env.VITE_APP_VERSION ?? 'dev', protocol: PROTOCOL_VERSION } as never)
+      const info = await request<CompanionInfo>({ type: 'hello', token, studioVersion: STUDIO_BUILD, protocol: PROTOCOL_VERSION } as never)
+      if ((info.channel ?? 'release') !== TAB_CHANNEL) { forget(); useCompanion.setState({ error: wrongChannel(port) }); return }
       const runs = await request<NativeRun[]>({ type: 'runs' } as never)
       useCompanion.setState({ status: 'paired', info, runs, error: null })
       // Agent calls (MCP clients through the companion) run here on this tab's project.
-      if (info.roles?.includes('agent')) { const { toolList } = await import('@/app/lib/llm/index'); await request({ type: 'agentTools', tools: toolList() } as never) }
+      await sendTools()
     } catch (e) { useCompanion.setState({ status: 'unreachable', error: e instanceof Error ? e.message : String(e) }) }
   }
   socket.onmessage = (e) => {
@@ -88,7 +97,7 @@ function connect(port: number, token: string) {
         .catch((e) => ({ content: [{ type: 'text' as const, text: `The tab failed: ${e instanceof Error ? e.message : e}` }], isError: true }))
         .then((result) => request({ type: 'agentResult', callId: m.callId, result } as never)).catch(() => {})
     } else if (m.type === 'agents') useAgent.setState({ clients: m.clients })
-    else if (m.type === 'replaced') { forget(false); useCompanion.setState({ error: 'Another tab paired with the companion.' }) }
+    else if (m.type === 'replaced') { forget(false); devHold = true; useCompanion.setState({ error: 'Another tab paired with the companion.' }) }
   }
   socket.onclose = () => {
     if (ws !== socket) return
@@ -104,30 +113,64 @@ function connect(port: number, token: string) {
   }
 }
 
+/** Sends this tab's tool list to the companion (on pairing, and in dev after a hot update to the tools), which tells MCP clients when it
+ * changed (`tools/list_changed`). */
+async function sendTools() {
+  if (!useCompanion.getState().info?.roles?.includes('agent')) return
+  const { toolList } = await import('@/app/lib/llm/index')
+  await request({ type: 'agentTools', tools: toolList() } as never)
+}
+if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', (p) => { if (p.updates.some((u) => u.path.includes('/lib/llm/'))) void sendTools().catch(() => {}) })
+
 /** On load: a `#pair=PORT.TOKEN` fragment (removed from the URL) becomes an offer the user confirms; otherwise reconnect to the stored
  * companion. */
 export function startCompanionClient() {
   const m = /[#&]pair=(\d{2,5})\.([A-Za-z0-9_-]{16,})/.exec(location.hash)
   if (m) {
     history.replaceState(null, '', location.pathname + location.search)
-    useCompanion.setState({ pairOffer: { port: Number(m[1]), token: m[2] } })
+    const port = Number(m[1])
+    if (portChannel(port) !== TAB_CHANNEL) useCompanion.setState({ error: wrongChannel(port) })
+    // The dev Studio pairs with its own dev companion without asking.
+    else if (TAB_CHANNEL === 'dev') pairWith(port, m[2])
+    else useCompanion.setState({ pairOffer: { port, token: m[2] } })
   }
   const s = stored()
-  if (s) connect(s.port, s.token)
+  if (s && !ws) connect(s.port, s.token)
+  if (TAB_CHANNEL === 'dev' && !devLoop) { devLoop = true; void devPair() }
+}
+
+/** Dev auto-pairing runs once per page, and stops in a tab that another tab took the companion from or that forgot it. */
+let devLoop = false, devHold = false
+
+function pairWith(port: number, token: string) {
+  devHold = false
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ port, token } satisfies Stored))
+  connect(port, token)
+}
+
+/** Dev: follows the dev companion the Vite dev server reports (`/__pysees/dev-pair`), so a companion started (or restarted on another
+ * port) after the tab opened is picked up. */
+async function devPair() {
+  try {
+    const p = await (await fetch('/__pysees/dev-pair', { cache: 'no-store' })).json() as { port?: number; token?: string } | null
+    const s = stored(), st = useCompanion.getState().status
+    if (!devHold && p?.port && p.token && portChannel(p.port) === 'dev' && (s?.port !== p.port || s.token !== p.token || st === 'off')) pairWith(p.port, p.token)
+  } catch { /* the dev server restarted */ }
+  setTimeout(devPair, DEV_PAIR_MS)
 }
 
 export function acceptPairing() {
   const offer = useCompanion.getState().pairOffer
   if (!offer) return
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(offer))
   useCompanion.setState({ pairOffer: null })
-  connect(offer.port, offer.token)
+  pairWith(offer.port, offer.token)
 }
 
 export function declinePairing() { useCompanion.setState({ pairOffer: null }) }
 
 /** Disconnects and forgets the companion (a new pairing link is needed to reconnect). */
 export function forget(close = true) {
+  devHold = true
   localStorage.removeItem(STORAGE_KEY)
   if (retry) { clearTimeout(retry); retry = null }
   const s = ws

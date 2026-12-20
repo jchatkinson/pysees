@@ -5,15 +5,34 @@ and connects AI agents to the tab over MCP. Plans: `docs/native-run-and-bridge-p
 Users download it from the `pysees-mcp-v*` GitHub releases (one executable per platform with Carapace beside it, and `pysees.mcpb` for Claude
 Desktop); user docs: `src/marketing/docs/content/getting-started/connect-an-ai.md`.
 
+Channels (`docs/mcp-channels-plan.md`): a released pysees-mcp pairs with pysees.app on ports 47610–47619; `--dev` is the **dev channel**,
+for the Vite dev Studio (`localhost:5173`, or `:5174` for a second dev server) on ports 47620–47629 with its own token
+(`~/.config/pysees-mcp-dev`) and runs root (`~/Documents/PySees-dev`). The two never pair, relay through each other or share a token, so the
+Claude Desktop extension can stay on while you test from source. An MCP process relays only through a companion of its own channel and
+build (dev: the commit plus a hash of the bridge sources), otherwise it starts its own.
+
+Testing from source (the dev Studio pairs on its own: the dev companion writes `pair.json`, which the Vite dev server serves at
+`/__pysees/dev-pair`; agents are allowed and their confirmations answered yes, logged under Agent):
+
 ```bash
-node bridge/src/main.ts --dev --carapace ../carapace/target/release/carapace
+npm run mcp:register   # once: registers pysees-dev with Claude Code for this repo (wsl.exe form for a Windows claude under WSL)
+npm run mcp:doctor     # Node, Carapace against the wasm, running companions, the dev Studio
+npm run mcp:dev        # a companion alone, for native runs without an MCP client
 ```
 
-Then open the pairing link it prints and allow it in the Studio. Results › Run natively starts a run; Results › Runs lists, follows,
-reopens and deletes them. Node 24 or later runs the TypeScript directly (CI uses 26); there are no dependencies.
+Then `npm run dev`, open `localhost:5173/studio` and start a Claude Code session in the repo. After changing `lib/llm/**` the tab re-sends
+its tools (clients that honour `tools/list_changed` see them); after changing `bridge/`, reconnect the server (`/mcp` in Claude Code).
+Results › Run natively starts a run; Results › Runs lists, follows, reopens and deletes them. Node 24 or later runs the TypeScript directly
+(CI uses 26); there are no dependencies.
 
-Options: `--carapace <path>` (or `PYSEES_CARAPACE`, or `carapace` on `PATH`), `--root <dir>` (default `~/Documents/PySees`),
-`--max-runs <n>`, `--dev` (allows `http://localhost:5173` and a Carapace development build), `--origin <url>`, `--no-keep-alive`, `--port`.
+Options: `--carapace <path>` (or `PYSEES_CARAPACE`, or `carapace` on `PATH`; with `--dev` also the installed release copy and
+`../carapace/target/release`), `--root <dir>` (default `~/Documents/PySees`), `--max-runs <n>`, `--dev`, `--origin <url>`,
+`--no-keep-alive`, `--port`. `pysees-mcp doctor [--dev]` checks the setup.
+
+Release Studio: opening the pairing link asks once ("Connect pysees-mcp?"), which also allows the AI clients connecting through it unless
+the user ticks "Ask me before each new AI client"; the choice is kept in the browser and Agent in the status bar revokes a client. The
+agent's confirmations (replacing the open model, a long run) are off unless the user turns them on there: undo (and Restore under Agent)
+brings back a replaced project, kept in IndexedDB for the tab.
 
 Security: it binds 127.0.0.1 only, accepts websockets only from the Studio's origins and local Host names, needs the pairing token (kept
 owner-only in the config directory) before anything else, serves only a run's store files, and runs only the Carapace binary it found, with

@@ -1,12 +1,12 @@
 /// <reference types="node" />
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startCompanion, type Companion } from '../src/companion.ts'
 import { STORE_FILES } from '../src/runner.ts'
 import { STORE_FILES as APP_STORE_FILES } from '@/app/lib/resultsStore/reader.ts'
-import type { ControlMessage, NativeRun } from '@/app/lib/companion/protocol.ts'
+import { portChannel, type ControlMessage, type NativeRun } from '@/app/lib/companion/protocol.ts'
 
 const ORIGIN = 'http://localhost:5173'
 const FAKE = join(import.meta.dirname, 'fake-carapace.mjs')
@@ -130,5 +130,31 @@ describe('companion', () => {
     await c.close()
     c = await startCompanion({ root: dir, token: TOKEN, origins: [ORIGIN], carapace: FAKE, port: 0 })
     expect((await c.runner.list())[0]).toMatchObject({ runId: 'orphan', status: 'interrupted' })
+  })
+})
+
+describe('channels', () => {
+  it('a dev companion says so, listens on the dev ports and writes then removes its pairing file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pysees-mcp-')), pairFile = join(dir, 'cfg', 'pair.json')
+    const c = await startCompanion({ root: dir, token: TOKEN, origins: [ORIGIN], carapace: FAKE, channel: 'dev', build: 'abc1234.deadbeef', pairFile })
+    try {
+      expect(portChannel(c.port)).toBe('dev')
+      const who = await (await fetch(`http://127.0.0.1:${c.port}/whoami`)).json()
+      expect(who).toMatchObject({ channel: 'dev', build: 'abc1234.deadbeef' })
+      expect(JSON.parse(readFileSync(pairFile, 'utf8'))).toEqual({ port: c.port, token: TOKEN, build: 'abc1234.deadbeef' })
+    } finally { await c.close() }
+    expect(existsSync(pairFile)).toBe(false)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('release companions report the release channel and their version as the build', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pysees-mcp-'))
+    const c = await startCompanion({ root: dir, token: TOKEN, origins: [ORIGIN], carapace: FAKE, port: 0 })
+    try { expect(await (await fetch(`http://127.0.0.1:${c.port}/whoami`)).json()).toMatchObject({ channel: 'release', build: c.info.version }) } finally { await c.close(); rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('port ranges do not overlap', () => {
+    expect(portChannel(47610)).toBe('release'); expect(portChannel(47619)).toBe('release')
+    expect(portChannel(47620)).toBe('dev'); expect(portChannel(47629)).toBe('dev'); expect(portChannel(47630)).toBeNull()
   })
 })

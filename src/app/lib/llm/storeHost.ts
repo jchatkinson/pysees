@@ -7,6 +7,8 @@ import { StepFrameSource } from '@/app/lib/resultsStorage/stepFrames'
 import { queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
 import { runSteps, timeRemaining } from '@/app/lib/carapace/runProgress'
 import { engineMismatch, useCompanion } from '@/app/lib/companion/client'
+import { versions } from './versions'
+import { popReplaced, pushReplaced } from './replaced'
 import type { ResultType } from '@/app/types/resultsView'
 import type { AgentCallResult } from '@/app/lib/companion/protocol'
 import { captureHandle } from './captureHandle'
@@ -14,7 +16,7 @@ import { captureProject } from '@/app/lib/project/types'
 import { callTool } from './index'
 import { fromStepFrames } from './runResults'
 import { comboKey } from './tools/results'
-import { askUser, logCall, useAgent } from './agentState'
+import { agentConfirm, clientAllowed, logCall, useAgent } from './agentState'
 import type { Host, ResultSpec, RunResults, RunState, ToolImage, ViewSpec } from './types'
 
 // ---- revision: bumped by every change to the project, the user's included -----------------------------------------------------------
@@ -27,18 +29,34 @@ useAppStore.subscribe((s, p) => {
 const QUIET_MS = 20_000
 /** A group closes after this long however busy the agent is, so one undo step never swallows a whole session. */
 const GROUP_MS = 60_000
-/** Projects an agent's replace swept away (newest last), for undo past the start of the undo stack. */
-const replaced: { doc: ReturnType<typeof captureProject>; fileName: string | null; tool: string }[] = []
 let group: { entry: AppStore['modelPast'][number]; length: number; until: number; started: number; tools: string[] } | null = null
 let currentTool = ''
+
+/** Whether a project holds anything worth keeping when it is replaced. */
+const hasContent = (s: AppStore) => !!(s.model.nodes.size || s.model.elements.size || s.model.materials.size || s.gridlines.length || s.levels.length || s.underlays?.length || s.analysisHistory.commands.length)
+
+/** Reopens the newest project an agent replaced; the message, or null when there is none. `keepCurrent` (the user's Restore) keeps the
+ * open project in its place, so restoring can itself be undone the same way. */
+export function restoreReplaced(keepCurrent: boolean): string | null {
+  const s = useAppStore.getState()
+  const r = popReplaced()
+  if (!r) return null
+  if (keepCurrent && hasContent(s)) pushReplaced({ doc: captureProject(s), fileName: s.projectFileName, tool: 'Restore' })
+  s.runOp('project.open', { doc: r.doc, ...(r.fileName ? { fileName: r.fileName } : {}) })
+  group = null
+  const msg = `Agent: restored the project ${r.tool} replaced`
+  useAppStore.setState({ status: `${msg} (its undo history is not restored).` })
+  return msg
+}
 
 /** Runs an op for the agent; consecutive snapshot changes (nothing else in between, within the quiet window) fold into one undo step. */
 function agentOp<K extends OpId>(id: K, params: ParamsOf<K>): OpResult<OutputOf<K>> {
   const before = useAppStore.getState()
-  // A replace (new model, template, import) clears undo: keep the project it replaces, so the agent's undo can bring it back.
-  const stash = opDef(id).history === 'replace' && (before.model.nodes.size || before.model.elements.size) ? { doc: captureProject(before), fileName: before.projectFileName, tool: currentTool || id } : null
+  // A replace (new model, template, import) clears undo: keep the project it replaces, so undo (the agent's, or Restore under Agent in
+  // the status bar) can bring it back.
+  const stash = opDef(id).history === 'replace' && hasContent(before) ? { doc: captureProject(before), fileName: before.projectFileName, tool: currentTool || id } : null
   const r = before.runOp(id, params)
-  if (stash && !r.diagnostics?.some((d) => d.severity === 'error')) { replaced.push(stash); if (replaced.length > 3) replaced.shift() }
+  if (stash && !r.diagnostics?.some((d) => d.severity === 'error')) pushReplaced(stash)
   const s = useAppStore.getState()
   if (opDef(id).history !== 'snapshot' || s.modelPast === before.modelPast) return r
   const tool = currentTool || id
@@ -212,10 +230,9 @@ export const storeHost: Host = {
       const s = useAppStore.getState()
       if (s.modelPast.length) { out.push(s.modelPast[s.modelPast.length - 1].label); s.modelUndo(); continue }
       // Nothing left to undo since the agent replaced the model: restore the project it replaced.
-      const r = replaced.pop()
+      const r = restoreReplaced(false)
       if (!r) break
-      s.runOp('project.open', { doc: r.doc, ...(r.fileName ? { fileName: r.fileName } : {}) })
-      out.push(`Agent: restored the project ${r.tool} replaced`)
+      out.push(r)
     }
     group = null
     return out
@@ -242,7 +259,8 @@ export const storeHost: Host = {
   },
   runState, waitRun,
   cancelRun: () => useAppStore.getState().cancelCarapaceRun(),
-  confirm: (message) => askUser('The agent asks', message),
+  confirm: (message) => agentConfirm(message, currentTool),
+  versions,
   screenshot,
   show: (t) => {
     useAppStore.setState({ selectedNodeIds: t.nodes, selectedElementIds: t.elements })
@@ -253,16 +271,12 @@ export const storeHost: Host = {
 let queue: Promise<unknown> = Promise.resolve()
 const errorResult = (text: string): AgentCallResult => ({ content: [{ type: 'text', text }], isError: true })
 
-/** One agent call: the user's consent for the client (once a session), then the tool, one call at a time, logged. */
+/** One agent call: the client's access (the user's choice, kept in this browser), then the tool, one call at a time, logged. */
 export function handleAgentCall(name: string, args: unknown, client: string): Promise<AgentCallResult> {
   const run = async (): Promise<AgentCallResult> => {
     const a = useAgent.getState()
     if (a.paused) return errorResult('The user paused agent access in PySees. Ask them to resume it (the Agent button in the status bar).')
-    if (!a.allowed[client]) {
-      const ok = await askUser(`Allow ${client}?`, `${client} wants to work on this project through pysees-mcp: read and change the model, run analyses and take screenshots of the viewport. Every change can be undone. Allow it until this tab closes?`)
-      useAgent.setState((s) => ({ allowed: { ...s.allowed, [client]: ok } }))
-      if (!ok) return errorResult('The user declined agent access to this project.')
-    }
+    if (!(await clientAllowed(client))) return errorResult('The user declined agent access to this project (they can allow it again under Agent in the status bar).')
     const t0 = performance.now()
     useAgent.setState({ busy: { client, tool: name } })
     currentTool = name

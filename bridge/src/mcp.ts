@@ -76,8 +76,10 @@ export interface McpOptions {
   /** Connects to the companion as this MCP client (its `clientInfo.name`), once, at initialize. */
   connect: (client: string) => Promise<AgentLink>
   version: string
+  /** `serverInfo.name`: `pysees`, or `pysees-dev` on the dev channel. */
+  serverName?: string
   /** The pairing link open_studio opens (never shown to the model). */
-  pairUrl: string
+  pairUrl: string | (() => Promise<string>)
   input?: NodeJS.ReadableStream
   output?: NodeJS.WritableStream
   log?: (line: string) => void
@@ -115,7 +117,7 @@ export function serveMcp(o: McpOptions): Promise<void> {
           return result(id, {
             protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
             capabilities: { tools: { listChanged: true }, prompts: {} },
-            serverInfo: { name: 'pysees', title: 'PySees', version: o.version },
+            serverInfo: { name: o.serverName ?? 'pysees', title: o.serverName === 'pysees-dev' ? 'PySees (dev)' : 'PySees', version: o.version },
             instructions: INSTRUCTIONS,
           })
         }
@@ -135,7 +137,7 @@ export function serveMcp(o: McpOptions): Promise<void> {
           let r: AgentCallResult
           if (name === OPEN_STUDIO.name) {
             if (await (await linked()).tab()) r = { content: [{ type: 'text', text: 'A Studio tab is already connected.' }] }
-            else { (o.openUrl ?? openUrlDefault)(o.pairUrl); r = { content: [{ type: 'text', text: 'Opened PySees Studio in the user\'s browser. They may need to confirm the pairing in the tab; call status once they have.' }] } }
+            else { (o.openUrl ?? openUrlDefault)(typeof o.pairUrl === 'string' ? o.pairUrl : await o.pairUrl()); r = { content: [{ type: 'text', text: 'Opened PySees Studio in the user\'s browser. They may need to confirm the pairing in the tab; call status once they have.' }] } }
           } else { const l = await linked(); r = await withFiles(name, (args ?? {}) as Record<string, unknown>, (a) => l.call(name, a)) }
           log(`${name}${r.isError ? ' (error)' : ''}`)
           return result(id, r)

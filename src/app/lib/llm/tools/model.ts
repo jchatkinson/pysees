@@ -43,6 +43,7 @@ export function statusOf(h: Host) {
     layout: { levels: layout.levels.length, grids: layout.gridlines.length, ...(layout.underlays.length ? { underlays: layout.underlays.map((u) => `${u.id} ${u.name}`) } : {}) },
     analysisBlocks: analysis.commands.slice(0, analysis.cursor + 1).length,
     results: resultsState(h), run: { status: run.status, runId: run.runId, ...(run.progress ? { progress: run.progress } : {}), ...(run.error ? { error: run.error } : {}) },
+    ...(h.versions ? h.versions() : {}),
   }
 }
 
@@ -55,7 +56,7 @@ const listRow = (model: Model, kind: string, x: unknown): unknown => {
 export const MODEL_TOOLS: AnyTool[] = [
   {
     name: 'status', readOnly: true,
-    description: 'The open project: dimensions and units, entity counts, next free ids, levels and grids, analysis blocks, whether results are current or stale, and any run in progress. Call first.',
+    description: 'The open project: dimensions and units, entity counts, next free ids, levels and grids, analysis blocks, whether results are current or stale, any run in progress, and which Studio, pysees-mcp and Carapace builds are connected (with warnings when they do not match). Call first.',
     input: S.obj({}), run: (_a, h) => ({ data: statusOf(h) }),
   },
   {

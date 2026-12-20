@@ -128,7 +128,7 @@ dimension; update crops, fades or hides it. screenshot view plan frames the draw
 
 ## Agent tools
 
-- `status`: The open project: dimensions and units, entity counts, next free ids, levels and grids, analysis blocks, whether results are current or stale, and any run in progress. Call first.
+- `status`: The open project: dimensions and units, entity counts, next free ids, levels and grids, analysis blocks, whether results are current or stale, any run in progress, and which Studio, pysees-mcp and Carapace builds are connected (with warnings when they do not match). Call first.
 - `guide`: How to model in PySees through these tools. Topics: overview, units, geometry, define, analysis, results, debugging, loads, areas, wood, combos, dynamics, underlays. Read overview and units before building.
 - `undo`: Undo the last model changes (yours or the user's), by step; returns what was undone. Your changes close together (each within 20 s of the last, with nothing of the user's between, for at most a minute) are one step, as the user sees them; the reply lists what each step held. Past the first step, undo restores a project that new_model, apply_template or import_script replaced. redo: true to redo instead.
 - `describe_model`: A summary of the model: extent, levels and grids, element counts by type, frame properties with member counts, materials, sections, transforms, supports, constraints, load patterns with their total nodal load, masses and the analysis sequence.

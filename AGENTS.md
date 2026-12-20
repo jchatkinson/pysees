@@ -278,3 +278,6 @@ Carapace and OpenSees are unitless; the **model is stored in one consistent syst
   through the companion's `/agent` socket to the paired tab, which runs them with `storeHost.ts` (consent per client, pause, activity log
   under **Agent** in the status bar, a turn's changes folded into one undo step, viewport screenshots via `r3f/CaptureBridge.tsx`). Tests run
   tools headless on `MemoryHost` (`llm.test.ts`); `bridge/src/tools.json` is a snapshot of the tool list. Add a capability as a tool there.
+  Channels (`docs/mcp-channels-plan.md`): the dev Studio pairs only with `pysees-mcp --dev` (own ports 47620–47629 and token), on its own
+  and with no questions; release pairs with one dialog. Testing the MCP locally: `npm run mcp:register` once, `npm run mcp:doctor`, then a
+  Claude Code session in the repo with the dev server running (`bridge/README.md`). `status` reports the Studio, companion and Carapace builds.

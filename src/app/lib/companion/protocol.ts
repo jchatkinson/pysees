@@ -3,12 +3,24 @@
 // except plain constants).
 
 export const PROTOCOL_VERSION = 1
-/** The companion listens on the first free port of this range, on 127.0.0.1 only. */
+/** The companion listens on the first free port of its channel's range, on 127.0.0.1 only. */
 export const FIRST_PORT = 47610
+export const DEV_FIRST_PORT = 47620
 export const PORT_COUNT = 10
 
-/** What `GET /whoami` answers: how the tab (and a second companion) recognises one. */
-export interface WhoAmI { name: 'pysees-mcp'; version: string; protocol: number }
+/** `release` (pysees.app with a released pysees-mcp) or `dev` (the Vite dev server with `pysees-mcp --dev`): each has its own ports,
+ * token and Studio origins, so the two never pair or relay through each other (docs/mcp-channels-plan.md). */
+export type Channel = 'release' | 'dev'
+export const channelFirstPort = (c: Channel) => (c === 'dev' ? DEV_FIRST_PORT : FIRST_PORT)
+/** The channel a port belongs to, or null outside both ranges. */
+export function portChannel(port: number): Channel | null {
+  for (const c of ['release', 'dev'] as const) if (port >= channelFirstPort(c) && port < channelFirstPort(c) + PORT_COUNT) return c
+  return null
+}
+
+/** What `GET /whoami` answers: how the tab (and a second companion) recognises one. `build` is the release version, or for a dev companion
+ * the bridge's commit (with `-dirty`). Older companions send neither `channel` nor `build` (read them as release). */
+export interface WhoAmI { name: 'pysees-mcp'; version: string; protocol: number; channel?: Channel; build?: string }
 
 export interface CarapaceBinary {
   path: string
@@ -26,6 +38,8 @@ export interface CompanionInfo {
   name: 'pysees-mcp'
   version: string
   protocol: number
+  channel?: Channel
+  build?: string
   roles: ('runner' | 'agent')[]
   /** The Carapace binary native runs use, or null when none was found (`reason` says why). */
   carapace: CarapaceBinary | null

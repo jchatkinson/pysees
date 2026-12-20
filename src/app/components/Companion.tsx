@@ -2,16 +2,25 @@ import { useEffect } from 'react'
 import { Cpu, Unplug } from 'lucide-react'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/app/components/ui/alert-dialog'
 import { Button } from '@/app/components/ui/button'
+import { Checkbox } from '@/app/components/ui/checkbox'
+import { Label } from '@/app/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/popover'
 import { useAppStore } from '@/app/store/useAppStore'
 import { acceptPairing, declinePairing, engineMismatch, forget, startCompanionClient, useCompanion } from '@/app/lib/companion/client'
+import { setAgentPrefs, useAgent } from '@/app/lib/llm/agentState'
 
-/** Asks before pairing with the companion a `#pair=` link pointed at, and connects to a paired one on load. */
+/** Asks once before pairing with the companion a `#pair=` link pointed at (which also lets the AI clients connected to it work, unless
+ * the user asks to be asked per client), and connects to a paired one on load. The dev Studio pairs without asking. */
 export function CompanionPairing() {
   const offer = useCompanion((s) => s.pairOffer)
+  const askClients = useAgent((s) => s.askClients)
   useEffect(() => {
     startCompanionClient()
-    const mirror = (s: ReturnType<typeof useCompanion.getState>) => useAppStore.setState({ nativeReady: s.status === 'paired' && !engineMismatch(s.info) })
+    const mirror = (s: ReturnType<typeof useCompanion.getState>, p?: ReturnType<typeof useCompanion.getState>) => {
+      useAppStore.setState({ nativeReady: s.status === 'paired' && !engineMismatch(s.info) })
+      // A pairing refused while unpaired (a link to the other channel's companion) has no status-bar item to show it: the status line does.
+      if (s.error && s.error !== p?.error && s.status === 'off') useAppStore.setState({ status: s.error })
+    }
     mirror(useCompanion.getState())
     return useCompanion.subscribe(mirror)
   }, [])
@@ -19,12 +28,14 @@ export function CompanionPairing() {
     <AlertDialog open={offer !== null} onOpenChange={(o) => { if (!o) declinePairing() }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Allow the local companion?</AlertDialogTitle>
+          <AlertDialogTitle>Connect pysees-mcp?</AlertDialogTitle>
           <AlertDialogDescription>
-            pysees-mcp on this computer (port {offer?.port}) asks to pair with this tab. Paired, the Studio sends it models to run natively
-            and reads their results from the folders it writes. Allow only a companion you started yourself.
+            pysees-mcp on this computer (port {offer?.port}) asks to pair with this tab. Paired, it runs models natively, and AI clients
+            connected to it (Claude and others) can read and change this project, run analyses and take screenshots. Every change can be
+            undone, and Agent in the status bar pauses them or revokes a client. Allow only a pysees-mcp you started yourself.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <Label className="flex items-center gap-2 text-xs font-normal"><Checkbox checked={askClients} onCheckedChange={(c) => setAgentPrefs({ askClients: Boolean(c) })} />Ask me before each new AI client</Label>
         <AlertDialogFooter>
           <AlertDialogCancel>Not now</AlertDialogCancel>
           <AlertDialogAction onClick={acceptPairing}>Allow</AlertDialogAction>

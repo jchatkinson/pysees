@@ -6,12 +6,13 @@
 //   /agent    (websocket) local MCP processes (no browser origin; the saved token): tool calls relayed to the tab
 import { createServer, type Server } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { open, statfs } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, rm, statfs, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { cpus } from 'node:os'
 import { spawn } from 'node:child_process'
 import { acceptWebSocket, refuseUpgrade, type WebSocketLike } from './ws.ts'
 import { carapaceVersion, findCarapace, Runner } from './runner.ts'
-import { FIRST_PORT, PORT_COUNT, PROTOCOL_VERSION, type AgentCallResult, type AgentMessage, type AgentRequest, type AgentTool, type CarapaceBinary, type CompanionInfo, type ControlMessage, type ControlRequest, type DataRequest, type RunStartParams, type WhoAmI } from '../../src/app/lib/companion/protocol.ts'
+import { channelFirstPort, PORT_COUNT, PROTOCOL_VERSION, type Channel, type AgentCallResult, type AgentMessage, type AgentRequest, type AgentTool, type CarapaceBinary, type CompanionInfo, type ControlMessage, type ControlRequest, type DataRequest, type RunStartParams, type WhoAmI } from '../../src/app/lib/companion/protocol.ts'
 import BUNDLED_TOOLS from './tools.json' with { type: 'json' }
 import PACKAGE from '../package.json' with { type: 'json' }
 
@@ -23,8 +24,16 @@ export interface CompanionOptions {
   /** Origins allowed to connect (exact match). */
   origins: string[]
   carapace?: string
+  /** Where else to look for Carapace after PATH. */
+  carapaceFallbacks?: string[]
   /** A Carapace dev build (`release: null`) only with this. */
   dev?: boolean
+  /** The channel's ports (default release). */
+  channel?: Channel
+  /** What `/whoami` reports as the build (default: the version). */
+  build?: string
+  /** Where to write `{ port, token, build }` once listening (dev: the Vite dev server reads it); removed on close if still ours. */
+  pairFile?: string
   port?: number
   maxRuns?: number
   log?: (line: string) => void
@@ -63,7 +72,7 @@ function sameToken(a: string, b: string) {
 export async function startCompanion(o: CompanionOptions): Promise<Companion> {
   const log = o.log ?? (() => {})
   let carapace: CarapaceBinary | null = null, reason: string | undefined
-  const path = findCarapace(o.carapace)
+  const path = findCarapace(o.carapace, o.carapaceFallbacks)
   if (!path) reason = 'No Carapace binary found (--carapace, PYSEES_CARAPACE or carapace on PATH).'
   else {
     try {
@@ -72,7 +81,8 @@ export async function startCompanion(o: CompanionOptions): Promise<Companion> {
       else if (!carapace.features.includes('store')) { reason = `${path} has no results store (Carapace too old).`; carapace = null }
     } catch (e) { reason = `${path} version failed: ${e}` }
   }
-  const info: CompanionInfo = { name: 'pysees-mcp', version: VERSION, protocol: PROTOCOL_VERSION, roles: ['runner', 'agent'], carapace, reason, root: o.root, cores: cpus().length, maxRuns: o.maxRuns ?? 1 }
+  const channel = o.channel ?? 'release', build = o.build ?? VERSION
+  const info: CompanionInfo = { name: 'pysees-mcp', version: VERSION, protocol: PROTOCOL_VERSION, channel, build, roles: ['runner', 'agent'], carapace, reason, root: o.root, cores: cpus().length, maxRuns: o.maxRuns ?? 1 }
 
   // Agents: tool calls go to the paired tab, which runs them on its project.
   let tabTools: AgentTool[] | null = null
@@ -107,7 +117,7 @@ export async function startCompanion(o: CompanionOptions): Promise<Companion> {
 
   const server = createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/whoami') {
-      const body: WhoAmI = { name: 'pysees-mcp', version: VERSION, protocol: PROTOCOL_VERSION }
+      const body: WhoAmI = { name: 'pysees-mcp', version: VERSION, protocol: PROTOCOL_VERSION, channel, build }
       // Readable by any page (it says only that a companion is here); everything else needs the token.
       res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
       res.end(JSON.stringify(body))
@@ -275,8 +285,8 @@ export async function startCompanion(o: CompanionOptions): Promise<Companion> {
     }
   }
 
-  // The first free port of the range (or the one asked for).
-  const ports = o.port !== undefined ? [o.port] : Array.from({ length: PORT_COUNT }, (_, i) => FIRST_PORT + i)
+  // The first free port of the channel's range (or the one asked for).
+  const ports = o.port !== undefined ? [o.port] : Array.from({ length: PORT_COUNT }, (_, i) => channelFirstPort(channel) + i)
   let port = -1
   for (const p of ports) {
     const ok = await new Promise<boolean>((res) => {
@@ -286,6 +296,15 @@ export async function startCompanion(o: CompanionOptions): Promise<Companion> {
     if (ok) { port = (server.address() as { port: number }).port; break }
   }
   if (port < 0) throw new Error(`no free port in ${ports[0]}–${ports[ports.length - 1]}`)
+  if (o.pairFile) {
+    await mkdir(dirname(o.pairFile), { recursive: true })
+    await writeFile(o.pairFile, JSON.stringify({ port, token: o.token, build }), { mode: 0o600 })
+    await chmod(o.pairFile, 0o600).catch(() => {})
+  }
+  const dropPairFile = async () => {
+    if (!o.pairFile) return
+    try { if (JSON.parse(await readFile(o.pairFile, 'utf8')).port === port) await rm(o.pairFile) } catch { /* gone or another's */ }
+  }
 
   return {
     server, port, info, runner,
@@ -300,12 +319,12 @@ export async function startCompanion(o: CompanionOptions): Promise<Companion> {
         close: () => dropAgent(handle),
       }
     },
-    close: () => new Promise<void>((res) => {
+    close: async () => { await dropPairFile(); await new Promise<void>((res) => {
       endCalls('The companion stopped.')
       tab?.close(1001, 'companion stopping')
       for (const s of sockets) s.destroy()
       server.close(() => res())
       server.closeAllConnections()
-    }),
+    }) },
   }
 }

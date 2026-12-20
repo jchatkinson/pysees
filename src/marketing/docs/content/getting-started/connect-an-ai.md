@@ -33,14 +33,16 @@ Clients configured with a JSON file (Claude Desktop without the extension, and m
 
 ## Pairing the tab
 
-If pysees-mcp is already running as the companion, the agent goes through it. Otherwise the MCP server starts one itself. Either way, the tab has to be paired once: open the pairing link the companion prints, or ask the agent to call `open_studio`, which opens it in your browser. Allow the pairing in the tab. A paired tab reconnects on its own after that.
+If pysees-mcp is already running as the companion, the agent goes through it. Otherwise the MCP server starts one itself. Either way, the tab has to be paired once: open the pairing link the companion prints, or ask the agent to call `open_studio`, which opens it in your browser. The tab asks once, **Connect pysees-mcp?**: allowing it pairs the tab and lets the AI clients that connect through it work on your projects. Tick **Ask me before each new AI client** to be asked for each one instead. A paired tab reconnects on its own after that, and remembers your choice.
 
 ## Working with an agent
 
-The first time an agent acts on a project, the tab asks whether to allow it, until the tab closes. The tab also asks before an agent replaces the open model or starts a time-history or very large run.
+Whether the agent may use a tool at all is up to your AI client's own permission settings (in Claude, "Always allow" or per-tool rules). The tab doesn't ask again before an agent replaces the open model or starts a long run: **Restore** (below) brings a replaced project back, and a run can be cancelled. To be asked anyway, tick **Ask me before an agent replaces the open model or starts a long run** under **Agent**.
 
 - **Agent** in the status bar shows who is connected and what is running. Click it for the activity log: each call, its arguments, how long it took and what came back.
 - **Pause** stops the agent's calls until you resume. The agent is told it was paused.
+- **Revoke** next to a client stops it working on your projects in this browser; **Allow** lets it again.
+- **Restore** appears when an agent's new model, template or import replaced your project: it reopens the project as it was (its undo history isn't kept). It keeps the last three, across a reload of the tab. The agent can do the same with `undo`.
 - **Undo** works as always. An agent's changes made close together (within 20 seconds, with nothing of yours in between) are one undo step, labelled **Agent: …** with the tools used.
 
 ## What an agent can do

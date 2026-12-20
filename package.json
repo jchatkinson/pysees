@@ -11,6 +11,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "preview": "vite preview",
+    "mcp:dev": "node bridge/src/main.ts --dev",
+    "mcp:doctor": "node bridge/src/main.ts doctor --dev",
+    "mcp:register": "node scripts/mcp-register.mjs",
     "schema:extract": "uv run python scripts/generate_opensees_schemas.py",
     "schema:build": "uv run python scripts/build_runtime_schemas.py",
     "schema:check": "uv run python scripts/build_runtime_schemas.py --output .schema-check.ts >/dev/null && diff -q .schema-check.ts src/app/generated/commandSchemas.generated.ts; rc=$?; rm -f .schema-check.ts; exit $rc"

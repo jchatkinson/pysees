@@ -1,7 +1,7 @@
 [
  {
   "name": "status",
-  "description": "The open project: dimensions and units, entity counts, next free ids, levels and grids, analysis blocks, whether results are current or stale, and any run in progress. Call first.",
+  "description": "The open project: dimensions and units, entity counts, next free ids, levels and grids, analysis blocks, whether results are current or stale, any run in progress, and which Studio, pysees-mcp and Carapace builds are connected (with warnings when they do not match). Call first.",
   "inputSchema": {
    "type": "object",
    "properties": {},
