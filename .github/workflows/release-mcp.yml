@@ -40,7 +40,8 @@ jobs:
           cp dist/cli/carapace-cli-*/carapace* "dist/$name/" && cp bridge/README.md "dist/$name/"
           cd dist && if [ "${{ runner.os }}" = Windows ]; then 7z a -bd "$name.zip" "$name" > /dev/null; else tar czf "$name.tar.gz" "$name"; fi
       - uses: actions/upload-artifact@v4
-        with: { name: '${{ matrix.name }}', path: 'dist/pysees-mcp-*.*' }
+        # The archives only: the folders they were made from match pysees-mcp-*.* too (the version has dots).
+        with: { name: '${{ matrix.name }}', path: "dist/pysees-mcp-*.tar.gz\ndist/pysees-mcp-*.zip", if-no-files-found: error }
   mcpb:
     runs-on: ubuntu-latest
     steps:
