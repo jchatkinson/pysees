@@ -17,6 +17,35 @@ type ChangelogItem = {
 
 const CHANGELOG_ITEMS: ChangelogItem[] = [
   {
+    version: 'v0.12.0',
+    date: 'December 21, 2026',
+    title: 'Earthquakes That Finish, and Why Steps Struggle',
+    subtitle: 'Time histories recover from failed steps, and PySees shows what went wrong, where, and what it cost.',
+    content: (
+      <>
+        <p>An earthquake block no longer stops at the first step that fails to converge. It retries the step with Newton, Krylov–Newton and a line search, then takes it in smaller pieces that halve on failure and grow back once they succeed. Later steps carry on at the size that worked instead of starting over, so a hard stretch of a record costs far less. You can switch it off with the block's Recover failed steps setting. Exported OpenSees scripts include the same recovery loop.</p>
+        <p>While a run is going, the progress card shows a step being recovered: which attempt it is on, the piece size and how long the step has taken so far. It also shows how many steps needed recovery, the last failure and the slowest step, and Cancel takes effect within one attempt. Afterwards, Results › Convergence shows every step's cost coloured by what went wrong (diverging, oscillating, stalling, slow or singular), each failed attempt's iterations, and how much time each algorithm spent on steps it solved and on attempts that failed.</p>
+        <p>For more detail, set Results › Options › Convergence diagnostics to High (about 10% slower). PySees then names the nodes that moved most in each failed attempt and the elements most likely to blame, lists the most nonlinear elements at the shown step, and can colour the deformed shape by hardening, flat branch or softening. Before a run, PySees warns about common causes of trouble: massless nodes held only by nonlinear elements, very stiff penalty springs, and flat post-yield branches. Each warning has Select to find the nodes and elements in the model.</p>
+      </>
+    ),
+    new: [
+      'Earthquake recovery: fallback algorithms, then smaller pieces whose size carries from step to step, with a cap on failed attempts',
+      'Live recovery status in the progress card: the step being recovered, the piece size, steps recovered, the last failure and the slowest step',
+      'Results › Convergence: step-cost timeline coloured by verdict, each failed attempt\'s iterations, totals by algorithm',
+      'Results › Options › Convergence diagnostics: High names the nodes and elements behind each failure and shows the most nonlinear elements',
+      'Nonlinearity overlay: deformed members coloured by hardening, flat branch or softening (colours in View › Appearance)',
+      'Pre-flight warnings before a run, each with Select',
+      'Local axes (Edit tab) turns 3D members about their length, by an angle or a vecxz',
+    ],
+    updates: [
+      'KrylovNewton behaves as in OpenSees (the tangent is formed once per step)',
+      'Exported OpenSees scripts include the earthquake recovery loop',
+    ],
+    bugs: [
+      'Joints of staged elements are drawn where they connect instead of leaving a gap in the deformed shape',
+    ],
+  },
+  {
     version: 'v0.11.0',
     date: 'December 14, 2026',
     title: 'Themes, Contours and a Tidier Studio',

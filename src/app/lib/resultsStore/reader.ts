@@ -3,11 +3,38 @@
 // (OPFS, a folder the user picked, memory in tests). Keep in step with the Rust reader (`input/src/store/reader.rs`).
 
 /** The store's files, in the order Carapace's `StoreSink` numbers them (`storeFiles()` in the wasm). */
-export const STORE_FILES = ['manifest.json', 'steps.dat', 'frames.dat', 'frames.idx', 'tiles.dat', 'tiles.idx', 'summary.dat', 'modal.json'] as const
+export const STORE_FILES = ['manifest.json', 'steps.dat', 'frames.dat', 'frames.idx', 'tiles.dat', 'tiles.idx', 'summary.dat', 'modal.json', 'attempts.jsonl', 'events.jsonl'] as const
 export type StoreFile = (typeof STORE_FILES)[number]
 export const STORE_VERSION = 1
 const INDEX_RECORD = 32, STEP_RECORD = 32, SUMMARY_HEADER = 16
-export const STEP_RECORDED = 1, STEP_CUTBACK = 2, STEP_INITIAL = 4
+export const STEP_RECORDED = 1, STEP_CUTBACK = 2, STEP_INITIAL = 4, STEP_CARRIED = 2048
+/** A step's verdict (flags bits 8–10): the verdict on its last failed attempt, 0 when none failed. */
+export const stepVerdict = (flags: number): number => (flags >>> 8) & 7
+export const VERDICTS = ['', 'diverging', 'oscillating', 'stalling', 'slow', 'singular'] as const
+export type Verdict = Exclude<(typeof VERDICTS)[number], ''>
+/** `recoveryDetail` unpacked: the deepest halving, the halving the step ended at (carried on) and the fallback rung that converged last. */
+export const unpackRecoveryDetail = (d: number) => ({ deepest: d & 31, end: (d >>> 5) & 31, rung: (d >>> 10) & 63 })
+
+/** One iteration of an attempt: the correction norm, the residual norm (null when a displacement test passed before reassembly), the
+ * line-search factor and whether the tangent was factored. */
+export interface IterationEntry { du: number; residual: number | null; eta: number; factored: boolean }
+export interface HotDof { node: number; dof: number; du: number; residual: number }
+export interface BlamedElement { elementKind: string; row: number; flips: number; hot: number; tangentRatio: number; regime: number }
+export interface CostSplit { assembly: number; factorization: number; solve: number; commit: number }
+/** A failed attempt at a transient step (`attempts.jsonl`, Carapace `AttemptDetail` plus its stage). `stageStep` is 1-based. */
+export interface AttemptEntry {
+  stage: number; stageStep: number; index: number; halvings: number; rung: number; algorithm: string; maxIter: number; iterations: number
+  converged: boolean; verdict?: Verdict; seconds: number; record?: IterationEntry[]; hot?: HotDof[]; blame?: BlamedElement[]; cost?: CostSplit
+}
+/** A transient step's events at high diagnostics (`events.jsonl`): nonlinear elements entering each regime at that step. */
+export interface EventEntry { stage: number; stageStep: number; yielded: number; flat: number; softening: number; unloaded: number; cost?: CostSplit }
+export interface AlgorithmCost { algorithm: string; attempts: number; converged: number; secondsConverged: number; secondsFailed: number }
+/** A transient stage's recovery totals (manifest `convergence`); `verdicts` counts recovered steps by verdict code 1–5. */
+export interface StageConvergence { stage: number; recoveredSteps: number; failedAttempts: number; deepestHalving: number; verdicts: number[]; algorithms: AlgorithmCost[] }
+/** A pre-flight warning (Carapace `modelOutput().warnings`): Carapace node indices, `[kind, row]` elements, material indices. */
+export interface PreflightWarning { kind: string; message: string; nodes: number[]; elements: [string, number][]; materials: number[] }
+/** A node only staged elements reach (manifest `installState`): the stage that installs it and the node a staged spring ties it to. */
+export interface InstallState { node: number; stage: number; partner?: number }
 
 /** Random-access reads of a store's files. `size` is 0 for a file that doesn't exist (yet). */
 export interface ByteSource {
@@ -22,13 +49,14 @@ export interface StoreManifest {
   precision: 'f32' | 'f64'; codec: string; columns: number; chunkSamples: number; tileSamples: number; tileColumns: number
   channels: StoreChannel[]; stages: StoreStage[]; summaries: { stage: number; block: number; complete: boolean }[]
   engineSamples: number; recordedSamples: number; status: 'running' | 'complete' | 'failed' | 'cancelled'; error?: unknown; modal: boolean
+  diagnostics?: 'normal' | 'high'; convergence?: StageConvergence[]; installState?: InstallState[]; warnings?: PreflightWarning[]
 }
 export interface FrameChunk { firstSample: number; count: number; stage: number; crc: number; offset: number; length: number }
 export interface Tile { firstColumn: number; columns: number; firstSample: number; count: number; offset: number; length: number; crc: number }
 /** A stage's summary over every sample it produced; `argmin` / `argmax` are engine sample indices (step-table records). */
 export interface StageSummary { stage: number; complete: boolean; samples: number; firstSample: number; initial: Float64Array; last: Float64Array; min: Float64Array; max: Float64Array; argmin: Float64Array; argmax: Float64Array }
 /** The step table, one entry per sample the engine produced; `recorded` is its frame index or -1. */
-export interface StepTable { count: number; stage: Uint32Array; flags: Uint32Array; time: Float64Array; recorded: Int32Array; iterations: Uint16Array; factorizations: Uint16Array; retries: Uint16Array; elapsed: Float32Array }
+export interface StepTable { count: number; stage: Uint32Array; flags: Uint32Array; time: Float64Array; recorded: Int32Array; iterations: Uint16Array; factorizations: Uint16Array; retries: Uint16Array; recoveryDetail: Uint16Array; elapsed: Float32Array }
 
 let crcTable: Uint32Array | null = null
 export function crc32(bytes: Uint8Array): number {
@@ -158,13 +186,28 @@ export class StoreReader {
   async steps(): Promise<StepTable> {
     const v = await this.records('steps.dat', STEP_RECORD)
     const count = v ? v.byteLength / STEP_RECORD : 0
-    const t: StepTable = { count, stage: new Uint32Array(count), flags: new Uint32Array(count), time: new Float64Array(count), recorded: new Int32Array(count), iterations: new Uint16Array(count), factorizations: new Uint16Array(count), retries: new Uint16Array(count), elapsed: new Float32Array(count) }
+    const t: StepTable = { count, stage: new Uint32Array(count), flags: new Uint32Array(count), time: new Float64Array(count), recorded: new Int32Array(count), iterations: new Uint16Array(count), factorizations: new Uint16Array(count), retries: new Uint16Array(count), recoveryDetail: new Uint16Array(count), elapsed: new Float32Array(count) }
     for (let i = 0; i < count; i++) {
       const at = i * STEP_RECORD
       t.stage[i] = v!.getUint32(at, true); t.flags[i] = v!.getUint32(at + 4, true); t.time[i] = v!.getFloat64(at + 8, true); t.recorded[i] = v!.getInt32(at + 16, true)
-      t.iterations[i] = v!.getUint16(at + 20, true); t.factorizations[i] = v!.getUint16(at + 22, true); t.retries[i] = v!.getUint16(at + 24, true); t.elapsed[i] = v!.getFloat32(at + 28, true)
+      t.iterations[i] = v!.getUint16(at + 20, true); t.factorizations[i] = v!.getUint16(at + 22, true); t.retries[i] = v!.getUint16(at + 24, true); t.recoveryDetail[i] = v!.getUint16(at + 26, true); t.elapsed[i] = v!.getFloat32(at + 28, true)
     }
     return t
+  }
+
+  /** The failed attempts the run logged (`attempts.jsonl`; none on a clean run). A line still being written is left out. */
+  async attempts(): Promise<AttemptEntry[]> { return this.jsonLines('attempts.jsonl') as Promise<AttemptEntry[]> }
+
+  /** Per-step events (`events.jsonl`, high diagnostics only). */
+  async events(): Promise<EventEntry[]> { return this.jsonLines('events.jsonl') as Promise<EventEntry[]> }
+
+  private async jsonLines(file: StoreFile): Promise<unknown[]> {
+    const size = await this.source.size(file)
+    if (!size) return []
+    const text = new TextDecoder().decode(await this.source.read(file, 0, size))
+    const out: unknown[] = []
+    for (const line of text.split('\n')) { if (!line.trim()) continue; try { out.push(JSON.parse(line)) } catch { break } }
+    return out
   }
 
   /** The modal results the run wrote (`{ stages: ModalStageResult[] }`), or null. */

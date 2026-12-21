@@ -21,6 +21,10 @@ export interface TransientSpec {
   damping?: RayleighDampingSpec
   algorithm: AlgorithmKind
   convergence?: ConvergenceSpec
+  /** Retry a step that fails to converge (Carapace's `recovery`; the export writes the same loop): at the same `dt` with each of
+   * `attempts` (an algorithm and its iterations), then in pieces retried the same way (a failed piece halves the size, down to
+   * `dt / 2^maxHalvings`; two converged pieces double it); `maxFailedAttempts` caps one step's failed attempts. */
+  recovery?: { attempts: { algorithm: AlgorithmKind; maxIter: number }[]; maxHalvings: number; maxFailedAttempts?: number }
 }
 
 export type AnalysisStage =

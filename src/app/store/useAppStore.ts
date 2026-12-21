@@ -16,12 +16,13 @@ import { runMaterialPreview as runCarapaceMaterialPreview } from '@/app/lib/cara
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { runErrorText } from '@/app/lib/carapace/runError'
 import { runCarapaceOnWorker, nextCarapaceRunId } from '@/app/lib/carapace/carapaceWorkerClient'
-import { deleteRun, getRunLayout, queryConvergence, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { deleteRun, getRunLayout, queryConvergence, queryConvergenceReport, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
+import { preflightDiagnostics } from '@/app/lib/resultsStore/convergence'
 import { companion, engineMismatch, isNative, nativeId, useCompanion } from '@/app/lib/companion/client'
 import { inputHash, runInfoFor } from '@/app/lib/resultsStore/runInfo'
 import type { ProgressRecord, StagePlan } from '@/app/lib/carapace/runProgress'
 import { emptyProgress, nextProgress, stagePlan } from '@/app/lib/carapace/runProgress'
-import { DEFAULT_RUN_OPTIONS, recordEvery, type RunOptions } from '@/app/lib/carapace/runOptions'
+import { DEFAULT_RUN_OPTIONS, recordEvery, withRunOptions, type RunOptions } from '@/app/lib/carapace/runOptions'
 import { serializeProject } from '@/app/lib/project/serialize'
 import type { CarapaceRunProgress, CarapaceRunResult } from '@/app/types/carapaceRun'
 import { DEFAULT_RESULTS_VIEW, type ResultsView } from '@/app/types/resultsView'
@@ -64,6 +65,19 @@ const IDLE_CARAPACE_RUN: CarapaceRunState = { status: 'idle', diagnostics: [], r
 let activeCarapaceCancel: (() => void) | null = null
 /** Stops following a native run without stopping it (the run goes on; it is in the run list). */
 let detachNative: (() => void) | null = null
+
+/** Once a run's store is being written: Carapace's pre-flight warnings (from its manifest) join the run's diagnostics, each with the
+ * nodes and elements it names. */
+function addPreflight(runId: string) {
+  // The writer describes the session before the first step; a moment's delay lets a browser run's first checkpoint land.
+  setTimeout(() => {
+    queryConvergenceReport(runId).then(({ report }) => {
+      if (!report?.warnings.length) return
+      const extra = preflightDiagnostics(report)
+      useAppStore.setState((s) => (s.carapaceRun.runId === runId ? { carapaceRun: { ...s.carapaceRun, diagnostics: [...s.carapaceRun.diagnostics.filter((d) => !d.message.startsWith('Pre-flight: ')), ...extra] } } : {}))
+    }).catch(() => {})
+  }, 1200)
+}
 
 const DEFAULT_STRAIN_PROTOCOL = [0, 0.001, -0.001, 0.002, -0.002, 0.003, -0.003, 0]
 let activePreviewJob: string | null = null
@@ -238,7 +252,7 @@ export interface AppStore {
   hiddenLoadPatterns: number[]
   /** What the viewport shows by category, element type, story and section box (`lib/editor/viewFilter.ts`). */
   viewFilter: ViewFilter
-  /** How runs are made (Results › Run options); saved with the project's display settings. */
+  /** How runs are made (Results › Options); saved with the project's display settings. */
   runOptions: RunOptions
   setRunOptions: (patch: Partial<RunOptions>) => void
   runOptionsOpen: boolean
@@ -275,6 +289,9 @@ export interface AppStore {
   resultsEpoch: number
   /** Shows the newest step the running run has written so far. */
   showLatestStep: () => Promise<void>
+  /** High diagnostics: colour the deformed members by their regime at the shown step (Results › Convergence). */
+  nonlinearityOverlay: boolean
+  setNonlinearityOverlay: (on: boolean) => void
   /** A run to show once the project being opened (its own, from the run list) has replaced the current one. */
   pendingRun: { runId: string; sampleCount: number; modalStageCount?: number } | null
   setPendingRun: (run: { runId: string; sampleCount: number; modalStageCount?: number } | null) => void
@@ -547,7 +564,9 @@ export const useAppStore = create<AppStore>((set, get) => {
   runCarapace: async () => {
     const { model, analysisHistory } = get()
     set({ carapaceRun: { status: 'compiling', diagnostics: [], result: null, error: null, progress: null, runId: null } })
-    const { input, diagnostics, recordedNodeTags, dofsPerNode, recorderPlans, rowLayout, nodeTags } = compileInputV1(model, analysisHistory)
+    const compiled = compileInputV1(model, analysisHistory, { nonlinearity: get().runOptions.diagnostics === 'high' })
+    const { diagnostics, recordedNodeTags, dofsPerNode, recorderPlans, rowLayout, nodeTags } = compiled
+    const input = compiled.input && withRunOptions(compiled.input, get().runOptions)
     if (!input) {
       set({ carapaceRun: { status: 'error', diagnostics, result: null, error: 'Compile failed — see diagnostics.', progress: null, runId: null } })
       return
@@ -557,8 +576,8 @@ export const useAppStore = create<AppStore>((set, get) => {
     let project: string | null = null
     try { project = serializeProject(captureProject(get())) } catch { /* the run list then can't reopen it with its project */ }
     const shown = get().resultsView.runId
-    const { promise, cancel } = runCarapaceOnWorker(runId, { input, recordedNodeTags, dofsPerNode, recorderPlans, rowLayout, nodeTags }, {
-      onProgress: (record) => set((s) => (s.carapaceRun.runId === runId && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record) } } : {})),
+    const { promise, cancel } = runCarapaceOnWorker(runId, { input, recordedNodeTags, dofsPerNode, recorderPlans, rowLayout, nodeTags, elementRows: compiled.elementRows, materialTags: compiled.materialTags, nonlinearity: compiled.nonlinearity }, {
+      onProgress: (record) => { if (!get().carapaceRun.progress?.record) addPreflight(runId); set((s) => (s.carapaceRun.runId === runId && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record) } } : {})) },
       project, keep: shown ? [shown] : [],
       config: { precision: get().runOptions.precision, recordEvery: recordEvery(input, get().runOptions) },
     })
@@ -591,8 +610,9 @@ export const useAppStore = create<AppStore>((set, get) => {
     if (useCompanion.getState().status !== 'paired' || mismatch) { set({ status: `Run natively: ${mismatch ?? 'the companion is not connected.'}` }); return }
     const { model, analysisHistory } = get()
     set({ carapaceRun: { status: 'compiling', diagnostics: [], result: null, error: null, progress: null, runId: null, engine: 'native' } })
-    const compiled = compileInputV1(model, analysisHistory)
-    const { input, diagnostics } = compiled
+    const compiled = compileInputV1(model, analysisHistory, { nonlinearity: { ...get().runOptions, ...options }.diagnostics === 'high' })
+    const { diagnostics } = compiled
+    const input = compiled.input && withRunOptions(compiled.input, { ...get().runOptions, ...options })
     if (!input) { set({ carapaceRun: { status: 'error', diagnostics, result: null, error: 'Compile failed — see diagnostics.', progress: null, runId: null, engine: 'native' } }); return }
     const runId = nextCarapaceRunId(), id = nativeId(runId)
     const hash = await inputHash(input)
@@ -624,7 +644,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     // A run started earlier: its convergence so far, from its step table, ahead of the live records.
     if (!from.plan) void queryConvergence(id).then(({ points }) => set((s) => (s.carapaceRun.runId === id && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: { ...s.carapaceRun.progress, history: [...points, ...s.carapaceRun.progress.history] } } } : {}))).catch(() => {})
     const mine = () => get().carapaceRun.runId === id
-    const unwatch = companion.watch(runId, (record) => set((s) => (mine() && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record as ProgressRecord) } } : {})))
+    const unwatch = companion.watch(runId, (record) => { if (mine() && !get().carapaceRun.progress?.record) addPreflight(id); set((s) => (mine() && s.carapaceRun.progress ? { carapaceRun: { ...s.carapaceRun, progress: nextProgress(s.carapaceRun.progress, record as ProgressRecord) } } : {})) })
     let unstatus = () => {}
     const stop = () => { unwatch(); unstatus(); activeCarapaceCancel = null; detachNative = null }
     detachNative = () => { stop(); if (mine()) set({ carapaceRun: IDLE_CARAPACE_RUN, status: 'The native run goes on: Results › Runs shows it.' }) }
@@ -757,6 +777,8 @@ export const useAppStore = create<AppStore>((set, get) => {
   runsDialogOpen: false,
   setRunsDialogOpen: (open) => set({ runsDialogOpen: open }),
   resultsEpoch: 0,
+  nonlinearityOverlay: false,
+  setNonlinearityOverlay: (nonlinearityOverlay) => set({ nonlinearityOverlay }),
   showLatestStep: async () => {
     const runId = get().carapaceRun.runId
     if (!runId) return

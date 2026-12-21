@@ -10,7 +10,7 @@ import { basename, delimiter, dirname, join, resolve, sep } from 'node:path'
 import type { CarapaceBinary, NativeRun, RunStartParams } from '../../src/app/lib/companion/protocol.ts'
 
 /** Store files the data socket serves (Carapace `StoreFile::ALL`), plus the PySees files next to the store. */
-export const STORE_FILES = ['manifest.json', 'steps.dat', 'frames.dat', 'frames.idx', 'tiles.dat', 'tiles.idx', 'summary.dat', 'modal.json']
+export const STORE_FILES = ['manifest.json', 'steps.dat', 'frames.dat', 'frames.idx', 'tiles.dat', 'tiles.idx', 'summary.dat', 'modal.json', 'attempts.jsonl', 'events.jsonl']
 export const RUN_FILES = ['pysees.json', 'project.pysees.py']
 const RUN_ID = /^[A-Za-z0-9_.-]{1,80}$/
 

@@ -85,7 +85,67 @@ ops.rayleigh(2 * 0.05 * _pysees_damping_w1 * _pysees_damping_w2 / (_pysees_dampi
 # PySees: modal damping end
 ops.integrator('Newmark', 0.5, 0.25)
 ops.analysis('Transient')
-ops.analyze(1999, 0.01)
+# PySees: recovery begin
+_pysees_fallbacks = ((50, ('KrylovNewton',)), (10, ('NewtonLineSearch', '-type', 'RegulaFalsi', '-tol', 0.8, '-maxIter', 10, '-maxEta', 10)))
+_pysees_failed = 0
+_pysees_carry = (0, 0)  # piece size (halvings of dt) and converged pieces in a row the last step ended with
+
+# True when an attempt converged, False when all failed, None once the step spent its failed attempts.
+def _pysees_ladder(h, primary):
+    global _pysees_failed
+    for attempt in ([None] if primary else []) + list(_pysees_fallbacks):
+        if attempt is not None:
+            ops.test('NormDispIncr', 0.000001, attempt[0])
+            ops.algorithm(*attempt[1])
+        ok = ops.analyze(1, h) == 0
+        if attempt is not None:
+            ops.test('NormDispIncr', 0.000001, 50)
+            ops.algorithm('Newton')
+        if ok:
+            return True
+        _pysees_failed += 1
+        if 60 and _pysees_failed >= 60:
+            return None
+    return False
+
+def _pysees_analyze_step(dt, max_halvings):
+    global _pysees_failed, _pysees_carry
+    halvings, streak = _pysees_carry
+    if streak >= 2 and halvings > 0:
+        halvings, streak = halvings - 1, 0
+    _pysees_carry, _pysees_failed = (0, 0), 0
+    if halvings == 0:
+        if ops.analyze(1, dt) == 0:
+            return True
+        _pysees_failed = 1
+        ok = _pysees_ladder(dt, False)
+        if ok is not False:
+            return bool(ok)
+        if max_halvings == 0:
+            return False
+        halvings, streak = 1, 0
+    total, done = 2 ** max_halvings, 0
+    while done < total:
+        units = total >> halvings
+        ok = _pysees_ladder(dt / 2 ** halvings, True)
+        if ok is None:
+            return False
+        if ok:
+            done, streak = done + units, streak + 1
+            if streak >= 2 and halvings > 1 and done % (2 * units) == 0:
+                halvings, streak = halvings - 1, 0
+        elif halvings >= max_halvings:
+            return False
+        else:
+            halvings, streak = halvings + 1, 0
+    _pysees_carry = (halvings, streak)
+    return True
+
+for _pysees_step in range(1999):
+    if not _pysees_analyze_step(0.01, 8):
+        print(f'Failed to converge at step {_pysees_step + 1}')
+        break
+# PySees: recovery end
 ops.remove('loadPattern', 4)
 # @pysees analysis end
 # @pysees analysis begin {"command":{"blockId":"reset-model","params":{},"type":"ANALYSIS_BLOCK"}}

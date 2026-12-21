@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { NonlinearityLayer } from './NonlinearityLayer'
 import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
@@ -118,6 +119,7 @@ export function ElementsLayer({
   const deformedMode = useAppStore((s) => (s.resultsView.type === 'deformed' || s.resultsView.type === 'mode' || (s.resultsView.type === 'contour' && s.resultsView.contourDeformed)) && s.resultsView.runId !== null)
   const showUndeformed = useAppStore((s) => s.resultsView.showUndeformed)
   const showEdges = useAppStore((s) => s.resultsView.showEdges)
+  const overlay = useAppStore((s) => s.nonlinearityOverlay)
   const { colors } = useSceneStyle()
   const hasSegments = index.segmentCount > 0
   // The displaced shape's segments split into members (blue) and shell / area edges (grey, optional).
@@ -132,6 +134,7 @@ export function ElementsLayer({
       {showElements && <ContourLinesLayer index={index} buffers={buffers} />}
       {showElements && hasSegments && (!extruded || deformedMode) && (!deformedMode || showUndeformed) && <ElementLines index={index} ghost={deformedMode} />}
       {deformedMode && memberSegs.length > 0 && <BufferLines positions={buffers.deformedSegments} segments={memberSegs} color={colors.deformed} widthPx={ELEMENT_LINE_WIDTH_PX} isActive={() => buffers.active} getVersion={() => buffers.version} />}
+      {deformedMode && overlay && <NonlinearityLayer index={index} buffers={buffers} />}
       {deformedMode && showEdges && edgeSegs.length > 0 && <BufferLines positions={buffers.deformedSegments} segments={edgeSegs} color={colors.shellEdges} widthPx={EDGE_LINE_WIDTH_PX} isActive={() => buffers.active} getVersion={() => buffers.version} />}
       {showElements && !deformedMode && !extruded && <SelectedElements index={index} />}
       {showElementIds && index.elementIds.length <= LABEL_LIMIT && <ElementLabels index={index} />}

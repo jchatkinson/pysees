@@ -1,6 +1,6 @@
 {
   "name": "pysees-mcp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Runs PySees models natively with Carapace for the PySees Studio tab (and, later, its MCP bridge).",
   "type": "module",
   "bin": { "pysees-mcp": "src/main.ts" },

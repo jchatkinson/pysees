@@ -282,6 +282,7 @@ export function AnalysisPanel() {
               {carapaceRun.diagnostics.map((d, i) => (
                 <p key={i} className={d.severity === 'error' ? 'text-destructive' : 'text-amber-600'}>
                   [{d.severity}] {d.message}
+                  {d.select && <button className="ml-1 underline hover:text-foreground" onClick={() => useAppStore.getState().setSceneSelection(d.select!)}>Select</button>}
                 </p>
               ))}
             </div>

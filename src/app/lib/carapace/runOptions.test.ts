@@ -1,16 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { TEMPLATE_FIXTURES } from '@/app/lib/commands/testkit'
-import { DEFAULT_RUN_OPTIONS, parseRunOptions, recordEvery, storeEstimate } from './runOptions'
+import { DEFAULT_RUN_OPTIONS, parseRunOptions, recordEvery, storeEstimate, withRunOptions } from './runOptions'
 
 describe('run options', () => {
   const f = TEMPLATE_FIXTURES.find((x) => x.name === 'frame-elastic')!
   const c = compileInputV1(f.model, f.history), input = c.input!
 
   it('parses saved options, dropping invalid fields', () => {
-    expect(parseRunOptions({ precision: 'f64', transientEvery: 5, threads: 2 })).toEqual({ precision: 'f64', transientEvery: 5, threads: 2 })
+    expect(parseRunOptions({ precision: 'f64', transientEvery: 5, threads: 2 })).toEqual({ precision: 'f64', transientEvery: 5, threads: 2, diagnostics: 'normal' })
+    expect(parseRunOptions({ diagnostics: 'high' }).diagnostics).toBe('high')
+    expect(parseRunOptions({ diagnostics: 'max' }).diagnostics).toBe('normal')
     expect(parseRunOptions({ precision: 'x', transientEvery: 0, threads: -1 })).toEqual(DEFAULT_RUN_OPTIONS)
     expect(parseRunOptions(null)).toEqual(DEFAULT_RUN_OPTIONS)
+  })
+
+  it('writes high diagnostics to the header and records nonlinearity outside the PySees row', () => {
+    expect(withRunOptions(input, DEFAULT_RUN_OPTIONS)).toBe(input)
+    expect(withRunOptions(input, { ...DEFAULT_RUN_OPTIONS, diagnostics: 'high' }).header.diagnostics).toBe('high')
+    const fiber = TEMPLATE_FIXTURES.find((x) => x.model.elements.size && [...x.model.elements.values()].some((e) => /^disp|^zeroLength$/i.test(e.eleType)))!
+    const high = compileInputV1(fiber.model, fiber.history, { nonlinearity: true }), plain = compileInputV1(fiber.model, fiber.history)
+    expect(high.nonlinearity?.length).toBeGreaterThan(0)
+    for (const n of high.nonlinearity!) {
+      expect(high.input!.sequence.recorders[n.recorder]).toMatchObject({ response: 'bulk', table: 'elements', quantity: 'nonlinearity', elementKind: n.kind })
+      expect(high.rowLayout.columns[n.recorder]).toHaveLength(0)
+    }
+    expect(high.rowLayout.width).toBe(plain.rowLayout.width)
+    expect(plain.nonlinearity).toBeUndefined()
   })
 
   it('thins only time-history stages', () => {

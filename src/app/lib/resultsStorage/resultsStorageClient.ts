@@ -119,6 +119,16 @@ export function queryConvergence(runId: string) {
   return send<Extract<StorageReply, { type: 'queryConvergenceResult' }>>({ type: 'queryConvergence', requestId: nextRequestId(), runId })
 }
 
+/** A run's convergence report: its step table, failed attempts, events, recovery totals and pre-flight warnings. */
+export function queryConvergenceReport(runId: string) {
+  return send<Extract<StorageReply, { type: 'queryConvergenceReportResult' }>>({ type: 'queryConvergenceReport', requestId: nextRequestId(), runId })
+}
+
+/** High diagnostics: the most nonlinear elements at a recorded sample and the count in each regime. */
+export function queryNonlinearity(runId: string, sample: number) {
+  return send<Extract<StorageReply, { type: 'queryNonlinearityResult' }>>({ type: 'queryNonlinearity', requestId: nextRequestId(), runId, sample })
+}
+
 /** A text file next to a run's store (`project.pysees.py`), browser or native. */
 export function runText(runId: string, file: string) {
   return send<Extract<StorageReply, { type: 'runTextResult' }>>({ type: 'runText', requestId: nextRequestId(), runId, file })

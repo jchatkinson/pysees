@@ -5,6 +5,14 @@ order: 2
 keywords: faq error problem fix run fails no results eigen modes
 ---
 
+## A time history is slow or stops on a step that won't converge
+
+Open [Results › Convergence](/docs/results/convergence) for the run (it works on a cancelled or failed run too). The timeline
+shows which steps cost the time and why their attempts failed; run again with **Convergence diagnostics: High** (Results › Run
+options) to see the nodes and elements behind each failure. Check the [pre-flight warnings](/docs/results/convergence#pre-flight-warnings)
+first: massless nodes held only by yielding elements and very stiff penalty springs are the usual causes. Make sure the
+earthquake block's [Recover failed steps](/docs/analysis/earthquake#recovering-failed-steps) is on.
+
 ## The run stops with an error
 
 Expand the diagnostics under the status bar. Typical causes:

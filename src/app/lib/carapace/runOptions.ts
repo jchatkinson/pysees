@@ -1,7 +1,7 @@
 import type { CarapaceInputV1 } from '@/app/types/carapaceInputV1'
 import { stagePlan } from './runProgress'
 
-/** How a run is made (Results › Run options), saved with the project's display settings. */
+/** How a run is made (Results › Options), saved with the project's display settings. */
 export interface RunOptions {
   /** Stored value precision: f32 halves the results; pseudo-time, summaries and case changes stay f64 either way. */
   precision: 'f32' | 'f64'
@@ -9,15 +9,23 @@ export interface RunOptions {
   transientEvery: number
   /** Native runs: solver threads, 0 = all cores. */
   threads: number
+  /** Convergence diagnostics (Carapace `header.diagnostics`): normal is free; high adds hot DOFs, element blame, per-step events and the
+   * time split at about 10% of run time. */
+  diagnostics: 'normal' | 'high'
 }
 
-export const DEFAULT_RUN_OPTIONS: RunOptions = { precision: 'f32', transientEvery: 1, threads: 0 }
+export const DEFAULT_RUN_OPTIONS: RunOptions = { precision: 'f32', transientEvery: 1, threads: 0, diagnostics: 'normal' }
+
+/** The input as a run with these options sends it: the diagnostics level goes in the header. */
+export function withRunOptions(input: CarapaceInputV1, o: RunOptions): CarapaceInputV1 {
+  return o.diagnostics === 'high' ? { ...input, header: { ...input.header, diagnostics: 'high' } } : input
+}
 
 /** Options read from a saved project, invalid fields dropped to their defaults. */
 export function parseRunOptions(raw: unknown): RunOptions {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const int = (v: unknown, min: number, d: number) => (typeof v === 'number' && Number.isInteger(v) && v >= min ? v : d)
-  return { precision: o.precision === 'f64' ? 'f64' : 'f32', transientEvery: int(o.transientEvery, 1, 1), threads: int(o.threads, 0, 0) }
+  return { precision: o.precision === 'f64' ? 'f64' : 'f32', transientEvery: int(o.transientEvery, 1, 1), threads: int(o.threads, 0, 0), diagnostics: o.diagnostics === 'high' ? 'high' : 'normal' }
 }
 
 /** The store's recording interval per stage (`StoreConfig.recordEvery`, `run --record-every`). */

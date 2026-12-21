@@ -103,6 +103,10 @@ export type AlgorithmSpec =
   | { kind: 'linear' }
   | { kind: 'newton'; tangent?: 'current' | 'reuseAtStepStart' | 'initial'; lineSearch?: { kind: 'bisection' | 'regulaFalsi'; tol: number; maxIter: number; maxEta: number } }
   | { kind: 'krylovNewton'; tangent: 'current' | 'reuseAtStepStart' | 'initial'; maxDimension: number }
+/** A transient stage's retries of a step that fails to converge: the same `dt` with each of `attempts` (an algorithm, not `linear`, and
+ * its iterations; same test), then pieces, each committed when it converges and retried the same way: a failed piece halves the size
+ * (down to `dt / 2^maxHalvings`, ≤ 20), two converged pieces double it. `maxFailedAttempts` (≥ 1) caps one step's failed attempts. */
+export type RecoverySpec = { attempts: { algorithm: AlgorithmSpec; maxIter: number }[]; maxHalvings: number; maxFailedAttempts?: number }
 export type ConvergenceSpec =
   | { kind: 'normUnbalance'; tol: number; maxIter: number }
   | { kind: 'normDispIncr'; tol: number; maxIter: number }
@@ -122,7 +126,9 @@ export type StageSpec =
   | { kind: 'reset'; id: string }
   | { kind: 'installSheathing'; id: string }
   | { kind: 'installStaged'; id: string }
-  | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec }
+  /** `initialAcceleration`: `committed` (default; OpenSees' Newmark: the accelerations the stage starts from) or `equilibrium` (solved
+   * from `M a0 = F0 - R(u0) - C v0 - M ι ag(0)`). PySees leaves it unset, matching the OpenSees export. */
+  | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; initialAcceleration?: 'committed' | 'equilibrium'; recovery?: RecoverySpec }
 /** Recorder channels stored by the browser results worker. Acceleration and velocity are relative to the ground. */
 export type RecorderSpecWire =
   /** One stud-wall pier quantity (shear flow, drift, base/top moment, chord forces); piers as `wallPiers` finds them. */
@@ -141,7 +147,7 @@ export type RecorderSpecWire =
   /** A whole node or element table (or the `rows` of it, in that order) per step, as one flat Float64Array: row, then Gauss point, then component. */
   | { response: 'bulk'; table: 'nodes' | 'elements'; quantity: BulkQuantity; elementKind?: ElementKind; rows?: number[] }
 /** `nodes`: displacement, reaction, velocity, acceleration (ndf each). `elements`: endForce (the elementForce components), load (wx, wy(, wz)), stress / strain (shell resultants per Gauss point). */
-export type BulkQuantity = 'displacement' | 'reaction' | 'velocity' | 'acceleration' | 'endForce' | 'load' | 'stress' | 'strain' | 'memberForce' | 'joists'
+export type BulkQuantity = 'displacement' | 'reaction' | 'velocity' | 'acceleration' | 'endForce' | 'load' | 'stress' | 'strain' | 'memberForce' | 'joists' | 'nonlinearity'
 export interface SequenceSpec { stages: StageSpec[]; recorders: RecorderSpecWire[] }
 
 export interface BuildingSpec { storeys: StoreySpec[]; foundationAnchorage: AnchorageSpec; diaphragm: DiaphragmKind; combination?: [number, number, number, number, number, number, number, number] }
@@ -183,7 +189,7 @@ export type StudWallQuantity = 'q' | 'gamma' | 'momentBase' | 'momentTop' | 'cho
 export type StudWallBaseComponent = 'shear' | 'axial' | 'moment'
 
 export interface CarapaceInputV1 {
-  header: { schemaVersion: number; ndm: 2 | 3; engineVersion: string; recordInitial?: boolean }
+  header: { schemaVersion: number; ndm: 2 | 3; engineVersion: string; recordInitial?: boolean; diagnostics?: 'normal' | 'high' }
   building?: BuildingSpec
   nodes?: NodeTable
   materials?: MaterialSpec[]
