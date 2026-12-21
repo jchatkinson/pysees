@@ -60,7 +60,8 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   work on, **derived from the model each time and never stored** (cached per model). It applies auto meshing of members and `area` objects
   (`lib/autoMesh.ts`, `lib/areas.ts`, geometry in Carapace's `meshAreas`; pieces carry `meshOf`, picking selects the object via `objectOf`;
   `docs/auto-mesh-plan.md`), soil springs (`lib/soilSprings.ts`, `docs/soil-springs-plan.md`), the mass source (`lib/massSource.ts`,
-  `massSource.set`) and joist-floor support lines (`lib/joistFloors.ts`). `meshAreas` is called synchronously: the studio opens only once the
+  `massSource.set`), joist-floor support lines (`lib/joistFloors.ts`), floor diaphragms over a floor area's mesh
+  (`args.diaphragm`, `lib/floorDiaphragms.ts`) and the nodal loads of `lineLoad` / `diaphragmLoad` pattern children (`lib/lineLoads.ts`). `meshAreas` is called synchronously: the studio opens only once the
   wasm is loaded, and `src/test/setupCarapace.ts` loads it for every test file. Saved projects keep only what was authored: derived nodes,
   elements, materials, masses and sections go in `generated` blocks.
 
@@ -293,7 +294,10 @@ Model ─► lib/commands/encode.ts ─► Call[] ─► lib/commands/print.ts �
 - `lib/scriptImport/`: a **static** reader, never an interpreter. It substitutes constants (`set L 6`, `L = 6`) and arithmetic (`expr`, `math.*`);
   `for`/`if`/`proc`/`def` are reported and skipped. Model building only: analysis commands are ignored with an info diagnostic. Unsupported
   elements/commands are diagnostics, not silent drops. `File > Import` (`ImportScriptDialog`) previews, then replaces the model (`project.init`).
-  It also reads a Perform-3D `ECHO.txt` (`lib/perform3d/`, `docs/perform3d-import-plan.md`).
+  It also reads a Perform-3D `ECHO.txt` (`lib/perform3d/`, `docs/perform3d-import-plan.md`) and an ETABS `.e2k` (`lib/etabs/`,
+  `docs/etabs-import-plan.md`: the whole project, levels, grids, mass source, cases and combinations included; floor diaphragms,
+  story loads at the centre of mass and one-way floors' tributary line loads are PySees-only and resolved in the analysis model;
+  `E2K_SAMPLES=<folder> npx vitest run src/app/lib/etabs` imports real models kept out of the repo).
 - Shell pressure has no OpenSees equivalent: `encode.ts` expands it into per-node `load` commands (`lib/shells.ts`, a copy of Carapace's
   integral); `-selfWeight` is exported negated (OpenSees' sign), and a `ShellDKGT`'s self-weight is expanded too (OpenSees doubles it). Pressure
   fixtures are therefore excluded from `roundtrip.test.ts` and from the element-force comparison. Shell results format: `docs/shell-plan.md`.

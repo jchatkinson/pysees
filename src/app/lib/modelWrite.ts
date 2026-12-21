@@ -226,7 +226,7 @@ function withoutDanglingLoads(next: Model, prev: Model): Model {
   let patterns: Map<number, PatternEntity> | null = null
   for (const p of next.patterns.values()) {
     const children = p.children.flatMap((c): LoadAssignment[] => {
-      if ((c.kind === 'load' || c.kind === 'sp') && gone('nodes', c.args.nodeTag)) return []
+      if ((c.kind === 'load' || c.kind === 'sp' || c.kind === 'diaphragmLoad') && gone('nodes', c.args.nodeTag)) return []
       if (c.kind === 'floorLoad' && gone('elements', c.args.floor)) return []
       if (c.kind === 'eleLoad' && Array.isArray(c.args.eleTags) && c.args.eleTags.some((t) => gone('elements', t))) {
         const tags = (c.args.eleTags as number[]).filter((t) => !gone('elements', t))

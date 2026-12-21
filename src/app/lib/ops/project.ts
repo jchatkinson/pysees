@@ -1,9 +1,9 @@
-import { emptyModel, type Model } from '@/app/types/model'
+import { emptyModel, type MassSource, type Model } from '@/app/types/model'
 import { emptyAnalysisHistory, type AnalysisCommand } from '@/app/types/analysisCommands'
 import type { GridlineEntity } from '@/app/types/gridlines'
 import type { LevelEntity } from '@/app/types/levels'
 import type { UnderlayEntity } from '@/app/types/underlays'
-import { EMPTY_COMBO_SET } from '@/app/types/combos'
+import { EMPTY_COMBO_SET, type ComboSet } from '@/app/types/combos'
 import { applyModelWrites, type ModelWrite } from '@/app/lib/modelWrite'
 import type { BaseUnits, UnitPrefs } from '@/app/lib/units/units'
 import type { ProjectDisplay, ProjectDocument } from '@/app/lib/project/types'
@@ -31,18 +31,20 @@ const nextId = (xs: { id: number }[]) => xs.reduce((max, x) => Math.max(max, x.i
 export interface InitParams {
   ndm: 2 | 3; ndf: number; units?: BaseUnits; unitPrefs?: UnitPrefs
   writes?: ModelWrite[]; analysisCommands?: AnalysisCommand[]; gridlines?: GridlineEntity[]; levels?: LevelEntity[]; underlays?: Omit<UnderlayEntity, 'id'>[]
+  massSource?: MassSource; comboSet?: ComboSet
 }
 
 /** A fresh project from a model's dimensions, units and starting content. */
 export function initProject(p: InitParams): ProjectState {
   let model: Model = { ...emptyModel(), config: { ndm: p.ndm, ndf: p.ndf, ...(p.units ? { units: p.units } : {}) } }
   model = applyModelWrites(model, p.writes ?? [])
+  if (p.massSource) model = { ...model, massSource: structuredClone(p.massSource) }
   const commands = p.analysisCommands ?? [], gridlines = p.gridlines ?? [], levels = p.levels ?? []
   const underlays = (p.underlays ?? []).map((u, i) => ({ ...u, id: i + 1 }))
   return {
     model, analysis: { commands, cursor: commands.length - 1 },
     layout: { gridlines, nextGridlineId: nextId(gridlines), levels, nextLevelId: nextId(levels), underlays, nextUnderlayId: underlays.length + 1 },
-    report: { comboSet: EMPTY_COMBO_SET, sectionCuts: [], savedPlots: [], nextSavedPlotId: 1 },
+    report: { comboSet: p.comboSet ? structuredClone(p.comboSet) : EMPTY_COMBO_SET, sectionCuts: [], savedPlots: [], nextSavedPlotId: 1 },
   }
 }
 

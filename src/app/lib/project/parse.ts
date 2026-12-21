@@ -50,7 +50,7 @@ function applyGenerated(header: Rec, b: Builder) {
     if (!pattern) return skip(`pattern ${String(id)} is not defined before its shell loads`)
     if (!Array.isArray(header.children)) return skip('missing "children"')
     const children = [...pattern.children]
-    const items = (header.children as Rec[]).map((c) => (isRec(c) && Number.isInteger(c.index) && isRec(c.child) && ['load', 'eleLoad', 'sp', 'floorLoad'].includes(String(c.child.kind)) && isRec(c.child.args) ? { index: c.index as number, child: c.child as unknown as LoadAssignment } : skip('bad shell load entry')))
+    const items = (header.children as Rec[]).map((c) => (isRec(c) && Number.isInteger(c.index) && isRec(c.child) && ['load', 'eleLoad', 'sp', 'floorLoad', 'lineLoad', 'diaphragmLoad'].includes(String(c.child.kind)) && isRec(c.child.args) ? { index: c.index as number, child: c.child as unknown as LoadAssignment } : skip('bad shell load entry')))
     for (const { index, child } of items.sort((x, y) => x.index - y.index)) children.splice(Math.max(0, Math.min(index, children.length)), 0, child)
     b.model = { ...b.model, patterns: new Map(b.model.patterns).set(pattern.id, { ...pattern, children }) }
     return

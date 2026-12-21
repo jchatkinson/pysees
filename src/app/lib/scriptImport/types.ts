@@ -12,7 +12,7 @@ export interface ImportDiagnostic { severity: 'error' | 'warning' | 'info'; mess
 export interface ParseResult { calls: ParsedCall[]; diagnostics: ImportDiagnostic[] }
 
 export interface ImportResult {
-  language: 'tcl' | 'py' | 'perform3d'
+  language: 'tcl' | 'py' | 'perform3d' | 'etabs'
   ndm: 2 | 3
   ndf: number
   writes: ModelWrite[]
@@ -25,6 +25,13 @@ export interface ImportResult {
   units?: import('@/app/lib/units/units').BaseUnits
   /** Analysis blocks the source defines (a Perform-3D gravity case and modes). */
   analysisCommands?: import('@/app/types/analysisCommands').AnalysisCommand[]
+  /** Layout, mass source and combinations the source defines (an ETABS model). */
+  gridlines?: import('@/app/types/gridlines').GridlineEntity[]
+  levels?: import('@/app/types/levels').LevelEntity[]
+  massSource?: import('@/app/types/model').MassSource
+  comboSet?: import('@/app/types/combos').ComboSet
+  /** The program and version that wrote the source (an ETABS model). */
+  source?: { program: string; version: string }
   /** Set when the file is a saved PySees project: opening restores all of it, not just the model. */
   project?: ProjectDocument
 }

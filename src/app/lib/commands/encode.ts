@@ -1,3 +1,4 @@
+import { resolvedNodal } from '@/app/lib/lineLoads'
 import type { ElementEntity, LoadAssignment, Model, PatternEntity } from '@/app/types/model'
 import type { SchemaContext } from '@/app/types/schema'
 import { getSchemaForFn } from '@/app/lib/commandSchemas'
@@ -128,6 +129,7 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
   const enclosed: Call[] = []
   // The executable calls of a load (pressure and DKGT self-weight are in `expanded`).
   const plain = (child: PatternEntity['children'][number]): Call[] => {
+    if (child.kind === 'lineLoad' || child.kind === 'diaphragmLoad') return resolvedLoadCalls(child, ctx.ndf)
     if (child.kind === 'floorLoad' || (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'wall')) return model ? (child.kind === 'floorLoad' ? floorLoadCalls(model, child, ctx) : wallLoadNodal(model, child)) : []
     if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'pressure') return []
     if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'selfWeight') {
@@ -144,6 +146,12 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
     // nodes; a project keeps the authored load in the generated block.
     if (child.kind === 'floorLoad' || (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'wall')) {
       const nodal = model ? (child.kind === 'floorLoad' ? floorLoadCalls(model, child, ctx) : wallLoadNodal(model, child)) : []
+      if (annotate) { authoredShell.push({ index, child }); enclosed.push(...nodal); return [] }
+      return nodal
+    }
+    // A line load or story load (PySees-only) is written as its nodal loads on the analysis model; a project keeps the authored load.
+    if (child.kind === 'lineLoad' || child.kind === 'diaphragmLoad') {
+      const nodal = resolvedLoadCalls(child, ctx.ndf)
       if (annotate) { authoredShell.push({ index, child }); enclosed.push(...nodal); return [] }
       return nodal
     }
@@ -174,6 +182,11 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
     else call.comment = pattern.name.replace(/[\r\n]+/g, ' ')
   }
   return call
+}
+
+/** A resolved `lineLoad` / `diaphragmLoad` (`args.nodal`) as `load` commands; unresolved (the authored model) it has none. */
+function resolvedLoadCalls(child: LoadAssignment, ndf: number): Call[] {
+  return resolvedNodal(child).filter((r) => r.slice(1, ndf + 1).some(Boolean)).map(([n, ...v]) => ({ fn: 'load', args: [n, ...v.slice(0, ndf)] }))
 }
 
 /** A joist floor's area load as `beamUniform` loads on its joists (`withJoistElements`: each group's load per unit pressure × the pressure). */
@@ -225,7 +238,11 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
       if (annotate) call.comment = 'Stiffness modifiers are kept in the project annotation; OpenSees would read this section unmodified.'
       else call.comment = folded?.args ? 'Stiffness modifiers written as E and Ep_modifier.' : `WARNING: this section has stiffness modifiers that OpenSees cannot represent (${folded?.reason}); it is written unmodified.`
     }
-    if (annotate && (sec.template || modifiers)) call.before = [directive('entity', { kind: 'section', id: sec.id, ...(sec.template ? { template: sec.template } : {}), ...(modifiers ? { modifiers } : {}) })]
+    const authored = annotate?.authored.sections.get(sec.id)
+    // In a generated block (the mass source changed it) the block's header holds the authored section, modifiers and template included: a
+    // directive may not stand inside the block.
+    const inGenerated = !!(annotate && authored && massRho !== undefined)
+    if (annotate && !inGenerated && (sec.template || modifiers)) call.before = [directive('entity', { kind: 'section', id: sec.id, ...(sec.template ? { template: sec.template } : {}), ...(modifiers ? { modifiers } : {}) })]
     if (sec.children.length) {
       call.body = sec.children.map((c) => {
         const keys = CHILD_SHAPES[childShapeKey(c.kind, c.subType)] ?? Object.keys(c.args)
@@ -234,8 +251,7 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
       })
     }
     if (massRho !== undefined) call.comment = [call.comment, `rho ${massRho} for the mass (mass source); its shells' self-weight is written as nodal loads.`].filter(Boolean).join(' ')
-    const authored = annotate?.authored.sections.get(sec.id)
-    if (annotate && authored && massRho !== undefined) calls.push(...generated({ kind: 'beamMass', sectionId: sec.id, writes: [{ kind: 'section', entity: authored }] }, [call]))
+    if (inGenerated) calls.push(...generated({ kind: 'beamMass', sectionId: sec.id, writes: [{ kind: 'section', entity: authored }] }, [call]))
     else calls.push(call)
   }
   for (const gt of byId(model.geomTransfs)) {

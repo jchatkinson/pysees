@@ -12,6 +12,7 @@ import { joistLabels, withJoistFloors } from '@/app/lib/joistFloors'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { pathSeries } from '@/app/lib/groundMotion'
 import { eleLoadKind, wallLoadSpec } from '@/app/lib/shells'
+import { resolvedNodal } from '@/app/lib/lineLoads'
 import { diaphragmArgs, isDiaphragm } from '@/app/lib/diaphragms'
 import { isFloorAreaLoad, isJoistFloor } from '@/app/lib/floors'
 import { isShell } from '@/app/lib/commands/tables'
@@ -497,18 +498,20 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     const pIdx = patternIndex.get(id)!
     for (const child of pattern.children) {
       if (child.kind === 'sp') diagnostics.push({ severity: 'warning', message: `Pattern ${id}: imposed displacements (sp) are not supported by Carapace and were skipped`, commandIndex: -1 })
-      if (child.kind !== 'load') continue
-      const a = child.args as { nodeTag: number; values: number[] }
-      const nIdx = resolveNode(a.nodeTag, `Load in pattern ${id}`)
-      a.values.forEach((v, dof) => {
-        if (!v || dof >= ndf) return
-        const stage = claimedStage.get(id) ?? dcStageByNodeDof.get(`${a.nodeTag}:${dof}`) ?? firstStaticWire
-        nodalLoads.pattern.push(pIdx)
-        nodalLoads.node.push(nIdx)
-        nodalLoads.dof.push(dof)
-        nodalLoads.value.push(v)
-        nodalLoads.stage.push(stage)
-      })
+      // A line load or story load is its resolved nodal loads (`withLineLoads`, `withDiaphragmLoads`).
+      const loads = child.kind === 'load' ? [child.args as { nodeTag: number; values: number[] }] : resolvedNodal(child).map(([nodeTag, ...values]) => ({ nodeTag, values }))
+      for (const a of loads) {
+        const nIdx = resolveNode(a.nodeTag, `Load in pattern ${id}`)
+        a.values.forEach((v, dof) => {
+          if (!v || dof >= ndf) return
+          const stage = claimedStage.get(id) ?? dcStageByNodeDof.get(`${a.nodeTag}:${dof}`) ?? firstStaticWire
+          nodalLoads.pattern.push(pIdx)
+          nodalLoads.node.push(nIdx)
+          nodalLoads.dof.push(dof)
+          nodalLoads.value.push(v)
+          nodalLoads.stage.push(stage)
+        })
+      }
     }
   }
 

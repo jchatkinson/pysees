@@ -867,7 +867,7 @@ function InitDialog() {
           </>
         )}
       </DialogContent>
-      <input ref={fileInput} type="file" accept=".py,.tcl,.txt" multiple className="hidden" onChange={(e) => { void pickFile([...(e.target.files ?? [])]); e.target.value = '' }} />
+      <input ref={fileInput} type="file" accept=".py,.tcl,.txt,.e2k" multiple className="hidden" onChange={(e) => { void pickFile([...(e.target.files ?? [])]); e.target.value = '' }} />
     </Dialog>
   )
 }

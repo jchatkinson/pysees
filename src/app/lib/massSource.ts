@@ -4,6 +4,7 @@ import { eleLoadKind, shellNodalAreas } from '@/app/lib/shells'
 import { memberFrame } from '@/app/lib/memberFrame'
 import { flexibleEnds, memberEndsOf } from '@/app/lib/memberEnds'
 import { isShell } from '@/app/lib/commands/tables'
+import { resolvedNodal } from '@/app/lib/lineLoads'
 
 type Vec3 = [number, number, number]
 
@@ -38,6 +39,7 @@ export function massFromLoads(model: Model, source: MassSource): MassFromLoads {
         if (v) add(Number(c.args.nodeTag), -v)
         continue
       }
+      if (c.kind === 'lineLoad' || c.kind === 'diaphragmLoad') { for (const [n, ...v] of resolvedNodal(c)) if (v[up]) add(n, -v[up]); continue }
       if (c.kind !== 'eleLoad') { if (c.kind === 'floorLoad') skipped.add('floor loads'); continue }
       const kind = eleLoadKind(c.args), tags = Array.isArray(c.args.eleTags) ? c.args.eleTags.map(Number) : []
       if (kind === 'wall') { skipped.add('stud-wall loads'); continue }

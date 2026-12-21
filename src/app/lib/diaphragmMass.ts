@@ -24,7 +24,10 @@ function move(model: Model): { model: Model; problems: MeshProblem[] } {
   const used = new Map<number, number>()
   for (const c of model.mpConstraints.values()) for (const id of nodesOf(c.args)) used.set(id, (used.get(id) ?? 0) + 1)
   const masses = new Map(model.masses), nodes = new Map(model.nodes), fixes = new Map(model.fixes), constraints = new Map(model.mpConstraints)
-  let nextNode = Math.max(model.nextIds.node, ...model.nodes.keys()) + 1, changed = false
+  // A loop, not Math.max(...keys): a large mesh has more node ids than a call takes arguments.
+  let nextNode = model.nextIds.node, changed = false
+  for (const id of model.nodes.keys()) if (id > nextNode) nextNode = id
+  nextNode++ // as Math.max(nextIds.node, ...ids) + 1
   for (const c of model.mpConstraints.values()) {
     if (c.kind !== 'rigidDiaphragm') continue
     const perp = Number(c.args.perpDirn) - 1

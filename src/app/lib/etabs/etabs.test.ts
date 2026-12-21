@@ -1,0 +1,297 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { tokenize, parseE2k, isE2k } from '@/app/lib/etabs/parse'
+import { frameAxes } from '@/app/lib/etabs/build'
+import { importE2k } from '@/app/lib/etabs'
+import { tributaryLineLoads, lineLoadIntegral } from '@/app/lib/etabs/tributary'
+import { initProject } from '@/app/lib/ops/project'
+import { initParamsOf } from '@/app/lib/project/open'
+import { withAnalysisModel } from '@/app/lib/analysisModel'
+import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
+import { exportScript } from '@/app/lib/exportScript'
+import { captureProject } from '@/app/lib/project/types'
+import { serializeProject } from '@/app/lib/project/serialize'
+import { parseProject } from '@/app/lib/project/parse'
+import { DEFAULT_PLOT_VIEW } from '@/app/types/plotView'
+import { DEFAULT_RESULTS_VIEW } from '@/app/types/resultsView'
+import type { Model } from '@/app/types/model'
+
+/**
+ * A two-story box, 240 × 240 in, kip-in: walls on lines 1 and 2 (along X), a floor with a rigid diaphragm at each story, a beam on line B
+ * pinned at its ends and hung from the floor (cardinal point 8), story user loads, a two-way area load, a mass source from loads, modal,
+ * static and response spectrum cases, a linear combination and an envelope. `oneWay` makes the floor one-way: walls on lines A and B
+ * (along Y) instead, which the span (X) reaches.
+ */
+function fixture(opts: { oneWay?: boolean } = {}) {
+  const walls = opts.oneWay ? [['W1', '1', '4'], ['W2', '2', '3']] : [['W1', '1', '2'], ['W2', '4', '3']]
+  return `$ File fixture.e2k saved 2026-12-21
+$ PROGRAM INFORMATION
+  PROGRAM  "ETABS"  VERSION "23.2.0"
+$ CONTROLS
+  UNITS  "KIP"  "IN"  "F"
+  PREFERENCE  MERGETOL 0.01
+$ STORIES - IN SEQUENCE FROM TOP
+  STORY "Story2"  HEIGHT 120 SIMILARTO "Story1"
+  STORY "Story1"  HEIGHT 120 MASTERSTORY "Yes"
+  STORY "Base"  ELEV 0
+$ GRIDS
+  GRIDSYSTEM "G1"  TYPE "CARTESIAN"  BUBBLESIZE 60
+  GRID "G1"  LABEL "A"  DIR "X"  COORD 0 VISIBLE "Yes"  BUBBLELOC "End"
+  GRID "G1"  LABEL "B"  DIR "X"  COORD 240 VISIBLE "Yes"  BUBBLELOC "End"
+  GRID "G1"  LABEL "1"  DIR "Y"  COORD 0 VISIBLE "Yes"  BUBBLELOC "Start"
+  GRID "G1"  LABEL "2"  DIR "Y"  COORD 240 VISIBLE "Yes"  BUBBLELOC "Start"
+$ DIAPHRAGM NAMES
+  DIAPHRAGM "D1"    TYPE RIGID
+$ MATERIAL PROPERTIES
+  MATERIAL  "C30"    TYPE "Concrete"    WEIGHTPERVOLUME 8.68e-05
+  MATERIAL  "C30"    SYMTYPE "Isotropic"  E 4000  U 0.2  A 5.5E-06
+  MATERIAL  "C30"    FC 4
+$ FRAME SECTIONS
+  FRAMESECTION  "B12x24"  MATERIAL "C30"  SHAPE "Concrete Rectangular"  D 24 B 12
+$ SLAB PROPERTIES
+  SHELLPROP  "Slab8"  PROPTYPE  "Slab"  MATERIAL "C30"  MODELINGTYPE "ShellThin"  SLABTYPE "Slab"  SLABTHICKNESS 8${opts.oneWay ? ' ONEWAYLOADDIST "Yes"' : ''}
+$ WALL PROPERTIES
+  SHELLPROP  "Wall ""10"""  PROPTYPE  "Wall"  MATERIAL "C30"  MODELINGTYPE "ShellThin"  WALLTHICKNESS 10
+$ POINT COORDINATES
+  POINT "1"  0 0
+  POINT "2"  240 0
+  POINT "3"  240 240
+  POINT "4"  0 240
+$ LINE CONNECTIVITIES
+  LINE  "B1"  BEAM  "2"  "3"  0
+$ AREA CONNECTIVITIES
+${walls.map(([n, a, b]) => `  AREA "${n}"  PANEL  4  "${a}"  "${b}"  "${b}"  "${a}"  1  1  0  0`).join('\n')}
+  AREA "F1"  FLOOR  4  "1"  "2"  "3"  "4"  0  0  0  0
+$ POINT ASSIGNS
+${['1', '2', '3', '4'].map((p) => `  POINTASSIGN  "${p}"  "Base"  RESTRAINT "UX UY UZ RX RY RZ"`).join('\n')}
+$ LINE ASSIGNS
+${['Story2', 'Story1'].map((s) => `  LINEASSIGN  "B1"  "${s}"  SECTION "B12x24"  RELEASE "TI M3I M3J"CARDINALPT 8  MAXSTASPC 24 AUTOMESH "YES"`).join('\n')}
+$ AREA ASSIGNS
+${['Story2', 'Story1'].flatMap((s) => [
+  ...walls.map(([n]) => `  AREAASSIGN  "${n}"  "${s}"  SECTION "Wall ""10"""  PROPMODF11 0.5 PROPMODF22 0.5 PIER  "P${n}"  OBJMESHTYPE "AUTOMESH"  ADDRESTRAINT "Yes"`),
+  `  AREAASSIGN  "F1"  "${s}"  SECTION "Slab8"  DIAPH  "D1"  OBJMESHTYPE "DEFAULT"`,
+]).join('\n')}
+$ FUNCTIONS
+  FUNCTION "Spec"  FUNCTYPE "SPECTRUM"  DAMPRATIO 0.05  SPECTYPE "USER"
+  FUNCTION "Spec"  TIMEVAL "0  1  0.5  1  1  0.5  4  0.1"
+$ LOAD PATTERNS
+  LOADPATTERN "Dead"  TYPE  "Dead"  SELFWEIGHT  1
+  LOADPATTERN "Live"  TYPE  "Live"  SELFWEIGHT  0
+  LOADPATTERN "EQX"  TYPE  "Seismic"  SELFWEIGHT  0
+  SEISMIC "EQX"  "User Loads"
+  SEISMIC "EQX"  USERLOAD   SET 1  "Story2"  "D1"  FX 20
+  SEISMIC "EQX"  USERLOAD   SET 1  "Story1"  "D1"  FX 10  MZ 100
+$ SHELL OBJECT LOADS
+${['Story2', 'Story1'].map((s) => `  AREALOAD  "F1"  "${s}"  TYPE "UNIFF"  DIR "GRAV"  LC "Live"  FVAL 0.0005`).join('\n')}
+$ ANALYSIS OPTIONS
+  AUTOMESHOPTIONS  MESHTYPE  "RECTANGULAR"  FLOORMESHMAXSIZE  60 WALLMESHMAXSIZE  60
+$ MASS SOURCE
+  MASSSOURCE  "MsSrc1"    INCLUDEELEMENTS "No"    INCLUDEADDEDMASS "No"    INCLUDELOADS "Yes"    INCLUDELATERALMASS "Yes"    INCLUDEVERTICALMASS "No"    LUMPATSTORIES "Yes"    ISDEFAULT "Yes"
+  MASSSOURCELOAD  "MsSrc1"  "Dead"  1
+$ LOAD CASES
+  LOADCASE "Modal"  TYPE  "Modal - Eigen"  INITCOND  "PRESET"
+  LOADCASE "Modal"  MAXMODES  6 MINMODES  1
+  LOADCASE "Dead"  TYPE  "Linear Static"  INITCOND  "PRESET"
+  LOADCASE "Dead"  LOADPAT  "Dead"  SF  1
+  LOADCASE "Live"  TYPE  "Linear Static"  INITCOND  "PRESET"
+  LOADCASE "Live"  LOADPAT  "Live"  SF  1
+  LOADCASE "EQX"  TYPE  "Linear Static"  INITCOND  "PRESET"
+  LOADCASE "EQX"  LOADPAT  "EQX"  SF  1
+  LOADCASE "RSX"  TYPE  "Response Spectrum"  MODALCASE  "Modal"
+  LOADCASE "RSX"  ACCEL  "U1"  FUNC  "Spec"  SF  386.09
+  LOADCASE "RSX"  MODALDAMPTYPE  "Constant"  CONSTDAMP  0.05
+  LOADCASE "RSX"  ECCENRATIOTYPICAL  0.05
+$ LOAD COMBINATIONS
+  COMBO "ULS"  TYPE "Linear Add"
+  COMBO "ULS"  LOADCASE "Dead"  SF 1.25
+  COMBO "ULS"  LOADCASE "Live"  SF 1.5
+  COMBO "ULS+E"  TYPE "Linear Add"
+  COMBO "ULS+E"  LOADCOMBO "ULS"  SF 1
+  COMBO "ULS+E"  LOADCASE "EQX"  SF 1
+  COMBO "ENV"  TYPE "Envelope"
+  COMBO "ENV"  LOADCOMBO "ULS"  SF 1
+  COMBO "ENV"  LOADCOMBO "ULS+E"  SF 1
+  COMBO "ABS"  TYPE "Absolute Add"
+  COMBO "ABS"  LOADCASE "EQX"  SF 1
+$ STEEL DESIGN PREFERENCES
+  STEELPREFERENCE  CODE "AISC 360-10"
+$ END OF MODEL FILE
+`
+}
+
+const project = (text: string) => { const r = importE2k(text); return { r, p: initProject(initParamsOf(r)) } }
+const zOf = (m: Model, nodes: number[]) => nodes.map((n) => m.nodes.get(n)!.coords[2])
+const close = (a: number, b: number, tol = 1e-9) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(b)))
+
+describe('e2k reader', () => {
+  it('tokenizes quoted names with doubled quotes and a quote glued to the next key', () => {
+    expect(tokenize('SHELLPROP  "PC Wall 10"""  PROPTYPE  "Wall"').toks).toEqual(['SHELLPROP', 'PC Wall 10"', 'PROPTYPE', 'Wall'])
+    const t = tokenize('LINEASSIGN  "C3"  "L37"  RELEASE "PINNED"CARDINALPT 5')
+    expect(t.toks).toEqual(['LINEASSIGN', 'C3', 'L37', 'RELEASE', 'PINNED', 'CARDINALPT', '5'])
+    expect(t.quoted).toEqual([false, true, true, false, true, false, false])
+  })
+
+  it('reads the tables and recognises the file', () => {
+    const text = fixture()
+    expect(isE2k(text)).toBe(true)
+    expect(isE2k('model basic -ndm 3')).toBe(false)
+    const m = parseE2k(text)
+    expect(m.units).toEqual({ force: 'KIP', length: 'IN' })
+    expect(m.stories.map((s) => s.name)).toEqual(['Story2', 'Story1', 'Base'])
+    expect(m.areas.get('W1')).toMatchObject({ kind: 'PANEL', points: ['1', '2', '2', '1'], below: [1, 1, 0, 0] })
+    expect(m.userLoads).toEqual([
+      expect.objectContaining({ pattern: 'EQX', story: 'Story2', diaphragm: 'D1', fx: 20 }),
+      expect.objectContaining({ pattern: 'EQX', story: 'Story1', diaphragm: 'D1', fx: 10, mz: 100 }),
+    ])
+    expect(m.functions.get('Spec')?.values).toEqual([[0, 1], [0.5, 1], [1, 0.5], [4, 0.1]])
+    expect(m.combos.find((c) => c.name === 'ULS+E')?.items).toEqual([{ name: 'ULS', isCombo: true, sf: 1 }, { name: 'EQX', isCombo: false, sf: 1 }])
+    expect(m.diagnostics.some((d) => /DESIGN PREFERENCES/.test(d.message))).toBe(false) // design settings are skipped silently
+  })
+
+  it('takes a member\'s local axes as ETABS does', () => {
+    expect(frameAxes([0, 0, 0], [0, 0, 10])).toEqual({ e1: [0, 0, 1], e2: [1, 0, 0], e3: [0, 1, 0] }) // column: 2 along +X
+    const beam = frameAxes([0, 0, 0], [10, 0, 0])
+    expect(beam.e2).toEqual([0, 0, 1]) // beam: 2 up
+    const turned = frameAxes([0, 0, 0], [10, 0, 0], 90)
+    turned.e2.forEach((v, k) => close(v, beam.e3[k]))
+  })
+})
+
+describe('e2k import', () => {
+  it('builds levels, grids, walls, floors with their diaphragm, and members', () => {
+    const { r, p } = project(fixture())
+    expect(r.units).toEqual({ force: 'kip', length: 'in', time: 's' })
+    expect(r.levels?.map((l) => [l.label, l.height])).toEqual([['Base', 0], ['Story1', 120], ['Story2', 120]])
+    expect(r.gridlines?.map((g) => g.label)).toEqual(['A', 'B', '1', '2'])
+    const m = p.model
+    const areas = [...m.elements.values()].filter((e) => e.eleType === 'area')
+    const floors = areas.filter((e) => new Set(zOf(m, e.nodes)).size === 1), walls = areas.filter((e) => new Set(zOf(m, e.nodes)).size > 1)
+    expect([floors.length, walls.length]).toEqual([2, 4])
+    expect(floors.every((f) => f.args.diaphragm === 'D1')).toBe(true)
+    expect(walls.map((w) => w.args.label).sort()).toEqual(['PW1', 'PW1', 'PW2', 'PW2'])
+    // Walls on the base: the bottom edge is supported along its length; the shell modifiers ride on the section.
+    expect(walls.filter((w) => Math.min(...zOf(m, w.nodes)) === 0).every((w) => (w.args.edgeSupports as unknown[])?.length === 1)).toBe(true)
+    expect(m.sections.get(Number(walls[0].args.secTag))?.args).toMatchObject({ eMod: 4000, nu: 0.2, h: 10, modifiers: { f11: 0.5, f22: 0.5 } })
+    // The beam: pinned about local 3 (its strong axis, OpenSees z), its axis 12 in below the floor (cardinal point 8, top centre).
+    const beams = [...m.elements.values()].filter((e) => e.eleType === 'ElasticBeamColumn')
+    expect(beams).toHaveLength(2)
+    expect(beams[0].args).toMatchObject({ A: 288, Iz: (12 * 24 ** 3) / 12, Iy: (24 * 12 ** 3) / 12, releasez: 3 })
+    expect(beams[0].args.releasey).toBeUndefined()
+    expect(m.geomTransfs.get(Number(beams[0].args.transfTag))?.args).toMatchObject({ dI: [0, 0, -12], dJ: [0, 0, -12] })
+    expect(r.diagnostics.some((d) => /releases other than moments \(TI\)/.test(d.message))).toBe(true)
+    expect([...m.fixes.values()]).toHaveLength(4)
+  })
+
+  it('imports loads, the mass source, the cases and the combinations', () => {
+    const { r, p } = project(fixture())
+    const m = p.model
+    const pat = (name: string) => [...m.patterns.values()].find((x) => x.name === name)!
+    expect(pat('Dead').children.some((c) => c.kind === 'eleLoad' && c.args.loadType === 'Shell self-weight')).toBe(true)
+    expect(pat('Live').children.filter((c) => c.kind === 'eleLoad' && c.args.pressure === -0.0005)).toHaveLength(2)
+    expect(pat('EQX').children.map((c) => [c.kind, c.args.fx, c.args.mz])).toEqual([['diaphragmLoad', 20, 0], ['diaphragmLoad', 10, 100]])
+    expect(m.massSource).toEqual({ patterns: [{ id: pat('Dead').id, factor: 1 }], g: 386.088582677, lateralOnly: true })
+    const blocks = p.analysis.commands.map((c) => (c.type === 'ANALYSIS_BLOCK' ? c.blockId : c.type))
+    expect(blocks).toEqual(['whole-model-recorder', 'run-eigen-analysis', 'run-gravity-analysis', 'run-gravity-analysis', 'run-gravity-analysis', 'run-response-spectrum'])
+    expect(p.analysis.commands[5]).toMatchObject({ params: { direction: 'X', modes: 6, scale: 386.09, damping: 0.05 } })
+    expect(m.timeSeries.get(2)?.args).toMatchObject({ type: 'Path', time: [0, 0.5, 1, 4], values: [1, 1, 0.5, 0.1], '-useLast': true })
+    expect(p.report.comboSet.combos.map((c) => [c.name, c.factors])).toEqual([
+      ['ULS', { 'static-load': 1.25, 'static-load-2': 1.5 }], ['ULS+E', { 'static-load': 1.25, 'static-load-2': 1.5, 'static-load-3': 1 }],
+    ])
+    expect(p.report.comboSet.envelopes).toEqual([{ id: 3, name: 'ENV', combos: [1, 2] }])
+    expect(p.report.comboSet.caseTypes).toMatchObject({ 'static-load': 'D', 'static-load-2': 'L', 'static-load-3': 'E', 'response-spectrum': 'E' })
+    const warned = r.diagnostics.map((d) => d.message).join('\n')
+    expect(warned).toMatch(/accidental eccentricity/)
+    expect(warned).toMatch(/"ABS" \(Absolute Add\) is not imported/)
+  })
+
+  it('makes one rigid diaphragm per floor over its mesh, with the story loads at its centre of mass', () => {
+    const { p } = project(fixture())
+    const a = withAnalysisModel(p.model).model
+    const diaphragms = [...a.mpConstraints.values()].filter((c) => c.kind === 'rigidDiaphragm')
+    expect(diaphragms).toHaveLength(2)
+    for (const d of diaphragms) {
+      const r = Number(d.args.rNodeTag), held = d.args.cNodeTags as number[]
+      const z = a.nodes.get(r)!.coords[2]
+      // Every node of the floor's mesh is held (more than its four corners), all at the floor's elevation.
+      expect(held.length).toBeGreaterThan(4)
+      expect(held.every((n) => a.nodes.get(n)!.coords[2] === z)).toBe(true)
+      // The retained node is at the centre of mass: on the box's axis of symmetry (y = 120), drawn toward the beam on line B (x = 240).
+      close(a.nodes.get(r)!.coords[1], 120, 1e-6)
+      expect(a.nodes.get(r)!.coords[0]).toBeGreaterThan(121)
+      expect(a.masses.get(r)?.values[0]).toBeGreaterThan(0)
+    }
+    const eqx = [...a.patterns.values()].find((x) => x.name === 'EQX')!
+    const nodal = eqx.children.flatMap((c) => c.args.nodal as number[][])
+    expect(nodal.map((q) => q[1]).sort()).toEqual([10, 20])
+    expect(nodal.every((q) => diaphragms.some((d) => Number(d.args.rNodeTag) === q[0]))).toBe(true)
+    const c = compileInputV1(p.model, p.analysis)
+    expect(c.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    expect(c.input).toBeTruthy()
+  })
+
+  it('sends a one-way floor\'s area load to the supports across its span, conserving it', () => {
+    const { r, p } = project(fixture({ oneWay: true }))
+    const live = [...p.model.patterns.values()].find((x) => x.name === 'Live')!
+    expect(live.children.every((c) => c.kind === 'lineLoad')).toBe(true)
+    expect(r.diagnostics.some((d) => /found no|finds no/.test(d.message))).toBe(false)
+    const a = withAnalysisModel(p.model).model
+    const resolved = [...a.patterns.values()].find((x) => x.name === 'Live')!.children.flatMap((c) => c.args.nodal as number[][])
+    // 0.0005 ksi over 240 × 240 at two stories, all downward, half on each wall line (x = 0 and x = 240).
+    close(resolved.reduce((s, q) => s + q[3], 0), -0.0005 * 240 * 240 * 2, 1e-9)
+    const onLine = (x: number) => resolved.filter((q) => Math.abs(a.nodes.get(q[0])!.coords[0] - x) < 1e-6).reduce((s, q) => s + q[3], 0)
+    close(onLine(0), -0.0005 * 240 * 240, 1e-9)
+    close(onLine(240), -0.0005 * 240 * 240, 1e-9)
+    // The export writes them as nodal loads and keeps the authored line load in the saved project.
+    expect(exportScript(p.model, p.analysis, 'py')).toMatch(/ops\.load\(/)
+  })
+
+  it('keeps line and story loads through save and open', () => {
+    const { p } = project(fixture({ oneWay: true }))
+    const doc = captureProject({
+      model: p.model, analysisHistory: p.analysis, gridlines: p.layout.gridlines, levels: p.layout.levels, nextGridlineId: p.layout.nextGridlineId, nextLevelId: p.layout.nextLevelId,
+      savedPlots: [], nextSavedPlotId: 1, activeSavedPlotId: null, viewSettings: { showGrid: true }, unitPrefs: {}, hiddenLoadPatterns: [], resultsView: DEFAULT_RESULTS_VIEW, plotView: DEFAULT_PLOT_VIEW, comboSet: p.report.comboSet,
+    })
+    const back = parseProject(serializeProject(doc))
+    expect(back.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    const children = (m: Model) => [...m.patterns.values()].map((x) => x.children)
+    expect(children(back.project!.model)).toEqual(children(p.model))
+    expect(back.project!.model.elements.get(3)?.args).toEqual(p.model.elements.get(3)?.args) // area args (diaphragm) survive
+  })
+})
+
+describe('one-way distribution', () => {
+  const rect = { outline: [[0, 0], [10, 0], [10, 4], [0, 4]] as [number, number][], openings: [], z: 0, span: [1, 0] as [number, number] }
+  const at = (x: number): { a: [number, number, number]; b: [number, number, number] } => ({ a: [x, 0, 0], b: [x, 4, 0] })
+  const total = (w: [number, number][]) => lineLoadIntegral(w, -Infinity, Infinity)
+
+  it('splits a strip between two supports and gives an overhang to its support', () => {
+    const r = tributaryLineLoads(rect, [at(2), at(10)], 0, 0.1)
+    expect(r.lost).toBe(0)
+    close(r.total, 40)
+    close(total(r.segments[0].w), 4 * (2 + 4)) // overhang 2 + half of 8, over the 4 m width
+    close(total(r.segments[1].w), 4 * 4)
+  })
+
+  it('loses what reaches no support, and a support along the span takes nothing', () => {
+    const r = tributaryLineLoads(rect, [{ a: [0, 0, 0], b: [10, 0, 0] }], 0, 0.1)
+    expect(r.segments).toEqual([])
+    close(r.lost, 40)
+  })
+
+  it('integrates a piecewise linear load with a shape function exactly', () => {
+    const w: [number, number][] = [[0, 2], [4, 2], [4, 1], [6, 1]]
+    close(lineLoadIntegral(w, -Infinity, Infinity), 10)
+    close(lineLoadIntegral(w, 0, 4, (s) => s / 4), 4)
+  })
+})
+
+// Real models (not committed): E2K_SAMPLES=<folder> imports every .e2k there and requires no errors other than data the file lacks.
+describe.runIf(!!process.env.E2K_SAMPLES)('e2k samples', () => {
+  const dir = process.env.E2K_SAMPLES ?? ''
+  const files = dir ? readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.e2k')) : []
+  it.each(files)('%s imports', (f) => {
+    const r = importE2k(readFileSync(`${dir}/${f}`, 'latin1'), { aisc: JSON.parse(readFileSync('public/sections.v16.json', 'utf8')) })
+    const errors = r.diagnostics.filter((d) => d.severity === 'error' && !/no frame or area objects|missing dimensions/.test(d.message))
+    expect(errors).toEqual([])
+  })
+})
