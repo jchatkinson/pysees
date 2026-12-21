@@ -236,7 +236,7 @@ const COMMAND_TABLE = {
     enabled: (s) => s.nativeReady && s.analysisHistory.commands.length > 0 && s.carapaceRun.status !== 'running' && s.carapaceRun.status !== 'compiling',
     run: (s) => { askRunNotifications(); void s.runNative() },
   },
-  runOptions: { id: 'runOptions', label: 'Options', icon: SlidersHorizontal, tip: 'Run options: precision, steps kept, native threads; the size of the results', enabled: hasModel, run: (s) => s.setRunOptionsOpen(true) },
+  runOptions: { id: 'runOptions', label: 'Options', icon: SlidersHorizontal, tip: 'Run options: precision, steps kept, native threads, convergence diagnostics; the size of the results', enabled: hasModel, run: (s) => s.setRunOptionsOpen(true) },
   runs: { id: 'runs', label: 'Runs', icon: FolderClock, tip: 'Stored runs: show one, open the project it was made from, delete, or open a results folder', run: (s) => s.setRunsDialogOpen(true) },
   clearResults: { id: 'clearResults', label: 'Clear', icon: Eraser, tip: 'Delete the stored results', hotkey: ['shift+f5'], enabled: (s) => hasRun(s) || s.carapaceRun.status !== 'idle', run: (s) => s.clearResults() },
   resultNone: resultType('none', 'None', CircleOff, 'Show no results', '0'),

@@ -1,7 +1,7 @@
 import type { CarapaceInputV1 } from '@/app/types/carapaceInputV1'
 import { stagePlan } from './runProgress'
 
-/** How a run is made (Results › Run options), saved with the project's display settings. */
+/** How a run is made (Results › Options), saved with the project's display settings. */
 export interface RunOptions {
   /** Stored value precision: f32 halves the results; pseudo-time, summaries and case changes stay f64 either way. */
   precision: 'f32' | 'f64'

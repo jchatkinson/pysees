@@ -2,7 +2,7 @@
 title: Earthquake analysis
 description: Transient analysis under ground motion, with Rayleigh damping.
 order: 5
-keywords: earthquake transient ground motion newmark damping rayleigh time history
+keywords: earthquake transient ground motion newmark damping rayleigh time history recovery failed step halving fallback
 ---
 
 **Run Earthquake Analysis** is a Newmark transient analysis (average acceleration, γ = 0.5, β = 0.25) under UniformExcitation patterns. Results are **relative to the moving ground**.
@@ -24,6 +24,30 @@ keywords: earthquake transient ground motion newmark damping rayleigh time histo
 | Steps | 1000 | Number of steps |
 | Damping | — | See below |
 | Convergence | — | See [Convergence settings](/docs/analysis/convergence) |
+| Recover failed steps | Yes | See below |
+| Max halvings | 8 | The smallest piece is dt / 2<sup>n</sup> (at most 20) |
+| Max failed attempts per step | 60 | A step that fails this many attempts stops the analysis |
+
+## Recovering failed steps
+
+With **Recover failed steps** on, a step that fails to converge doesn't stop the analysis. PySees:
+
+1. Retries the step at the same dt with Newton, Krylov–Newton and Newton with a line search, skipping the block's own algorithm.
+2. If all of those fail, takes the step in pieces. A piece that fails is halved, down to dt / 2<sup>Max halvings</sup>, and the
+   algorithms above are tried again at each size. After two pieces in a row converge, the piece size doubles.
+3. Keeps the piece size that worked for the following steps, which grow back to whole steps once pieces keep converging.
+   A hard stretch of a record is not re-solved from dt at every step.
+
+The test and tolerance stay the block's own, so "converged" means the same thing for every step. **Max failed attempts per
+step** stops a step that cannot be saved, so it fails in minutes rather than hours.
+
+The progress card shows a step being recovered as it happens, and [Results › Convergence](/docs/results/convergence) shows
+afterwards which steps needed it, why, and what it cost. The exported OpenSees script contains the same recovery loop.
+
+> [!TIP]
+> Recovery cannot help a local mechanism among massless nodes (for example a joint whose hinges have all gone flat): smaller
+> steps don't add stiffness where there is no mass. The [pre-flight warnings](/docs/results/convergence#pre-flight-warnings)
+> point at such places before the run.
 
 ## Rayleigh damping
 

@@ -241,6 +241,29 @@ export interface MemberSplit {
 }
 
 /**
+ * A node DOF that moved most on a failed attempt (`high`): its largest correction and largest (scaled) residual.
+ */
+export interface HotDofDetail {
+    /**
+     * Row of the `nodes` table.
+     */
+    node: number;
+    dof: number;
+    du: number;
+    residual: number;
+}
+
+/**
+ * A node that joins the model at stage `stage` (an `installStaged` stage), and the node it is coincident with and
+ * joined to by a staged zero-length element, when it has one (`partner`, a `nodes` row).
+ */
+export interface InstallState {
+    node: number;
+    stage: number;
+    partner?: number;
+}
+
+/**
  * A one-way joist floor (`core::JoistFloor`, 3D): a plan outline framed by joists at `angle` (degrees from the first plan
  * axis) and `spacing`, bearing on `supports` (each a list of node rows in order along a straight line at `level`) and, with
  * `joists: elements`, carrying the `standing` nodes (each on a joist line). `up` is the vertical axis (0, 1, 2); the plan
@@ -287,6 +310,27 @@ export interface Plane {
 }
 
 /**
+ * A pre-flight warning: `kind` (`masslessNonlinear`, `masslessSpringPair`, `penaltySpring`, `flatBranch`,
+ * `stagedNodeMass`), a sentence, and the rows it names.
+ */
+export interface PreflightWarning {
+    kind: string;
+    message: string;
+    /**
+     * `nodes` rows.
+     */
+    nodes?: number[];
+    /**
+     * Elements as `(kind, row)`.
+     */
+    elements?: [ElementKind, number][];
+    /**
+     * `materials` rows.
+     */
+    materials?: number[];
+}
+
+/**
  * A probe material, referenced by fibers by its position in `SectionProbeConfig::materials`.
  */
 export type ProbeMaterialSpec = { kind: "core"; index: number } | { kind: "combine"; terms: [number, number][] } | ({ kind: "concrete" } & ConcreteSpec) | ({ kind: "steel" } & SteelSpec) | ({ kind: "general" } & GeneralSpec);
@@ -296,6 +340,41 @@ export type ProbeMaterialSpec = { kind: "core"; index: number } | { kind: "combi
  * strain and resultants follow OpenSees' `ElasticMembranePlateSection` ordering.
  */
 export type ShellSectionSpec = { kind: "elasticMembranePlate"; e: number; nu: number; h: number; rho: number; modifiers?: ShellModifiersSpec; massRho?: number };
+
+/**
+ * A step under way when `advance` returned (it returns between the attempts of a recovering step).
+ */
+export interface InStepDetail {
+    stageStep: number;
+    attempts: number;
+    failedAttempts: number;
+    /**
+     * The piece size being tried, `dt / 2^halvings`.
+     */
+    halvings: number;
+    /**
+     * The share of the step already converged.
+     */
+    fraction: number;
+    nextAlgorithm: string;
+    /**
+     * Seconds in this step so far (0 without a clock).
+     */
+    seconds: number;
+}
+
+/**
+ * A transient stage's recovery from a step that fails to converge (`core::Recovery`): the step is restored and
+ * retried at the same size with each of `attempts` in turn (each algorithm with its own `maxIter`; same test type
+ * and tolerance), then taken in pieces that get the same ladder: a failed piece halves the size (down to
+ * `dt / 2^maxHalvings`), two converged pieces in a row double it (up to `dt / 2`). `maxFailedAttempts` caps the
+ * failed attempts one step may spend (absent: no cap).
+ */
+export interface RecoverySpec {
+    attempts: RecoveryAttemptSpec[];
+    maxHalvings: number;
+    maxFailedAttempts?: number;
+}
 
 /**
  * ACI 318-25 21.2.2.3: for `0.1 f'c Ag <= Pn <= Pn,bal`, `phi` may not exceed the straight line from `phi_low` at
@@ -343,6 +422,19 @@ export interface ReleaseRow {
     row: number;
     z?: number;
     y?: number;
+}
+
+/**
+ * An element blamed for a failed attempt (`high`): regime flips within the attempt, hot DOFs it touches, and its
+ * tangent ratio and regime at the end (0 elastic, 1 hardening, 2 flat, 3 softening).
+ */
+export interface BlameDetail {
+    elementKind: ElementKind;
+    row: number;
+    flips: number;
+    hot: number;
+    tangentRatio: number;
+    regime: number;
 }
 
 /**
@@ -509,6 +601,44 @@ export interface LinearConstraintTable {
 }
 
 /**
+ * How `recovery` took a transient step (`core::RecoveryInfo`).
+ */
+export interface RecoveryDetail {
+    /**
+     * Attempts that failed, the first one included.
+     */
+    failedAttempts: number;
+    /**
+     * Converged pieces the step was taken in (`1`: a fallback algorithm took it whole).
+     */
+    pieces: number;
+    /**
+     * The smallest piece's size.
+     */
+    smallestDt: number;
+    /**
+     * The deepest halving reached (0: no pieces).
+     */
+    deepestHalving: number;
+    /**
+     * The halving the step ended at, carried into the next step (0: whole steps again).
+     */
+    endHalving: number;
+    /**
+     * The ladder rung of the attempt that converged last (0: the stage's own algorithm, `k`: the `k`-th fallback).
+     */
+    convergedRung: number;
+    /**
+     * The step went on in the previous step's pieces, without a whole-step attempt.
+     */
+    carried: boolean;
+    /**
+     * The verdict on the step's last failed attempt.
+     */
+    verdict: VerdictDetail | undefined;
+}
+
+/**
  * Identity multi-point constraints (`core::Domain::equal_dof`'s doc
  * comment): row `i` ties `constrained[i]`'s dofs listed in `dofs` exactly
  * to the same dofs of `retained[i]`. `dofs` is sparse per row — `(row,
@@ -607,6 +737,18 @@ export interface NodeTable {
 }
 
 /**
+ * One Newton iteration of a failed attempt (`core::IterationRecord`): `du` the correction norm the test saw, `residual`
+ * the residual norm at the accepted state (`null` when a displacement test passed before reassembly), `eta` the
+ * line-search factor.
+ */
+export interface IterationDetail {
+    du: number;
+    residual: number;
+    eta: number;
+    factored: boolean;
+}
+
+/**
  * One `core::GroundMotion`: a uniform acceleration time history applied
  * along one global translational axis (`direction`: `0`=x, `1`=y, and for
  * the spatial profile `2`=z — never a rotational DOF). `series` is
@@ -647,6 +789,42 @@ export interface EmbeddedBarGroup {
  * `u32` index into the same arena, resolved by [`resolve_materials`].
  */
 export type MaterialSpec = { kind: "elastic"; e: number } | { kind: "elasticPp"; e: number; eyp: number } | { kind: "gap"; e: number; gap: number } | { kind: "ent"; e: number } | { kind: "steel01"; fy: number; e0: number; b: number; a1: number; a2: number; a3: number; a4: number } | { kind: "concrete01"; fpc: number; epsc0: number; fpcu: number; epscu: number } | { kind: "steel02"; fy: number; e0: number; b: number; r0: number; cr1: number; cr2: number; a1: number; a2: number; a3: number; a4: number } | { kind: "concrete02"; fc: number; epsc0: number; fcu: number; epscu: number; rat: number; ft: number; ets: number } | { kind: "parallel"; children: [number, number][] } | { kind: "series"; children: number[] } | { kind: "minMax"; inner: number; minStrain: number; maxStrain: number } | { kind: "csfmRebar"; es: number; fy: number; ft: number; epsU: number; fctm: number; ecm: number; diameter: number; rhoEff: number; lambda: number; tensionStiffening: boolean } | { kind: "anchorage"; tension: number; slack: number; bearing: AnchorageBearingSpec } | { kind: "hysteretic"; mom1p: number; rot1p: number; mom2p: number; rot2p: number; mom3p: number; rot3p: number; mom1n: number; rot1n: number; mom2n: number; rot2n: number; mom3n: number; rot3n: number; pinchX: number; pinchY: number; damfc1: number; damfc2: number; beta: number } | { kind: "hystereticSm"; posEnv: [number, number][]; negEnv?: [number, number][]; pinch?: [number, number]; damage?: [number, number]; beta?: number; degEnv?: [number, number]; rotY?: [number, number] } | { kind: "pinching4"; stress1p: number; strain1p: number; stress2p: number; strain2p: number; stress3p: number; strain3p: number; stress4p: number; strain4p: number; stress1n: number; strain1n: number; stress2n: number; strain2n: number; stress3n: number; strain3n: number; stress4n: number; strain4n: number; rDispP: number; rForceP: number; uForceP: number; rDispN: number; rForceN: number; uForceN: number; gammaKParams: [number, number, number, number]; gammaKLimit: number; gammaDParams: [number, number, number, number]; gammaDLimit: number; gammaFParams: [number, number, number, number]; gammaFLimit: number; gammaE: number; dmgCyc: Pinching4DmgCycSpec };
+
+/**
+ * One attempt at a transient step or a piece of it. Every attempt is reported (for the cost by algorithm); only failed
+ * ones carry their iteration record, verdict and, at `high`, hot DOFs, blamed elements and time split.
+ */
+export interface AttemptDetail {
+    /**
+     * The stage step it belongs to (1-based).
+     */
+    stageStep: number;
+    /**
+     * Attempts made at this step before this one.
+     */
+    index: number;
+    /**
+     * Piece size `dt / 2^halvings` (0: the whole step).
+     */
+    halvings: number;
+    /**
+     * 0: the stage's own algorithm; `k`: the `k`-th recovery fallback.
+     */
+    rung: number;
+    /**
+     * `newton`, `modifiedNewton`, `newtonInitial`, `krylovNewton` or `linear`, `+lineSearch` with a line search.
+     */
+    algorithm: string;
+    maxIter: number;
+    iterations: number;
+    converged: boolean;
+    verdict?: VerdictDetail;
+    seconds: number;
+    record?: IterationDetail[];
+    hot?: HotDofDetail[];
+    blame?: BlameDetail[];
+    cost?: CostDetail;
+}
 
 /**
  * One bulk recorder's output over the accepted steps of one `advance` call. `values` holds
@@ -753,6 +931,14 @@ export interface EmbeddedBarSpec {
      * A force on the last end of the bar, as `startLoad`.
      */
     endLoad?: BarEndLoadSpec;
+}
+
+/**
+ * One fallback of `RecoverySpec`: an algorithm (not `linear`) and the iterations it is allowed.
+ */
+export interface RecoveryAttemptSpec {
+    algorithm: AlgorithmSpec;
+    maxIter: number;
 }
 
 /**
@@ -919,6 +1105,16 @@ export interface TrussTable {
 }
 
 /**
+ * Seconds in assembly, factorization, solves and commit (`high`).
+ */
+export interface CostDetail {
+    assembly: number;
+    factorization: number;
+    solve: number;
+    commit: number;
+}
+
+/**
  * Section resultants at one strain state.
  */
 export interface SectionResponse {
@@ -1016,6 +1212,10 @@ export interface Header {
      * Off by default: every stage's samples are then only the ones its steps produce.
      */
     recordInitial?: boolean;
+    /**
+     * How much the run records about convergence (`normal` when absent; `docs/input-format.md`).
+     */
+    diagnostics?: DiagnosticsSpec;
 }
 
 /**
@@ -1206,12 +1406,25 @@ export interface ShearRow {
  * `embeddedBars`, one value per segment); `axialForce` and `ruptured` are
  * [`EmbeddedBarQuantity`]'s and belong to `embeddedBars` only.
  */
-export type BulkQuantity = "strain" | "stress" | "principalStrain" | "principalStress" | "kc2" | "axialForce" | "ruptured" | "displacement" | "reaction" | "deformation" | "force" | "velocity" | "acceleration" | "endForce" | "load" | "memberForce" | "joists";
+export type BulkQuantity = "strain" | "stress" | "principalStrain" | "principalStress" | "kc2" | "axialForce" | "ruptured" | "displacement" | "reaction" | "deformation" | "force" | "velocity" | "acceleration" | "endForce" | "load" | "memberForce" | "joists" | "nonlinearity";
 
 /**
  * What a [`RecorderSpec::EmbeddedBar`] reads.
  */
 export type EmbeddedBarQuantity = "axialForce" | "strain" | "stress" | "ruptured";
+
+/**
+ * What changed among the nonlinear elements at one step (`high`): how many left the elastic range, reached a flat
+ * branch, started softening or returned to elastic, and the step's time split.
+ */
+export interface StepEventDetail {
+    stageStep: number;
+    yielded: number;
+    flat: number;
+    softening: number;
+    unloaded: number;
+    cost: CostDetail;
+}
 
 /**
  * What one accepted `Static` or `Transient` step cost.
@@ -1233,6 +1446,14 @@ export interface StepDiagnostic {
      * Present under `loadControlCutbacks` only.
      */
     cutback: CutbackDetail | undefined;
+    /**
+     * Present for a transient step that `recovery` took: it failed at first, or went on in the pieces the step before ended with.
+     */
+    recovery: RecoveryDetail | undefined;
+    /**
+     * Seconds the step took (0 without a clock: `Session::set_diagnostics_clock`).
+     */
+    seconds: number;
 }
 
 /**
@@ -1260,6 +1481,11 @@ export type LimitKindDetail = "concreteCrushing" | "concreteTensileStrain" | "re
  * default) and to model `(x, y)` for `Z`; elevations go along `+Y` or `+Z`.
  */
 export type UpAxis = "y" | "z";
+
+/**
+ * Why a failed attempt failed (`core::Verdict`).
+ */
+export type VerdictDetail = "diverging" | "oscillating" | "stalling" | "slow" | "singular";
 
 /**
  * Wire form of `core::ArcLength`. Omitted `minRadius`/`maxRadius` default
@@ -1410,7 +1636,29 @@ export interface StepOutcome {
      * `header.recordInitial` adds has no step. Empty for other stage kinds.
      */
     stepDiagnostics: StepDiagnostic[];
+    /**
+     * Every attempt at a transient step this call made, in order (`AttemptDetail`): converged ones with their cost
+     * only, failed ones with their iteration record and verdict.
+     */
+    attempts: AttemptDetail[];
+    /**
+     * The transient step under way when the call returned: a recovering step returns between its attempts, so a
+     * long one is never silent. `None` between steps.
+     */
+    inStep: InStepDetail | undefined;
+    /**
+     * At `header.diagnostics: high`, one entry per transient step this call took: what changed among the nonlinear
+     * elements, and the step's time split.
+     */
+    events: StepEventDetail[];
 }
+
+/**
+ * `committed`: the node accelerations the stage starts from (zero after a static stage, the last step's after
+ * a transient one), as OpenSees' `Newmark`. `equilibrium`: solved from equilibrium at `t = 0`,
+ * `M a0 = F0 - R(u0) - C v0 - M ι ag(0)`.
+ */
+export type InitialAccelerationSpec = "committed" | "equilibrium";
 
 /**
  * `core::ArcFailure`, restated for the wire.
@@ -1498,6 +1746,12 @@ export interface BondSpecWire {
  * runs along u or v, else `free`; decided per plane.
  */
 export type Method = "grid" | "free" | "auto";
+
+/**
+ * `header.diagnostics`: `normal` (the default) records what the solver computes anyway; `high` adds the equations and
+ * elements behind each failed attempt, per-step nonlinear events and the time split, for a few percent more run time.
+ */
+export type DiagnosticsSpec = "normal" | "high";
 
 /**
  * `loadControlCutbacks` substepping of one step: it asked for `nominalIncrement` and halved
@@ -1897,6 +2151,15 @@ export interface ModalDampingAnchors {
 
 export interface ModelOutput {
     embeddedBars: EmbeddedBarGroup[];
+    /**
+     * Nodes that join the model at an `installStaged` stage: their displacements are measured from the state they
+     * join at, so a frontend draws them offset by their partner's displacement then.
+     */
+    installState?: InstallState[];
+    /**
+     * Pre-flight warnings (`docs/input-format.md` § Pre-flight): model features that often defeat convergence.
+     */
+    warnings?: PreflightWarning[];
 }
 
 export interface MomentCurvaturePoint {
@@ -2239,7 +2502,7 @@ export type ShellMeshMode = "divide" | "size";
 
 export type SpanAxis = "x" | "z";
 
-export type StageSpec = { kind: "static"; id: string; steps: number; integrator: IntegratorSpec; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; holdPatternsAfter: number[] } | { kind: "modal"; id: string; modes: number } | { kind: "responseSpectrum"; id: string; modes: number; direction: number; series: TimeSeriesSpec; scaleFactor: number } | { kind: "reset"; id: string } | { kind: "installSheathing"; id: string } | { kind: "installStaged"; id: string } | { kind: "transient"; id: string; steps: number; dt: number; damping: DampingSpec; groundMotions: GroundMotionSpec[]; algorithm?: AlgorithmSpec; convergence?: ConvergenceSpec };
+export type StageSpec = { kind: "static"; id: string; steps: number; integrator: IntegratorSpec; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; holdPatternsAfter: number[] } | { kind: "modal"; id: string; modes: number } | { kind: "responseSpectrum"; id: string; modes: number; direction: number; series: TimeSeriesSpec; scaleFactor: number } | { kind: "reset"; id: string } | { kind: "installSheathing"; id: string } | { kind: "installStaged"; id: string } | { kind: "transient"; id: string; steps: number; dt: number; damping: DampingSpec; groundMotions: GroundMotionSpec[]; algorithm?: AlgorithmSpec; convergence?: ConvergenceSpec; initialAcceleration?: InitialAccelerationSpec; recovery?: RecoverySpec };
 
 export type SteelModel = "elastic" | "elasticNoCompression" | "elasticPlastic" | "userCurve";
 

@@ -252,7 +252,7 @@ export interface AppStore {
   hiddenLoadPatterns: number[]
   /** What the viewport shows by category, element type, story and section box (`lib/editor/viewFilter.ts`). */
   viewFilter: ViewFilter
-  /** How runs are made (Results › Run options); saved with the project's display settings. */
+  /** How runs are made (Results › Options); saved with the project's display settings. */
   runOptions: RunOptions
   setRunOptions: (patch: Partial<RunOptions>) => void
   runOptionsOpen: boolean

@@ -65,7 +65,7 @@ function Report({ r }: { r: ConvergenceReport }) {
       {step && <StepDetail r={r} step={step} attempts={r.attempts.filter((a) => a.stage === step.stage && a.stageStep === step.stageStep)} />}
       {r.diagnostics === 'high' && stage && <Events r={r} stage={stage.index} steps={steps} onPick={setPicked} />}
       {r.diagnostics === 'high' && <MostNonlinear />}
-      <p className="text-muted-foreground">Diagnostics: {r.diagnostics}{r.diagnostics === 'normal' ? ' (Results › Run options › High adds hot spots and element blame)' : ''}</p>
+      <p className="text-muted-foreground">Diagnostics: {r.diagnostics}{r.diagnostics === 'normal' ? ' (Results › Options › High adds hot spots and element blame)' : ''}</p>
     </>
   )
 }

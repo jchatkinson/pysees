@@ -9,7 +9,7 @@ import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { formatBytes, storeEstimate } from '@/app/lib/carapace/runOptions'
 import { companion, useCompanion } from '@/app/lib/companion/client'
 
-/** Results › Run options: precision, the time-history recording interval, native threads and the diagnostics level (saved with the project), with the size of
+/** Results › Options: precision, the time-history recording interval, native threads and the diagnostics level (saved with the project), with the size of
  * the results against browser storage and the companion's disk; runs from here with a label. */
 export function RunOptionsDialog() {
   const open = useAppStore((s) => s.runOptionsOpen)
