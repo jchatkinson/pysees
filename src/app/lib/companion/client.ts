@@ -17,6 +17,8 @@ export { NATIVE_PREFIX, nativeId, isNative, companionRunId } from './ids'
 export interface CompanionState {
   status: 'off' | 'connecting' | 'paired' | 'unreachable'
   port: number | null
+  /** The saved pairing's port, connected or not: Reconnect needs no new link. */
+  saved: number | null
   info: CompanionInfo | null
   runs: NativeRun[]
   error: string | null
@@ -26,7 +28,7 @@ export interface CompanionState {
   latest: string | null
 }
 
-export const useCompanion = create<CompanionState>(() => ({ status: 'off', port: null, info: null, runs: [], error: null, pairOffer: null, latest: null }))
+export const useCompanion = create<CompanionState>(() => ({ status: 'off', port: null, saved: null, info: null, runs: [], error: null, pairOffer: null, latest: null }))
 
 /** Whether native runs can use this companion's Carapace: the same release as the bundled wasm, or with both dev builds, the same engine
  * and store versions. Null when they can, else why not. */
@@ -43,7 +45,12 @@ export function engineMismatch(info: CompanionInfo | null): string | null {
   return null
 }
 
-type Stored = { port: number; token: string }
+/** `off`: the user disconnected it; it stays saved for Reconnect. */
+type Stored = { port: number; token: string; off?: boolean }
+function store(s: Stored | null) {
+  if (s) localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); else localStorage.removeItem(STORAGE_KEY)
+  useCompanion.setState({ saved: s?.port ?? null })
+}
 function stored(): Stored | null {
   try {
     const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
@@ -100,7 +107,7 @@ function connect(port: number, token: string) {
         .catch((e) => ({ content: [{ type: 'text' as const, text: `The tab failed: ${e instanceof Error ? e.message : e}` }], isError: true }))
         .then((result) => request({ type: 'agentResult', callId: m.callId, result } as never)).catch(() => {})
     } else if (m.type === 'agents') useAgent.setState({ clients: m.clients })
-    else if (m.type === 'replaced') { forget(false); devHold = true; useCompanion.setState({ error: 'Another tab paired with the companion.' }) }
+    else if (m.type === 'replaced') drop('Another tab is using the companion.') // the pairing is shared by this browser's tabs, so it is kept
   }
   socket.onclose = () => {
     if (ws !== socket) return
@@ -126,40 +133,61 @@ async function sendTools() {
 if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', (p) => { if (p.updates.some((u) => u.path.includes('/lib/llm/'))) void sendTools().catch(() => {}) })
 
 /** On load: a `#pair=PORT.TOKEN` fragment (removed from the URL) becomes an offer the user confirms; otherwise reconnect to the stored
- * companion. */
+ * companion, unless the user disconnected it. */
 export function startCompanionClient() {
-  const m = /[#&]pair=(\d{2,5})\.([A-Za-z0-9_-]{16,})/.exec(location.hash)
-  if (m) {
+  const link = pairingIn(location.hash)
+  if (link) {
     history.replaceState(null, '', location.pathname + location.search)
-    const port = Number(m[1])
-    if (portChannel(port) !== TAB_CHANNEL) useCompanion.setState({ error: wrongChannel(port) })
-    // The dev Studio pairs with its own dev companion without asking.
-    else if (TAB_CHANNEL === 'dev') pairWith(port, m[2])
-    else useCompanion.setState({ pairOffer: { port, token: m[2] } })
+    offerPairing(link)
   }
   const s = stored()
-  if (s && !ws) connect(s.port, s.token)
+  useCompanion.setState({ saved: s?.port ?? null })
+  if (s?.off) devHold = true
+  else if (s && !ws) connect(s.port, s.token)
   if (TAB_CHANNEL === 'dev' && !devLoop) { devLoop = true; void devPair() }
 }
 
-/** Dev auto-pairing runs once per page, and stops in a tab that another tab took the companion from or that forgot it. */
+/** The port and token of a pairing link (`…/studio#pair=PORT.TOKEN`), or of its last part alone. */
+function pairingIn(text: string): Stored | null {
+  const m = /(?:^|[#&]pair=)(\d{2,5})\.([A-Za-z0-9_-]{16,})\s*$/.exec(text.trim())
+  return m && { port: Number(m[1]), token: m[2] }
+}
+
+function offerPairing({ port, token }: Stored) {
+  if (portChannel(port) !== TAB_CHANNEL) useCompanion.setState({ error: wrongChannel(port) })
+  // The dev Studio pairs with its own dev companion without asking.
+  else if (TAB_CHANNEL === 'dev') pairWith(port, token)
+  else useCompanion.setState({ pairOffer: { port, token }, error: null })
+}
+
+/** A pairing link pasted into the status bar: offered as an opened one is. False when the text is not a pairing link. */
+export function pairFromLink(text: string): boolean {
+  const link = pairingIn(text)
+  if (link) offerPairing(link)
+  return link !== null
+}
+
+/** Dev auto-pairing runs once per page, and holds in a tab that another tab took the companion from or that was disconnected. */
 let devLoop = false, devHold = false
 
 function pairWith(port: number, token: string) {
   devHold = false
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ port, token } satisfies Stored))
+  store({ port, token })
   connect(port, token)
 }
 
 /** Dev: follows the dev companion the Vite dev server reports (`/__pysees/dev-pair`), so a companion started (or restarted on another
  * port) after the tab opened is picked up. */
 async function devPair() {
+  await devPairOnce()
+  setTimeout(devPair, DEV_PAIR_MS)
+}
+async function devPairOnce() {
   try {
     const p = await (await fetch('/__pysees/dev-pair', { cache: 'no-store' })).json() as { port?: number; token?: string } | null
     const s = stored(), st = useCompanion.getState().status
     if (!devHold && p?.port && p.token && portChannel(p.port) === 'dev' && (s?.port !== p.port || s.token !== p.token || st === 'off')) pairWith(p.port, p.token)
   } catch { /* the dev server restarted */ }
-  setTimeout(devPair, DEV_PAIR_MS)
 }
 
 export function acceptPairing() {
@@ -171,15 +199,39 @@ export function acceptPairing() {
 
 export function declinePairing() { useCompanion.setState({ pairOffer: null }) }
 
-/** Disconnects and forgets the companion (a new pairing link is needed to reconnect). */
-export function forget(close = true) {
+/** Closes the connection and leaves this tab unconnected (it doesn't retry); the saved pairing is the caller's to keep or drop. */
+function drop(error: string | null = null) {
   devHold = true
-  localStorage.removeItem(STORAGE_KEY)
   if (retry) { clearTimeout(retry); retry = null }
   const s = ws
   ws = null
-  if (close) s?.close()
-  useCompanion.setState({ status: 'off', port: null, info: null, runs: [] })
+  s?.close()
+  for (const [, p] of pending) p.fail(new Error('The companion disconnected.'))
+  pending.clear()
+  useAgent.setState({ clients: [] })
+  useCompanion.setState({ status: 'off', port: null, info: null, runs: [], error })
+}
+
+/** Disconnects, across reloads too, but keeps the pairing: `reconnect` needs no new link. */
+export function disconnect() {
+  const s = stored()
+  if (s) store({ ...s, off: true })
+  drop()
+}
+
+/** Connects again to the saved companion (after `disconnect`, when another tab took it, or now rather than at the next retry). On dev,
+ * also looks for the running dev companion. */
+export function reconnect() {
+  devHold = false
+  const s = stored()
+  if (s) pairWith(s.port, s.token)
+  if (TAB_CHANNEL === 'dev') void devPairOnce()
+}
+
+/** Disconnects and forgets the companion: a pairing link is needed to pair again (the dev Studio finds its companion by itself). */
+export function forget() {
+  store(null)
+  drop()
 }
 
 export const companion = {

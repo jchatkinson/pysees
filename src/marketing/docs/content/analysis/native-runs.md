@@ -27,7 +27,7 @@ Or download the archive for your computer from the [releases page](https://githu
 
 On macOS and Windows the first start needs a confirmation, since the programs are not signed yet: see [Connect an AI](/docs/getting-started/connect-an-ai#installing). From a copy of the source, `node bridge/src/main.ts` (Node.js 24 or later) does the same.
 
-It prints a pairing link. Open it in the browser where PySees runs and allow the pairing. The status bar then shows **Native** with the companion's state; click it for details, or to forget the pairing.
+It prints a pairing link. Open it in the browser where PySees runs and allow the pairing. **Native** in the status bar then shows the companion's state; click it for details, or to **Disconnect**. While no companion is connected it is greyed out: click it to reconnect, to see how to start the companion, or to paste a pairing link.
 
 | Option | Effect |
 |---|---|

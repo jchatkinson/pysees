@@ -36,10 +36,13 @@ const CHANGELOG_ITEMS: ChangelogItem[] = [
     ],
     updates: [
       'Assignments lists a floor\'s rigid diaphragm, story loads and line loads',
+      'Native and Agent are always in the status bar: greyed out while not connected, with Reconnect, how to start pysees-mcp and a box for its pairing link',
+      'Disconnecting pysees-mcp keeps the pairing, so reconnecting takes one click',
       'The status bar keeps the last run\'s progress and diagnostics after it ends, even while you edit the model',
     ],
     bugs: [
       'Saved projects that combine shell stiffness modifiers with a mass source open again',
+      'Opening the Studio in a second tab no longer makes the browser forget its pysees-mcp pairing',
       'Pre-flight warnings no longer disappear when a run finishes',
       'Very large meshes no longer fail when rigid diaphragms are prepared for a run',
     ],

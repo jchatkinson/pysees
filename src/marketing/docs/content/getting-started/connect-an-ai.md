@@ -52,6 +52,8 @@ Clients configured with a JSON file (Claude Desktop without the extension, and m
 
 If pysees-mcp is already running as the companion, the agent goes through it. Otherwise the MCP server starts one itself. Either way, the tab has to be paired once: open the pairing link the companion prints, or ask the agent to call `open_studio`, which opens it in your browser. The tab asks once, **Connect pysees-mcp?**: allowing it pairs the tab and lets the AI clients that connect through it work on your projects. Tick **Ask me before each new AI client** to be asked for each one instead. A paired tab reconnects on its own after that, and remembers your choice.
 
+**Agent** and **Native** are always in the status bar, greyed out while not connected. Click either one for **Reconnect** (or **Try now** when pysees-mcp isn't answering), how to start pysees-mcp, and a box to paste its pairing link into. **Disconnect**, under Native, stops both until you reconnect. The pairing is kept, so no new link is needed, unless you choose **Forget this pairing**.
+
 ## Working with an agent
 
 Whether the agent may use a tool at all is up to your AI client's own permission settings (in Claude, "Always allow" or per-tool rules). The tab doesn't ask again before an agent replaces the open model or starts a long run: **Restore** (below) brings a replaced project back, and a run can be cancelled. To be asked anyway, tick **Ask me before an agent replaces the open model or starts a long run** under **Agent**.

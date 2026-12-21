@@ -7,6 +7,8 @@ const KEY = 'pysees.mcpLatest', DAY = 24 * 3600_000
 const RELEASES = 'https://api.github.com/repos/jchatkinson/pysees/releases?per_page=30'
 export const MCPB_URL = 'https://pysees.app/download/pysees.mcpb'
 export const INSTALL_SH = 'curl -fsSL https://pysees.app/install-mcp.sh | sh'
+export const START_SH = '~/.local/share/pysees-mcp/pysees-mcp'
+export const START_PS1 = '& "$env:LOCALAPPDATA\\pysees-mcp\\pysees-mcp.exe"'
 export const INSTALL_PS1 = 'irm https://pysees.app/install-mcp.ps1 | iex'
 
 /** Whether version a is older than b (x.y.z). */
