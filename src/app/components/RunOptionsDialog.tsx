@@ -9,7 +9,7 @@ import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { formatBytes, storeEstimate } from '@/app/lib/carapace/runOptions'
 import { companion, useCompanion } from '@/app/lib/companion/client'
 
-/** Results › Run options: precision, the time-history recording interval and native threads (saved with the project), with the size of
+/** Results › Run options: precision, the time-history recording interval, native threads and the diagnostics level (saved with the project), with the size of
  * the results against browser storage and the companion's disk; runs from here with a label. */
 export function RunOptionsDialog() {
   const open = useAppStore((s) => s.runOptionsOpen)
@@ -69,6 +69,14 @@ export function RunOptionsDialog() {
               onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (n >= 0) setOptions({ threads: n }) }} />
             <span className="text-muted-foreground">0 = all{info ? ` ${info.cores}` : ''} cores</span>
           </div>
+          <Label>Convergence diagnostics</Label>
+          <Select value={options.diagnostics} onValueChange={(v) => setOptions({ diagnostics: v as 'normal' | 'high' })}>
+            <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="normal">Normal (free)</SelectItem>
+              <SelectItem value="high">High (hot spots, blame, events; about 10% slower)</SelectItem>
+            </SelectContent>
+          </Select>
           <Label htmlFor="run-label">Label (native run)</Label>
           <Input id="run-label" className="h-7 text-xs" value={label} placeholder="e.g. record 3, 2% damping" onChange={(e) => setLabel(e.target.value)} />
         </div>

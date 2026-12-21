@@ -115,9 +115,9 @@ describe('save then open restores the authored project', () => {
   })
 
   it('keeps run options in the display directive, and writes none at the defaults', () => {
-    const runOptions = { precision: 'f64' as const, transientEvery: 4, threads: 6 }
+    const runOptions = { precision: 'f64' as const, transientEvery: 4, threads: 6, diagnostics: 'high' as const }
     expect(roundTrip(docOf(earthquakeFixture(), { runOptions })).project.display.runOptions).toEqual(runOptions)
-    const plain = roundTrip(docOf(earthquakeFixture(), { runOptions: { precision: 'f32', transientEvery: 1, threads: 0 } }))
+    const plain = roundTrip(docOf(earthquakeFixture(), { runOptions: { precision: 'f32', transientEvery: 1, threads: 0, diagnostics: 'normal' } }))
     expect(plain.text).not.toContain('runOptions')
     expect(plain.project.display.runOptions).toBeUndefined()
   })

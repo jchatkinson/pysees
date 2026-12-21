@@ -12,6 +12,7 @@ import { modeFrequencyHz, modePeriod } from '@/app/lib/modal'
 import { getRunLayout, queryJointDisplacements, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
 import { ResultsDisplaySettings, ResultsStudWalls } from '@/app/components/ResultsDisplaySettings'
 import { SectionCutsPanel } from '@/app/components/SectionCutsPanel'
+import { ConvergencePanel } from '@/app/components/ConvergencePanel'
 import type { RecorderKind } from '@/app/types/resultsStorage'
 
 /** ETABS-style pooled results table: every stored run's joint displacements, flattened into one
@@ -219,6 +220,7 @@ export function ResultsPanel() {
         <ResultsDisplaySettings />
         <ResultsStudWalls />
         <SectionCutsPanel />
+        <ConvergencePanel />
       </div>
       <div className="grid shrink-0 gap-1.5 border-b p-2">
         <div className="flex items-center gap-1.5">

@@ -1,6 +1,6 @@
 # Convergence diagnostics in PySees (plan)
 
-Status: proposed. The engine side (diagnostics level, resumable recovery, verdicts, store files, benchmark gate) is Carapace
+Status: implemented on branch `convergence-diagnostics`, except the viewport layers (see Viewport). The engine side (diagnostics level, resumable recovery, verdicts, store files, benchmark gate) is Carapace
 `docs/plans/convergence-diagnostics.md`; this plan is what PySees shows and where.
 
 ## Goal
@@ -28,14 +28,14 @@ PySees merges this work to main **once**, after the single Carapace release that
 
 ### Checklist for the Carapace release
 
-- [ ] `header.diagnostics` accepted; native `--diagnostics high`.
-- [ ] `advance` returns between attempts (`inStep`); cancel mid-step works in the browser worker.
-- [ ] Progress: `inStep`, `recovered`, `lastFailure`, `worst`, `pieceHalvings`.
-- [ ] `steps.dat` verdict bits, carried-piece bit and `recoveryDetail`; `StepDiagnostic.failures`.
-- [ ] `attempts.dat` (with high's blocks), `events.dat`, manifest `diagnostics` and `installState`.
-- [ ] Summary: per-algorithm attempts and seconds, first-yield step and element.
-- [ ] Element channels `nonlinearity` and `regime` recordable on every nonlinear element table.
-- [ ] Pre-flight warnings naming nodes and elements.
+- [x] `header.diagnostics` accepted (native runs read it from the input; `--diagnostics` overrides it).
+- [x] `advance` returns between attempts (`inStep`); cancel mid-step works in the browser worker.
+- [x] Progress: `inStep`, `recovered`, `lastFailure`, `worst`, `pieceHalvings`.
+- [x] `steps.dat` verdict bits, carried-piece bit and `recoveryDetail`; a step's attempts in `StepOutcome.attempts`.
+- [x] `attempts.jsonl` (with high's hot DOFs, blame and cost), `events.jsonl`, manifest `diagnostics`, `installState` and `warnings`.
+- [x] Manifest `convergence`: per-algorithm attempts and seconds. First yield comes from the events (high).
+- [x] Bulk quantity `nonlinearity` (`[tangentRatio, regime]`) recordable on every element table.
+- [x] Pre-flight warnings naming nodes, elements and materials.
 
 ## Run options
 
@@ -74,6 +74,11 @@ Reads `steps.dat`, `attempts.dat`, `events.dat` and the summaries through the re
   (which fallback earns its keep); deepest halving; time in failed attempts as a share of the run.
 
 ## Viewport (high)
+
+Built so far: Select on hot DOFs, blamed elements, pre-flight warnings and the most nonlinear elements of the shown step (Results ›
+Convergence, `queryNonlinearity`), which highlights them in the viewport. Not built yet: a dedicated hot-spot marker layer and the
+nonlinearity contour (the `nonlinearity` channels are recorded at high, outside PySees' row, ready for it).
+
 
 - **Hot spots layer**: hot nodes of the selected step's failed attempts as markers sized by rank; blamed elements highlighted.
   Drawn through the existing batched layers (`useSegmentLines`, `InstancedMesh`), not per-item objects.

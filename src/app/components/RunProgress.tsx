@@ -3,12 +3,12 @@ import { Button } from '@/app/components/ui/button'
 import { Progress } from '@/app/components/ui/progress'
 import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/popover'
 import { useAppStore } from '@/app/store/useAppStore'
-import { formatDuration, runFraction, runSteps, stageStates, timeRemaining, type RunProgress } from '@/app/lib/carapace/runProgress'
+import { formatDuration, pieceText, runFraction, runSteps, stageStates, timeRemaining, VERDICT_COLORS, VERDICT_HINTS, type RunProgress } from '@/app/lib/carapace/runProgress'
 
 const mb = (bytes: number | undefined) => (bytes === undefined ? '—' : bytes > 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`)
 import { percent } from '@/app/lib/carapace/runAttention'
 
-/** Iterations per step over the run (mean, and max as a fainter line), cutbacks as red ticks. */
+/** Iterations per step over the run (mean, and max as a fainter line), cutbacks as red ticks, recovered steps as dots coloured by verdict. */
 function Convergence({ p }: { p: RunProgress }) {
   const h = p.history.filter((x) => x.steps > 0)
   if (h.length < 2) return <p className="text-muted-foreground">Convergence appears after a few steps.</p>
@@ -23,8 +23,39 @@ function Convergence({ p }: { p: RunProgress }) {
       <svg width={W} height={H} className="block">
         <polyline points={line('maxIterations')} fill="none" className="stroke-primary/30" strokeWidth={1} />
         <polyline points={line('iterations')} fill="none" className="stroke-primary" strokeWidth={1.5} />
-        {h.filter((pt) => pt.cutbacks > 0).map((pt, i) => <line key={i} x1={x(pt.elapsed)} x2={x(pt.elapsed)} y1={H - 6} y2={H} className="stroke-destructive" />)}
+        {h.filter((pt) => pt.cutbacks > 0 && !pt.recovered).map((pt, i) => <line key={i} x1={x(pt.elapsed)} x2={x(pt.elapsed)} y1={H - 6} y2={H} className="stroke-destructive" />)}
+        {h.filter((pt) => pt.recovered).map((pt, i) => <circle key={`r${i}`} cx={x(pt.elapsed)} cy={H - 3} r={2} fill={VERDICT_COLORS[pt.verdict ?? ''] ?? '#6b7280'}><title>{pt.recovered} recovered step(s){pt.verdict ? `, ${pt.verdict}` : ''}</title></circle>)}
       </svg>
+    </div>
+  )
+}
+
+/** Recovery, both diagnostics levels: the step being worked on, the piece size carried across steps, recovered steps, the last failure
+ * and the costliest step so far. */
+function Recovery({ p, running }: { p: RunProgress; running: boolean }) {
+  const r = p.record
+  if (!r) return null
+  const at = running ? r.inStep : undefined
+  const failure = r.lastFailure, worst = r.worst
+  if (!at && !p.carried && !r.recovered && !failure && !(worst && worst.seconds >= 1)) return null
+  return (
+    <div className="space-y-0.5 tabular-nums">
+      {at && (
+        <div className="text-amber-700 dark:text-amber-400">
+          In recovery: step {at.stageStep} · attempt {at.attempts + 1} ({at.nextAlgorithm}) · {pieceText(at.halvings)} · {Math.round(at.fraction * 100)}% of the step · {formatDuration(at.seconds)} in this step
+        </div>
+      )}
+      {running && p.carried && <div className="text-muted-foreground">Running at {pieceText(p.carried.halvings)} since t = {p.carried.since.toPrecision(4)}</div>}
+      {!!r.recovered && <div className="text-muted-foreground">{r.recovered} step(s) recovered</div>}
+      {failure && (
+        <div title={failure.verdict ? VERDICT_HINTS[failure.verdict] : undefined}>
+          <span className="text-muted-foreground">Last failure: step {failure.stageStep} (t = {failure.time.toPrecision(4)}), </span>
+          {failure.verdict && <span style={{ color: VERDICT_COLORS[failure.verdict] }}>{failure.verdict}</span>}
+          <span className="text-muted-foreground">, {failure.failedAttempts} failed attempt(s){failure.deepestHalving ? `, down to ${pieceText(failure.deepestHalving)}` : ''}</span>
+          {failure.verdict && <div className="text-muted-foreground">{VERDICT_HINTS[failure.verdict]}</div>}
+        </div>
+      )}
+      {worst && worst.seconds >= 1 && <div className="text-muted-foreground">Costliest step: {worst.stageStep}{worst.stageId ? ` of ${worst.stageId}` : ''}, {formatDuration(worst.seconds)}</div>}
     </div>
   )
 }
@@ -36,7 +67,7 @@ export function RunProgressDetails({ p, running }: { p: RunProgress; running: bo
   return (
     <div className="space-y-2 text-[11px]">
       <div className="space-y-1">
-        <div className="flex justify-between"><span className="font-medium">{running ? `Running ${percent(f)}` : r?.done ? 'Finished' : 'Stopped'}</span><span className="text-muted-foreground tabular-nums">{steps.done} / {steps.total} steps</span></div>
+        <div className="flex justify-between"><span className="font-medium">{running ? `Running ${percent(f)}` : r?.done ? 'Finished' : 'Stopped'}</span><span className="text-muted-foreground tabular-nums">{Math.floor(steps.done)} / {steps.total} steps</span></div>
         <Progress value={f === null ? null : f * 100} />
         <div className="text-muted-foreground grid grid-cols-2 gap-x-3 tabular-nums">
           <span>Elapsed {formatDuration(r?.elapsed ?? 0)}</span>
@@ -57,6 +88,7 @@ export function RunProgressDetails({ p, running }: { p: RunProgress; running: bo
       {r && (r.kind === 'static' || r.kind === 'transient') && (
         <div className="text-muted-foreground tabular-nums">Last step: {r.iterations.last} iteration(s){r.kind === 'static' ? `, load factor ${r.pseudoTime.toPrecision(4)}` : `, t = ${r.pseudoTime.toPrecision(4)}`}{r.cutbacks ? `, ${r.cutbacks} cutback(s) lately` : ''}</div>
       )}
+      <Recovery p={p} running={running} />
       <Convergence p={p} />
       {running && (r?.recordedSamples ?? 0) > 0 && (
         <Button size="sm" variant="outline" className="h-6 text-xs" title="Draw the newest step written so far (results are readable while the run goes on)" onClick={() => void useAppStore.getState().showLatestStep()}>Show latest step</Button>

@@ -60,7 +60,8 @@ export class CompanionSource implements ByteSource {
   private runId: string
   constructor(data: CompanionData, runId: string) { this.data = data; this.runId = runId }
   async size(file: StoreFile) {
-    try { return await this.data.size(this.runId, file) } catch (e) { if (String(e).includes('not found')) return 0; throw e }
+    // An older companion doesn't serve the newer store files (`attempts.jsonl`, `events.jsonl`): they read as absent.
+    try { return await this.data.size(this.runId, file) } catch (e) { if (/not found|not a run file/.test(String(e))) return 0; throw e }
   }
   read(file: StoreFile, at: number, length: number) { return length === 0 ? Promise.resolve(new ArrayBuffer(0)) : this.data.read(this.runId, file, at, length) }
   /** A text file next to the store (`pysees.json`, `project.pysees.py`), or null when absent. */

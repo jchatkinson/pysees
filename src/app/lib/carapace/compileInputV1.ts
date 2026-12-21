@@ -35,7 +35,24 @@ export interface CompileInputV1Result {
   nodeTags: number[]
   /** Where each wire recorder's values land in the stored row (see `RowLayout`). */
   rowLayout: RowLayout
+  /** Per wire element table, the element tag of each row: what Carapace's diagnostics (blame, pre-flight) name as `[kind, row]`. */
+  elementRows?: Record<string, number[]>
+  /** The material tag of each wire material index. */
+  materialTags?: number[]
+  /** With `nonlinearity`: the wire recorders of Carapace's `nonlinearity` quantity (`[tangentRatio, regime]` per element row). They
+   * are kept out of PySees' rows (no columns): `queryNonlinearity` reads them from the store's channels. */
+  nonlinearity?: NonlinearityRecorder[]
 }
+
+export interface NonlinearityRecorder { recorder: number; kind: string; rows: number[] }
+
+export interface CompileOptions {
+  /** Record each nonlinear element's tangent ratio and regime at every step (high diagnostics). */
+  nonlinearity?: boolean
+}
+
+/** Element tables whose elements can leave their initial stiffness (Carapace probes their materials or fibers). */
+const NONLINEAR_KINDS = new Set<string>(['truss', 'dispBeamColumn2d', 'dispBeamColumn3d', 'forceBeamColumn2d', 'forceBeamColumn3d', 'zeroLength', 'zeroLengthSection'])
 
 export type RecorderPlanKind = 'disp' | 'vel' | 'accel' | 'reaction' | 'force' | 'shell' | 'studWall' | 'joistFloor'
 export interface RecorderPlan {
@@ -91,7 +108,7 @@ const NO_INDEX = -1
  * DispBeamColumn elements, zeroLengths, 3D shells and stud walls (Carapace-only, with floor loads), zeroLengthSection in 2D, static, modal and transient stages, node displacement/reaction and element force recorders. Everything outside that is
  * reported as a diagnostic and dropped, never guessed at — this is the full validation boundary
  * pysees-handoff.md assigns to the compiler. */
-export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): CompileInputV1Result {
+export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, options: CompileOptions = {}): CompileInputV1Result {
   const diagnostics: CompileDiagnostic[] = []
   const fail = (message: string): CompileInputV1Result => {
     diagnostics.push({ severity: 'error', message, commandIndex: -1 })
@@ -736,6 +753,20 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
   if (stagedElements.elementKind.length && !stages.some((s) => s.kind === 'installStaged')) diagnostics.push({ severity: 'warning', message: `${stagedElements.elementKind.length} staged element(s) are never installed (no Install Staged Elements block): they take no part in the analysis.`, commandIndex: -1 })
   if (diagnostics.some((d) => d.severity === 'error')) return { input: null, diagnostics, recordedNodeTags: [], dofsPerNode: 0, recorderPlans: [], nodeTags: [], rowLayout: rowLayout(0, []) }
 
+  const elementRows: Record<string, number[]> = {}
+  for (const [tag, { kind, index }] of elementRefs) (elementRows[kind] ??= [])[index] = tag
+  const nonlinearity: NonlinearityRecorder[] = []
+  if (options.nonlinearity) {
+    for (const [kind, tags] of Object.entries(elementRows)) {
+      if (!NONLINEAR_KINDS.has(kind)) continue
+      const rows = tags.flatMap((t, row) => (t === undefined ? [] : [row]))
+      if (!rows.length) continue
+      nonlinearity.push({ recorder: recorders.length, kind, rows })
+      recorders.push({ response: 'bulk', table: 'elements', elementKind: kind as W.ElementKind, quantity: 'nonlinearity', rows })
+      columns.push([])
+    }
+  }
+
   const input: W.CarapaceInputV1 = {
     header: { schemaVersion: 1, ndm, engineVersion: 'pysees-dev', recordInitial: true },
     nodes,
@@ -758,7 +789,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory): 
     ...(fiberWalls.nodeIds.length ? { fiberWalls: fiberWalls.pDelta!.some(Boolean) ? fiberWalls : { ...fiberWalls, pDelta: undefined } } : {}),
     sequence: { stages, recorders },
   }
-  return { input, diagnostics, recordedNodeTags, dofsPerNode, recorderPlans, nodeTags: nodeIds, rowLayout: rowLayout(width, columns) }
+  return { input, diagnostics, recordedNodeTags, dofsPerNode, recorderPlans, nodeTags: nodeIds, rowLayout: rowLayout(width, columns), elementRows, materialTags: matIds, ...(nonlinearity.length ? { nonlinearity } : {}) }
 }
 
 /** Positive integers from a scalar or list arg (`dofs`, `cNodeTags`), or `null` when any entry is not one. */

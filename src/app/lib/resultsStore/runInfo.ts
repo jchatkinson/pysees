@@ -1,5 +1,5 @@
 import type { CarapaceInputV1 } from '@/app/types/carapaceInputV1'
-import type { RecorderPlan } from '@/app/lib/carapace/compileInputV1'
+import type { NonlinearityRecorder, RecorderPlan } from '@/app/lib/carapace/compileInputV1'
 import type { RowLayout } from '@/app/lib/resultsStorage/recorderRows'
 import type { PyseesRunInfo } from './storeRun'
 
@@ -11,6 +11,9 @@ export interface CompiledRun {
   recorderPlans: RecorderPlan[]
   rowLayout: RowLayout
   nodeTags: number[]
+  elementRows?: Record<string, number[]>
+  materialTags?: number[]
+  nonlinearity?: NonlinearityRecorder[]
 }
 
 /** SHA-256 of the compiled input, hex: what ties stored results to the model they came from. */
@@ -32,6 +35,9 @@ export function runInfoFor(runId: string, c: CompiledRun, modelHash: string, lab
     recorders: c.recorderPlans.map((plan, nodeIndex) => ({ runId, recorderId: plan.recorderId, nodeIndex, componentLayout: plan.componentLayout, kind: plan.kind, columnOffset: plan.columnOffset })),
     rowColumns: rowLayout.columns.map((columns) => Array.from(columns)),
     width: rowLayout.width,
+    ...(c.elementRows ? { elementRows: c.elementRows } : {}),
+    ...(c.materialTags ? { materialTags: c.materialTags } : {}),
+    ...(c.nonlinearity?.length ? { nonlinearity: c.nonlinearity } : {}),
     ...(label ? { label } : {}),
   }
 }

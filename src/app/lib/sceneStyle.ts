@@ -6,7 +6,7 @@ import type { ColorMapId } from './shellContour'
 export type SceneColorKey =
   | 'background' | 'groundCell' | 'groundSection' | 'gridlines' | 'storyAbove'
   | 'element' | 'node' | 'selection' | 'shell' | 'support' | 'constraint' | 'springGlyph' | 'analysisMesh' | 'soilSpring' | 'joists'
-  | 'deformed' | 'undeformed' | 'shellEdges' | 'positive' | 'negative' | 'diagramOutline' | 'reaction'
+  | 'deformed' | 'undeformed' | 'shellEdges' | 'positive' | 'negative' | 'diagramOutline' | 'reaction' | 'hardening' | 'flat' | 'softening'
   | 'extrudedReal' | 'extrudedNominal' | 'extrudedShell' | 'tension' | 'compression'
   | 'sectionCut' | 'toolPreview' | 'labelText' | 'labelBox' | 'labelBorder' | 'contourLines'
   | 'load1' | 'load2' | 'load3' | 'load4' | 'load5' | 'load6'
@@ -33,6 +33,7 @@ export const DEFAULT_SCENE_STYLE: SceneStyle = {
     element: '#4b5563', node: '#334155', selection: '#2563eb', shell: '#93c5fd', support: '#dc2626', constraint: '#ddd6fe', springGlyph: '#4b5563',
     analysisMesh: '#64748b', soilSpring: '#a16207', joists: '#a16207',
     deformed: '#2563eb', undeformed: '#9ca3af', shellEdges: '#8b95a5', positive: '#2563eb', negative: '#dc2626', diagramOutline: '#334155', reaction: '#16a34a',
+    hardening: '#f59e0b', flat: '#dc2626', softening: '#7c3aed',
     extrudedReal: '#64748b', extrudedNominal: '#8b9ab0', extrudedShell: '#94a3b8', tension: '#1d4ed8', compression: '#dc2626',
     sectionCut: '#c026d3', toolPreview: '#2563eb', labelText: '#334155', labelBox: '#ffffff', labelBorder: '#cbd5e1', contourLines: '#1e293b',
     load1: '#2563eb', load2: '#dc2626', load3: '#16a34a', load4: '#d97706', load5: '#7c3aed', load6: '#0891b2',
@@ -47,7 +48,7 @@ export const DEFAULT_SCENE_STYLE: SceneStyle = {
 export const SCENE_STYLE_GROUPS: { label: string; colors: [SceneColorKey, string][]; opacities?: [SceneOpacityKey, string][] }[] = [
   { label: 'Model', colors: [['element', 'Members'], ['node', 'Nodes'], ['selection', 'Selection'], ['shell', 'Shells and areas'], ['support', 'Supports'], ['constraint', 'Constraints'], ['springGlyph', 'Springs'], ['analysisMesh', 'Analysis mesh'], ['soilSpring', 'Soil springs'], ['joists', 'Joists and studs']], opacities: [['shell', 'Shell surfaces']] },
   { label: 'Loads', colors: [['load1', 'Pattern 1'], ['load2', 'Pattern 2'], ['load3', 'Pattern 3'], ['load4', 'Pattern 4'], ['load5', 'Pattern 5'], ['load6', 'Pattern 6']], opacities: [['loadFill', 'Load fill']] },
-  { label: 'Results', colors: [['deformed', 'Deformed shape'], ['undeformed', 'Undeformed'], ['shellEdges', 'Shell edges'], ['positive', 'Diagram positive'], ['negative', 'Diagram negative'], ['diagramOutline', 'Diagram outline'], ['reaction', 'Reactions'], ['contourLines', 'Contour lines'], ['tension', 'Member tension'], ['compression', 'Member compression']], opacities: [['diagramFill', 'Diagram fill']] },
+  { label: 'Results', colors: [['deformed', 'Deformed shape'], ['undeformed', 'Undeformed'], ['shellEdges', 'Shell edges'], ['positive', 'Diagram positive'], ['negative', 'Diagram negative'], ['diagramOutline', 'Diagram outline'], ['reaction', 'Reactions'], ['contourLines', 'Contour lines'], ['tension', 'Member tension'], ['compression', 'Member compression'], ['hardening', 'Hardening (nonlinearity)'], ['flat', 'Flat branch (nonlinearity)'], ['softening', 'Softening (nonlinearity)']], opacities: [['diagramFill', 'Diagram fill']] },
   { label: 'Extruded', colors: [['extrudedReal', 'Fiber sections'], ['extrudedNominal', 'Nominal sections'], ['extrudedShell', 'Slabs and walls']], opacities: [['extruded', 'Solids'], ['sheathing', 'Sheathing']] },
   { label: 'Reference', colors: [['background', 'Background'], ['groundCell', 'Ground grid'], ['groundSection', 'Ground grid major'], ['gridlines', 'Grid lines and levels'], ['storyAbove', 'Story above'], ['sectionCut', 'Section cuts'], ['toolPreview', 'Drawing preview'], ['labelText', 'Label text'], ['labelBox', 'Label background'], ['labelBorder', 'Label border']], opacities: [['sectionCutPlane', 'Section cut plane']] },
 ]
@@ -106,6 +107,7 @@ function palette(p: { bg: string; fg: string; dim: string; faint: string; grid: 
     background: p.bg, groundCell: p.grid, groundSection: p.gridMajor, gridlines: p.dim, storyAbove: p.faint,
     element: p.fg, node: p.fg, selection: p.blue, shell: p.surface, support: p.red, constraint: p.purple, springGlyph: p.fg, analysisMesh: p.dim, soilSpring: p.orange, joists: p.orange,
     deformed: p.cyan, undeformed: p.faint, shellEdges: p.faint, positive: p.blue, negative: p.red, diagramOutline: p.fg, reaction: p.green,
+    hardening: p.yellow, flat: p.red, softening: p.purple,
     // Lit solids: a shade lighter than linework so faces in shadow still stand off the background.
     extrudedReal: p.fg, extrudedNominal: p.dim, extrudedShell: p.dim, tension: p.blue, compression: p.red,
     sectionCut: p.purple, toolPreview: p.cyan, labelText: p.fg, labelBox: p.panel, labelBorder: p.faint, contourLines: '#111111',

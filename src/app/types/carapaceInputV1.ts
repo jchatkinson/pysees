@@ -147,7 +147,7 @@ export type RecorderSpecWire =
   /** A whole node or element table (or the `rows` of it, in that order) per step, as one flat Float64Array: row, then Gauss point, then component. */
   | { response: 'bulk'; table: 'nodes' | 'elements'; quantity: BulkQuantity; elementKind?: ElementKind; rows?: number[] }
 /** `nodes`: displacement, reaction, velocity, acceleration (ndf each). `elements`: endForce (the elementForce components), load (wx, wy(, wz)), stress / strain (shell resultants per Gauss point). */
-export type BulkQuantity = 'displacement' | 'reaction' | 'velocity' | 'acceleration' | 'endForce' | 'load' | 'stress' | 'strain' | 'memberForce' | 'joists'
+export type BulkQuantity = 'displacement' | 'reaction' | 'velocity' | 'acceleration' | 'endForce' | 'load' | 'stress' | 'strain' | 'memberForce' | 'joists' | 'nonlinearity'
 export interface SequenceSpec { stages: StageSpec[]; recorders: RecorderSpecWire[] }
 
 export interface BuildingSpec { storeys: StoreySpec[]; foundationAnchorage: AnchorageSpec; diaphragm: DiaphragmKind; combination?: [number, number, number, number, number, number, number, number] }
@@ -189,7 +189,7 @@ export type StudWallQuantity = 'q' | 'gamma' | 'momentBase' | 'momentTop' | 'cho
 export type StudWallBaseComponent = 'shear' | 'axial' | 'moment'
 
 export interface CarapaceInputV1 {
-  header: { schemaVersion: number; ndm: 2 | 3; engineVersion: string; recordInitial?: boolean }
+  header: { schemaVersion: number; ndm: 2 | 3; engineVersion: string; recordInitial?: boolean; diagnostics?: 'normal' | 'high' }
   building?: BuildingSpec
   nodes?: NodeTable
   materials?: MaterialSpec[]

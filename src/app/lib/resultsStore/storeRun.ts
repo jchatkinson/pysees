@@ -17,7 +17,14 @@ export interface PyseesRunInfo {
   width: number
   /** A label for the run list. */
   label?: string
+  /** Element tag of each row of each wire element table, and material tag of each wire material: maps Carapace's diagnostics to the model. */
+  elementRows?: Record<string, number[]>
+  materialTags?: number[]
+  /** High diagnostics: the wire recorders of Carapace's `nonlinearity` quantity (not in PySees' rows). */
+  nonlinearity?: { recorder: number; kind: string; rows: number[] }[]
 }
+
+interface JointOffset { stage: number; columns: number[]; values: number[] }
 
 export interface ColumnsResult { sampleCount: number; pseudoTime: Float64Array; stage: Uint16Array; data: Float64Array[] }
 
@@ -55,6 +62,7 @@ export class StoreRun {
   async refresh(): Promise<void> {
     await this.reader.refresh()
     this.summaryCache = null
+    this.jointCache = null
     await this.readTimeline()
   }
 
@@ -82,14 +90,45 @@ export class StoreRun {
     return (this.summaryCache ??= this.reader.summaries())
   }
 
+  private jointCache: Promise<JointOffset[]> | null = null
+  /** Staged joints (manifest `installState`): a node only staged elements reach joins stress-free at the deformed state, so Carapace
+   * measures it from installation. Its displacement columns get its partner's displacement at installation added for the samples
+   * after it, so a staged joint is drawn (and tabled) where its partner is instead of leaving a gap. */
+  private jointOffsets(): Promise<JointOffset[]> {
+    return (this.jointCache ??= (async () => {
+      const install = (this.reader.manifest.installState ?? []).filter((s) => s.partner !== undefined)
+      if (!install.length) return []
+      const tags = this.info.run.nodeTags ?? []
+      const dispAt = new Map(this.info.recorders.filter((r) => (r.kind ?? 'disp') === 'disp').map((r) => [r.recorderId, { offset: r.columnOffset ?? r.nodeIndex * this.info.run.dofsPerNode, width: r.componentLayout.length }]))
+      const summaries = await this.summaries()
+      const out: JointOffset[] = []
+      for (const s of install) {
+        const own = dispAt.get(String(tags[s.node])), partner = dispAt.get(String(tags[s.partner!]))
+        // The partner's displacement at installation: the last state of the stage before the one that installs.
+        const before = summaries.filter((x) => x.stage < s.stage).pop()
+        if (!own || !partner || !before) continue
+        const columns: number[] = [], values: number[] = []
+        for (let k = 0; k < Math.min(own.width, partner.width); k++) {
+          const store = this.storeOf[partner.offset + k]
+          const v = store >= 0 ? before.last[store] : NaN
+          if (Number.isFinite(v) && v !== 0) { columns.push(own.offset + k); values.push(v) }
+        }
+        if (columns.length) out.push({ stage: s.stage, columns, values })
+      }
+      return out
+    })())
+  }
+
   /** PySees rows for recorded samples `first .. first + count - 1`. */
   async pyseesRows(first: number, count: number): Promise<Float64Array> {
     const stride = this.stride, c = this.reader.columns, raw = await this.reader.rows(first, count), storeOf = this.storeOf
     const out = new Float64Array(count * stride).fill(NaN)
+    const joints = await this.jointOffsets()
     for (let r = 0; r < count; r++) {
       const at = r * stride, from = r * c
       out[at] = this.pseudoTime[first + r]
       for (let p = 0; p < storeOf.length; p++) { const s = storeOf[p]; if (s >= 0) out[at + 1 + p] = raw[from + s] }
+      for (const j of joints) if (this.stage[first + r] > j.stage) j.columns.forEach((p, k) => { out[at + 1 + p] += j.values[k] })
     }
     return out
   }
@@ -110,6 +149,14 @@ export class StoreRun {
     const fetched = await this.reader.columnValues(wanted.filter((s) => s >= 0))
     let k = 0
     const data = rowIndices.map((i, j) => (i === 0 ? this.pseudoTime.slice() : wanted[j] >= 0 ? fetched[k++].subarray(0, n) : new Float64Array(n).fill(NaN)))
+    for (const joint of await this.jointOffsets()) {
+      joint.columns.forEach((p, k) => {
+        const j = rowIndices.indexOf(p + 1)
+        if (j < 0) return
+        const d = data[j] = data[j].slice()
+        for (let s = 0; s < n; s++) if (this.stage[s] > joint.stage) d[s] += joint.values[k]
+      })
+    }
     return { sampleCount: n, pseudoTime: this.pseudoTime.slice(), stage: this.stage.slice(), data }
   }
 
