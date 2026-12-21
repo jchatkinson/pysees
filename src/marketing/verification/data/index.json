@@ -1,12 +1,12 @@
 {
- "generated": "2026-12-20",
+ "generated": "2026-12-21",
  "pysees": {
-  "commit": "4ecd97e29992478cd99ce47334d2f5c7b5cab7ae"
+  "commit": "b4a368ccd52de22902acb9036f69aad63657aec5"
  },
  "carapace": {
-  "release": "v0.1.6",
-  "commit": "27c48015673f3cc731cc2675545eb526fb53ae68",
-  "wasmSha256": "3752a3e43b9cc02238ce9456645448d5801a4936b26630cf6a458c5fa20db110"
+  "release": "v0.2.0",
+  "commit": "cc14117c16994657ab39a73faee4aa6d33d3b025",
+  "wasmSha256": "979649a5f544f27eeed4a87cb197fd92dd124ab0d05c3c6587a3b6ea040d8a52"
  },
  "opensees": {
   "package": "openseespy",
@@ -359,7 +359,7 @@
     "carapace": 210,
     "opensees": 210
    },
-   "worst": 0.000004743579868820703,
+   "worst": 0.0000047435798689662215,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -389,7 +389,7 @@
     "carapace": 100,
     "opensees": 100
    },
-   "worst": 0.000002514207949173388,
+   "worst": 0.0000025142079487319237,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -419,7 +419,7 @@
     "carapace": 2110,
     "opensees": 2110
    },
-   "worst": 0.000003636500673361152,
+   "worst": 0.0000036365006742216837,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -722,7 +722,7 @@
     "carapace": 2110,
     "opensees": 2110
    },
-   "worst": 0.000004031988672131672,
+   "worst": 0.000004031988527883999,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -755,7 +755,7 @@
     "carapace": 2110,
     "opensees": 2110
    },
-   "worst": 0.000003132270590378721,
+   "worst": 0.0000031322705909631145,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -910,7 +910,7 @@
     "carapace": 70,
     "opensees": 70
    },
-   "worst": 0.0000823589547360704,
+   "worst": 0.00008235895472960692,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1219,7 +1219,7 @@
     "carapace": 610,
     "opensees": 610
    },
-   "worst": 0.0000015065493971485254,
+   "worst": 0.0000015065493972362324,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1747,7 +1747,7 @@
     "carapace": 400,
     "opensees": 400
    },
-   "worst": 0.0000034060406038737552,
+   "worst": 0.0000034060406445986707,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -1778,7 +1778,7 @@
     "carapace": 400,
     "opensees": 400
    },
-   "worst": 0.0000022295496300294922,
+   "worst": 0.000002229549702842054,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/cases.ts",
@@ -1808,7 +1808,7 @@
     "carapace": 400,
     "opensees": 400
    },
-   "worst": 0.2575428124457064,
+   "worst": 0.0000027999472874974233,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1838,7 +1838,7 @@
     "carapace": 400,
     "opensees": 400
    },
-   "worst": 0.0000024078110500111234,
+   "worst": 0.0000024078111362606365,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1868,7 +1868,7 @@
     "carapace": 100,
     "opensees": 100
    },
-   "worst": 0.0000025136735136292037,
+   "worst": 0.0000025136735131877395,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1898,7 +1898,7 @@
     "carapace": 100,
     "opensees": 100
    },
-   "worst": 0.0000025136735136292037,
+   "worst": 0.0000025136735131877395,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1928,7 +1928,7 @@
     "carapace": 100,
     "opensees": 100
    },
-   "worst": 0.0000025136735133348945,
+   "worst": 0.0000025136735127462752,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1959,7 +1959,7 @@
     "carapace": 100,
     "opensees": 100
    },
-   "worst": 0.000002513673514217823,
+   "worst": 0.0000025136735145121327,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
@@ -1990,7 +1990,7 @@
     "carapace": 100,
     "opensees": 100
    },
-   "worst": 0.000002513673514217823,
+   "worst": 0.0000025136735133348945,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",
