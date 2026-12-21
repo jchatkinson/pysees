@@ -98,6 +98,10 @@ const PATTERNS_FIELD: ArgDef = {
   description: 'Pattern tags this stage ramps. Leave empty to apply every pattern no other analysis stage claims.',
 }
 
+/** A case's name in the results and combinations. PySees only: neither the run nor the export uses it. */
+const NAME_FIELD: ArgDef = { kind: 'str', name: 'name', label: 'Case name', description: 'Shown in the results and load combinations. Leave empty to name the case by its load patterns or direction.' }
+const caseName = (params: Record<string, unknown>) => (typeof params.name === 'string' && params.name.trim() ? { name: params.name.trim() } : {})
+
 export function blockPatternTags(params: Record<string, unknown>): number[] {
   // `holdPatterns` is the pre-`patterns` spelling, kept so already-saved histories still resolve.
   const raw = Array.isArray(params.patterns) && params.patterns.length ? params.patterns : params.holdPatterns
@@ -174,6 +178,7 @@ const runGravityAnalysis: AnalysisBlockDef = {
   description: 'Static analysis ramping the chosen load patterns in `steps` load-control increments (gravity, or any other load case).',
   paramsSchema: [
     PATTERNS_FIELD,
+    NAME_FIELD,
     { kind: 'int', name: 'steps', label: 'Steps', defaultValue: 10, required: true },
     { kind: 'choice', name: 'holdLoads', label: 'Hold Loads Afterward', options: ['Yes', 'No'], yields: { Yes: [], No: [] }, defaultValue: 'Yes', description: 'Freeze these loads at full value for later stages (loadConst).' },
     ...CONVERGENCE_SCHEMA,
@@ -201,6 +206,7 @@ const runGravityAnalysis: AnalysisBlockDef = {
       ...convergenceStage(params),
       patterns: blockPatternTags(params),
       holdLoads: params.holdLoads !== 'No',
+      ...caseName(params),
     }
   },
 }
@@ -363,6 +369,7 @@ const runResponseSpectrum: AnalysisBlockDef = {
     { kind: 'float', name: 'scale', label: 'Scale factor', defaultValue: 1, description: 'Multiplies the spectrum: g if it is in units of g, times importance and 1/(RdRo) for a design spectrum.' },
     { kind: 'choice', name: 'rule', label: 'Modal combination', options: ['CQC', 'SRSS'], yields: { CQC: [], SRSS: [] }, defaultValue: 'CQC' },
     { kind: 'float', name: 'damping', label: 'Damping ratio (CQC)', defaultValue: 0.05 },
+    NAME_FIELD,
   ],
   build: (params, model) => {
     const p = spectrumParams(params), series = scaledSpectrum(model, p.seriesTag, p.scale)
@@ -379,7 +386,7 @@ const runResponseSpectrum: AnalysisBlockDef = {
       ...(series.calls.length ? [ops('remove', ['timeSeries', series.tag])] : []),
     ]
   },
-  toStage: (params) => ({ kind: 'responseSpectrum', id: 'response-spectrum', ...spectrumParams(params) }),
+  toStage: (params) => ({ kind: 'responseSpectrum', id: 'response-spectrum', ...spectrumParams(params), ...caseName(params) }),
 }
 
 const resetModel: AnalysisBlockDef = {

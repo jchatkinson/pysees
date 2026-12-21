@@ -71,7 +71,7 @@ export function mergeIntoArea(model: Model, ids: number[]): { model: Model; id: 
   elements.set(id, { id, eleType: 'area', nodes: [outline, ...openings].flat(), args: { ...extra, ...args } as unknown as Record<string, unknown> })
   // Nodes only the merged shells used go (the area would mesh through them): unless supported, with mass, loaded or constrained.
   const keep = new Set([...elements.values()].flatMap((e) => e.nodes))
-  for (const p of patterns.values()) for (const c of p.children) if (c.kind === 'load' || c.kind === 'sp') keep.add(Number(c.args.nodeTag))
+  for (const p of patterns.values()) for (const c of p.children) if (c.kind === 'load' || c.kind === 'sp' || c.kind === 'diaphragmLoad') keep.add(Number(c.args.nodeTag))
   for (const mp of model.mpConstraints.values()) for (const [k, v] of Object.entries(mp.args)) if (/node/i.test(k)) for (const x of [v].flat()) keep.add(Number(x))
   const inShells = new Set(shells.flatMap((e) => e!.nodes))
   const nodes = new Map([...model.nodes].filter(([nid]) => keep.has(nid) || !inShells.has(nid) || model.fixes.has(nid) || model.masses.has(nid)))

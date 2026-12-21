@@ -7,7 +7,7 @@ keywords: ribbon file model edit view results tab keyboard shortcut hotkey escap
 
 | Tab | Holds |
 |---|---|
-| File | New (asks first; clears model, history and results), Open and Save a [project](/docs/files/save-open-projects), Import a .tcl / .py script, Export .tcl |
+| File | New (asks first; clears model, history and results), Open and Save a [project](/docs/files/save-open-projects), Import a .tcl / .py script, an [ETABS model](/docs/files/etabs-import) or a [Perform-3D model](/docs/files/perform3d-import), Export .tcl |
 | Model | [Views](/docs/viewport/views) (first on Model, Edit, View and Results), Undo / Redo, [drawing tools](/docs/model/drawing-tools), selection, Define: [Grids & levels](/docs/model/grids-levels), [Underlays](/docs/viewport/underlays), [Units](/docs/viewport/units) |
 | Edit | Undo / Redo, selection and Isolate, [Move, Copy, Mirror, Divide, Merge, assign loads](/docs/model/editing) |
 | View | Views, stories, zoom and the [display toggles](/docs/viewport/view-menu) |

@@ -1,4 +1,4 @@
-import type { LoadAssignment, Model } from '@/app/types/model'
+import type { ElementEntity, LoadAssignment, Model, NodeEntity } from '@/app/types/model'
 import type { MeshProblem } from '@/app/lib/autoMesh'
 
 type V3 = [number, number, number]
@@ -70,6 +70,23 @@ function build(authored: Model, meshed: Model): { model: Model; problems: MeshPr
   }
   if (leftOut) problems.push({ severity: 'warning', message: `Floor diaphragms: ${leftOut} node${leftOut > 1 ? 's' : ''} restrained in plane or already constrained left out.` })
   return { model: { ...meshed, nodes, fixes, mpConstraints, nextIds: { ...meshed.nextIds, node: nextNode, mpConstraint: nextC } }, problems }
+}
+
+/**
+ * Where a story load is drawn on the authored model (the centre of mass is known only when the model runs): the point it acts at when it
+ * has one (`at`), else the middle of the diaphragm floors' corners at its node's elevation, else the node.
+ */
+export function storyLoadPoint(args: Record<string, unknown>, nodes: ReadonlyMap<number, NodeEntity>, floors: Iterable<ElementEntity>): number[] | null {
+  if (Array.isArray(args.at)) return args.at as number[]
+  const n = Number(args.nodeTag), at = nodes.get(n)?.coords
+  if (!at) return null
+  const list = [...floors].filter((f) => f.eleType === 'area' && floorDiaphragmOf(f.args))
+  const own = list.find((f) => f.nodes.includes(n))
+  if (!own) return at
+  const z = (f: ElementEntity) => nodes.get(f.nodes[0])?.coords[2] ?? NaN
+  const corners = [...new Set(list.filter((f) => floorDiaphragmOf(f.args) === floorDiaphragmOf(own.args) && Math.abs(z(f) - z(own)) <= 1e-6 * Math.max(1, Math.abs(z(own)))).flatMap((f) => f.nodes))]
+    .map((id) => nodes.get(id)?.coords).filter((c): c is number[] => !!c)
+  return [0, 1, 2].map((k) => corners.reduce((s, c) => s + (c[k] ?? 0), 0) / corners.length)
 }
 
 /** The rigid diaphragm holding a node (as retained or constrained node), by its retained node. */

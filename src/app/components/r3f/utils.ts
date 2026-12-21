@@ -34,7 +34,7 @@ export function loadGlyphCount(patterns: PatternEntity[], hiddenPatterns: number
   for (const p of patterns) {
     if (hiddenPatterns.includes(p.id)) continue
     for (const c of p.children) {
-      if (c.kind === 'load' && showNodal) n++
+      if ((c.kind === 'load' || c.kind === 'diaphragmLoad') && showNodal) n++
     }
   }
   return n

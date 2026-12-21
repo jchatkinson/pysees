@@ -35,7 +35,7 @@ OpenSees is optional. Users who want to run their model in OpenSees can export i
 - Plot overlay and data tables for recorded channels.
 - Material Preview: chart the response of a uniaxial material under a monotonic, cyclic, or custom strain protocol, computed by Carapace.
 - Projects saved as annotated OpenSeesPy scripts (`File > Save`); Tcl export (`File > Export .tcl`), checked against real OpenSees in the test suite.
-- Script import (`File > Import`): reads an OpenSees Tcl or OpenSeesPy script into an ordinary PySees model. The script is parsed, not executed.
+- Script import (`File > Import`): reads an OpenSees Tcl or OpenSeesPy script into an ordinary PySees model. The script is parsed, not executed. Also reads ETABS (`.e2k`) and Perform-3D (`ECHO.txt`) models.
 
 ## Roadmap
 

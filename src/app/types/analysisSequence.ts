@@ -31,6 +31,8 @@ export type AnalysisStage =
   | {
       kind: 'static'
       id: string
+      /** The case's name (an imported ETABS case); without one the case is named by its patterns. */
+      name?: string
       steps: number
       integrator: IntegratorSpec
       algorithm: AlgorithmKind
@@ -46,7 +48,7 @@ export type AnalysisStage =
   /** Response spectrum (OpenSees `eigen` + `responseSpectrumAnalysis` per mode): one recorded step per mode, that mode's peak response.
    * `seriesTag` is the spectrum (a Path time series: periods as times, Sa as values); `direction` 0-based; `damping` and `rule` are how
    * PySees combines the modes (`lib/spectrum.ts`), not part of the run. */
-  | { kind: 'responseSpectrum'; id: string; modes: number; direction: number; seriesTag: number; scale: number; damping: number; rule: 'CQC' | 'SRSS' }
+  | { kind: 'responseSpectrum'; id: string; modes: number; direction: number; seriesTag: number; scale: number; damping: number; rule: 'CQC' | 'SRSS'; name?: string }
   /** Reverts the model to its initial state (OpenSees `reset`): zero displacements and history, loads un-frozen. */
   | { kind: 'reset'; id: string }
   /** Installs the stud walls' sheathing (Carapace-only): stages before it take gravity down the framing alone. */

@@ -31,8 +31,8 @@ export function downloadText(text: string, filename: string, type = 'text/plain'
 }
 
 /**
- * Open a saved project or import an OpenSees script or a Perform-3D echo (ECHO.txt, with ECHO001.txt selected alongside): read it, then show
- * the preview dialog, which runs `project.open` / `project.init`.
+ * Open a saved project or import an OpenSees script, an ETABS model (.e2k) or a Perform-3D echo (ECHO.txt, with ECHO001.txt selected alongside): read it,
+ * then show the preview dialog, which runs `project.open` / `project.init`.
  */
 export async function openScriptFile(accept: string) {
   const files = await pickFiles(accept)

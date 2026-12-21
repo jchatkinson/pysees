@@ -590,6 +590,7 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
   const stageCount = new Map<string, number>()
   const stageId = (base: string) => { const n = (stageCount.get(base) ?? 0) + 1; stageCount.set(base, n); return n === 1 ? base : `${base}-${n}` }
   const scaled = new Map<string, number>()
+  const spectra = new Map<string, number>() // function name → its time series
   const caseTypes: Record<string, LoadType> = {}
   const modalModes = (name?: string) => m.cases.get(name ?? '')?.maxModes ?? [...m.cases.values()].find((c) => /modal/i.test(c.type))?.maxModes ?? 12
   if (m.pDelta) notes.add('warning', 'P-Delta is not imported: every case is linear without it.')
@@ -608,7 +609,7 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
         ids2.push(id)
       }
       if (!ids2.length) { notes.add('warning', `Case "${c.name}" has no loads; skipped.`, c.line); continue }
-      analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: ids2, steps: 1, holdLoads: 'Yes' } })
+      analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'run-gravity-analysis', params: { patterns: ids2, steps: 1, holdLoads: 'Yes', name: c.name } })
       const sid = stageId('static-load')
       stageOfCase.set(c.name, sid)
       const types = new Set(c.loads.map(([pn]) => loadTypes[pn]).filter(Boolean))
@@ -624,13 +625,14 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
       const acc = dirs[0]
       const fn = m.functions.get(acc.func)
       if (!fn || fn.type.toUpperCase() !== 'SPECTRUM' || fn.values.length < 2) { notes.add('warning', `Response spectrum case "${c.name}": function "${acc.func}" is not a user spectrum with values (code spectra and files are not imported); skipped.`, c.line); continue }
-      let ts = [...built.timeSeries.values()].find((s) => s.args.__function === fn.name)?.id
+      let ts = spectra.get(fn.name)
       if (ts === undefined) {
         ts = ++ids.ts
+        spectra.set(fn.name, ts)
         const pts = fn.values[0][0] === 0 ? fn.values : [[0, fn.values[0][1]] as [number, number], ...fn.values]
         built.timeSeries.set(ts, { id: ts, tsType: 'Path', args: { type: 'Path', tag: ts, values: pts.map((p) => p[1]), time: pts.map((p) => p[0]), '-useLast': true } })
       }
-      analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'run-response-spectrum', params: { seriesTag: ts, direction: ['X', 'Y', 'Z'][Number(acc.dir[1]) - 1], modes: modalModes(c.modalCase), scale: acc.sf, rule: 'CQC', damping: c.damping ?? 0.05 } })
+      analysisCommands.push({ type: 'ANALYSIS_BLOCK', blockId: 'run-response-spectrum', params: { seriesTag: ts, direction: ['X', 'Y', 'Z'][Number(acc.dir[1]) - 1], modes: modalModes(c.modalCase), scale: acc.sf, rule: 'CQC', damping: c.damping ?? 0.05, name: c.name } })
       const sid = stageId('response-spectrum')
       stageOfCase.set(c.name, sid)
       caseTypes[sid] = 'E'

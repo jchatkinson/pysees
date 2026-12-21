@@ -1,4 +1,4 @@
-import type { LoadAssignment, Model } from '@/app/types/model'
+import type { ElementEntity, LoadAssignment, Model, NodeEntity } from '@/app/types/model'
 import type { MeshProblem } from '@/app/lib/autoMesh'
 import { lineLoadIntegral } from '@/app/lib/etabs/tributary'
 
@@ -57,6 +57,31 @@ export function withLineLoads(model: Model): { model: Model; problems: MeshProbl
   const out = { model: { ...model, patterns }, problems }
   cache.set(model, out)
   return out
+}
+
+/** A line load's loaded part: its ends along the segment, the smallest and largest force per length on it, the mean, and the total. */
+export function lineLoadExtent(args: Record<string, unknown>): { a: V3; b: V3; min: number; max: number; mean: number; total: number; dir: V3 } | null {
+  const from = args.from as V3, to = args.to as V3, w = (args.w as [number, number][]) ?? []
+  const L = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2])
+  if (!(L > 0) || w.length < 2) return null
+  const s0 = w[0][0], s1 = w[w.length - 1][0]
+  if (!(s1 > s0)) return null
+  const at = (s: number) => from.map((c, k) => c + ((to[k] - c) * s) / L) as V3
+  const total = lineLoadIntegral(w, -Infinity, Infinity)
+  let min = Infinity, max = -Infinity
+  for (const [, q] of w) { min = Math.min(min, q); max = Math.max(max, q) }
+  return { a: at(s0), b: at(s1), min, max, mean: total / (s1 - s0), total, dir: (args.dir as V3) ?? [0, 0, -1] }
+}
+
+/** Whether a line load lies on an element: along a member, or along an edge of an area (a wall's top or bottom). */
+export function lineLoadOn(args: Record<string, unknown>, e: ElementEntity, nodes: ReadonlyMap<number, NodeEntity>): boolean {
+  const from = args.from as V3, to = args.to as V3
+  const tol = 1e-6 * Math.max(1, Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]))
+  const same = (n: number, p: V3) => { const c = nodes.get(n)?.coords; return !!c && Math.hypot(c[0] - p[0], c[1] - p[1], (c[2] ?? 0) - p[2]) <= tol }
+  return e.nodes.some((n, k) => {
+    const m = e.nodes[(k + 1) % e.nodes.length]
+    return (same(n, from) && same(m, to)) || (same(n, to) && same(m, from))
+  })
 }
 
 /** The nodal loads a resolved `lineLoad` or `diaphragmLoad` carries (`args.nodal`), as `[node, ...6 components]`. */

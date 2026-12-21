@@ -14,7 +14,7 @@ export function readScriptFile(text: string, filename = ''): ImportResult {
 const MAX_SCRIPT_BYTES = 5_000_000, MAX_ECHO_BYTES = 60_000_000
 
 /**
- * Reads the files chosen to open or import: a script or saved project (one file), or a Perform-3D structure echo (`ECHO.txt`) with any
+ * Reads the files chosen to open or import: a script or saved project (one file), an ETABS model (`.e2k`), or a Perform-3D structure echo (`ECHO.txt`) with any
  * analysis echoes (`ECHO001.txt` …) chosen alongside it. Returns an error message instead when the choice cannot be read.
  */
 export async function readImportFiles(files: File[]): Promise<{ fileName: string; result: ImportResult } | { error: string }> {
@@ -37,7 +37,7 @@ export async function readImportFiles(files: File[]): Promise<{ fileName: string
     return { fileName: e2k.f.name, result: importE2k(await e2k.f.text(), { aisc }) }
   }
   if (heads.some((h) => isPerformAnalysisEcho(h.head))) return { error: 'This is a Perform-3D analysis echo; choose the structure echo (ECHO.txt) together with it.' }
-  if (files.length > 1) return { error: 'Choose one script, or a Perform-3D ECHO.txt with its ECHO001.txt.' }
+  if (files.length > 1) return { error: 'Choose one script or .e2k, or a Perform-3D ECHO.txt with its ECHO001.txt.' }
   const [file] = files
   if (file.size > MAX_SCRIPT_BYTES) return { error: `${file.name} is too large to import (limit ${MAX_SCRIPT_BYTES / 1e6} MB).` }
   return { fileName: file.name, result: readScriptFile(await file.text(), file.name) }

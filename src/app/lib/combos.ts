@@ -27,11 +27,11 @@ export function guessLoadType(name: string): LoadType {
 export function comboCases(model: Model, history: AnalysisHistory): ComboCase[] {
   const { sequence } = compileAnalysisSequence(history, model)
   return sequence.stages.flatMap((s) => {
-    if (s.kind === 'responseSpectrum') return [{ stageId: s.id, name: `RS ${'XYZ'[s.direction] ?? ''}${s.id === 'response-spectrum' ? '' : ` (${s.id})`}`, guess: 'E' as LoadType, spectrum: true }]
+    if (s.kind === 'responseSpectrum') return [{ stageId: s.id, name: s.name ?? `RS ${'XYZ'[s.direction] ?? ''}${s.id === 'response-spectrum' ? '' : ` (${s.id})`}`, guess: 'E' as LoadType, spectrum: true }]
     if (s.kind !== 'static') return []
     const names = (s.patterns ?? []).map((t) => model.patterns.get(t)?.name ?? `Pattern ${t}`)
-    const name = names.length ? names.join(' + ') : s.id
-    return [{ stageId: s.id, name, guess: guessLoadType(name) }]
+    const byPatterns = names.length ? names.join(' + ') : s.id
+    return [{ stageId: s.id, name: s.name ?? byPatterns, guess: guessLoadType(byPatterns) }]
   })
 }
 

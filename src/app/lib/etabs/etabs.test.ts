@@ -5,7 +5,13 @@ import { frameAxes } from '@/app/lib/etabs/build'
 import { importE2k } from '@/app/lib/etabs'
 import { tributaryLineLoads, lineLoadIntegral } from '@/app/lib/etabs/tributary'
 import { initProject } from '@/app/lib/ops/project'
-import { initParamsOf } from '@/app/lib/project/open'
+import { canImport, initParamsOf, readImportFiles } from '@/app/lib/project/open'
+import { executeOp } from '@/app/lib/ops/registry'
+import { runCarapace } from '@/app/lib/commands/carapaceRunner'
+import { comboCases } from '@/app/lib/combos'
+import { assignmentsOf } from '@/app/lib/assignments'
+import { storyLoadPoint } from '@/app/lib/floorDiaphragms'
+import { lineLoadExtent } from '@/app/lib/lineLoads'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { exportScript } from '@/app/lib/exportScript'
@@ -256,6 +262,71 @@ describe('e2k import', () => {
     const children = (m: Model) => [...m.patterns.values()].map((x) => x.children)
     expect(children(back.project!.model)).toEqual(children(p.model))
     expect(back.project!.model.elements.get(3)?.args).toEqual(p.model.elements.get(3)?.args) // area args (diaphragm) survive
+  })
+})
+
+describe('File › Import with an .e2k', () => {
+  /** What the Import button does: read the picked file, then the preview dialog's `project.init`. */
+  const importFile = async (text: string) => {
+    const read = await readImportFiles([new File([text], 'tower.e2k')])
+    if ('error' in read) throw new Error(read.error)
+    expect(canImport(read.result)).toBe(true)
+    const empty = { project: initProject({ ndm: 3, ndf: 6 }), selection: { scene: { nodes: [], elements: [] }, entity: null, analysis: { index: null, insertAt: null }, previous: null }, view: { kind: '3d' as const } }
+    const r = executeOp(empty, 'project.init', initParamsOf(read.result))
+    expect((r.diagnostics ?? []).filter((d) => d.severity === 'error')).toEqual([])
+    return { ...empty.project, ...r.project } as typeof empty.project
+  }
+
+  it.each([['two-way', false], ['one-way', true]])('reads the file, builds the project and runs it in equilibrium (%s floors)', async (_, oneWay) => {
+    const p = await importFile(fixture({ oneWay }))
+    const run = runCarapace(p.model, p.analysis)
+    expect(run.error).toBeNull()
+    const base = new Set([...withAnalysisModel(p.model).model.nodes.values()].filter((n) => n.coords[2] === 0).map((n) => n.id))
+    const plans = run.compile.recorderPlans.filter((q) => q.kind === 'reaction' && base.has(q.targetTag))
+    expect(plans.length).toBeGreaterThan(4)
+    /** The base reactions a stage adds (loads are held, so each stage's last row less its initial one). */
+    const added = (stageId: string, dof: number) => {
+      const stage = run.compile.input!.sequence.stages.findIndex((s) => s.id === stageId), last = run.stageOfStep.lastIndexOf(stage), before = run.initial.get(stage)!
+      return plans.reduce((s, q) => s + run.columns[q.columnOffset + dof][last] - before[q.columnOffset + dof], 0)
+    }
+    close(added('static-load-2', 2), 0.0005 * 240 * 240 * 2, 1e-6) // Live: both floors
+    close(added('static-load-3', 0), -30, 1e-6) // EQX: 20 + 10 at the diaphragms
+    // Dead: four walls 240 × 120 × 10, two slabs 240 × 240 × 8, two beams 240 × 24 × 12.
+    close(added('static-load', 2), 8.68e-5 * (4 * 240 * 120 * 10 + 2 * 240 * 240 * 8 + 2 * 240 * 24 * 12), 1e-6)
+  })
+
+  it('refuses two files at once', async () => {
+    const f = () => new File([fixture()], 'a.e2k')
+    expect(await readImportFiles([f(), f()])).toEqual({ error: 'Choose one ETABS .e2k file.' })
+  })
+
+  it('names the cases as ETABS does and shares one spectrum between them', async () => {
+    const text = fixture().replace('$ LOAD COMBINATIONS', `  LOADCASE "RSY"  TYPE  "Response Spectrum"  MODALCASE  "Modal"
+  LOADCASE "RSY"  ACCEL  "U2"  FUNC  "Spec"  SF  386.09
+  LOADCASE "Gravity"  TYPE  "Linear Static"
+  LOADCASE "Gravity"  LOADPAT  "Dead"  SF  1
+  LOADCASE "Gravity"  LOADPAT  "Live"  SF  0.5
+$ LOAD COMBINATIONS`)
+    const p = await importFile(text)
+    expect(comboCases(p.model, p.analysis).map((c) => c.name)).toEqual(['Dead', 'Live', 'EQX', 'RSX', 'RSY', 'Gravity'])
+    expect(p.model.timeSeries.size).toBe(2) // Linear and the one spectrum
+  })
+
+  it('shows floor diaphragms, story loads and line loads where they act', async () => {
+    const p = await importFile(fixture({ oneWay: true })), m = p.model
+    const area = (label: string) => [...m.elements.values()].find((e) => e.args.label === label)!
+    const rows = (id: number) => assignmentsOf(m, { kind: 'element', id })
+    const floor = rows(area('F1').id)
+    expect(floor.some((r) => r.label === 'Rigid diaphragm' && r.parts[0] === 'D1')).toBe(true)
+    expect(floor.some((r) => r.label === 'EQX' && r.parts.includes('at the centre of mass'))).toBe(true)
+    expect(rows(area('PW1').id).some((r) => r.label === 'Live' && r.parts[0] === 'line load')).toBe(true)
+    const remove = floor.find((r) => r.label === 'Rigid diaphragm')!.remove!
+    const next = executeOp({ project: p, selection: { scene: { nodes: [], elements: [] }, entity: null, analysis: { index: null, insertAt: null }, previous: null }, view: { kind: '3d' } }, remove.id, remove.params as never)
+    expect(next.project!.model!.elements.get(area('F1').id)!.args).not.toHaveProperty('diaphragm')
+    // Drawn: the story load at the middle of its floor, the line load over the support's length with its total.
+    const eqx = [...m.patterns.values()].find((x) => x.name === 'EQX')!.children[0], live = [...m.patterns.values()].find((x) => x.name === 'Live')!.children[0]
+    expect(storyLoadPoint(eqx.args, m.nodes, m.elements.values())?.slice(0, 2)).toEqual([120, 120])
+    close(lineLoadExtent(live.args)!.total, 0.0005 * 240 * 120, 1e-9)
   })
 })
 

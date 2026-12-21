@@ -1,6 +1,6 @@
 # ETABS .e2k import plan
 
-Status: first version implemented (branch `worktree-etabs-e2k-import`); see Findings for what is checked and what is open.
+Status: first version implemented and merged; see Findings for what is checked and Open for what is not.
 
 File › Import reads an ETABS text model (`.e2k`, File › Export › ETABS .e2k in ETABS) into a new PySees project: the model, its grids
 and levels, load patterns, mass source, analysis (modal, response spectrum, linear static cases) and load combinations. Like the
@@ -63,7 +63,7 @@ Geometry is by **plan point and story**:
 | `AREALOAD` `UNIFF`, `UNIFLOADSET` | shell pressure; on a one-way floor, **tributary loads** (new, below) |
 | `SEISMIC`/`WIND` user loads at a diaphragm | **story loads** at the floor diaphragm's centre of mass (new, below); with `XLOC YLOC`, at that point; code-generated (auto) lateral loads skipped with a warning naming the pattern |
 | `MASSSOURCE` | mass source: from loads (patterns × factors), lateral only, elements included or not |
-| `Linear Static` case | a static load block per case (patterns × factors), held off (each case from zero) |
+| `Linear Static` case | a static load block per case (patterns × factors), named after the case, its loads held; the results and combinations take each case's own change (the model is linear) |
 | `Modal - Eigen` / `Modal - Ritz` | an eigen block (`MAXMODES`); Ritz as eigen with a note |
 | `Response Spectrum` | a response spectrum block per direction (`U1`/`U2`/`U3`), the function as a Path series, `SF` as scale, constant damping, CQC/SRSS; `ECCENRATIOTYPICAL` skipped with a warning (accidental torsion not modelled) |
 | P-Delta, nonlinear static, staged construction, time history | skipped with a warning |
@@ -136,6 +136,12 @@ unsupported section shapes, releases, auto lateral loads, eccentricities, P-Delt
 - default local axes of members (ANG = 0) and floors (axis 1, the one-way span);
 - the cardinal point numbering (1–11) as offsets from the centroid;
 - a sample model's base reactions, periods and story shears against ETABS' own results.
+
+## Open
+
+- The items to verify above, and the period difference below.
+- Not imported (each with a warning): absolute and range combinations, accidental eccentricity, code spectra, auto lateral loads, P-Delta.
+- Localized meshing in Carapace for large buildings.
 
 ## Findings (2026-12-21)
 

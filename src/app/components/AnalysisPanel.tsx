@@ -32,7 +32,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 function summary(cmd: AnalysisCommand): string {
   if (cmd.type === 'ANALYSIS_BLOCK') {
     const block = getAnalysisBlock(cmd.blockId)
-    return `[block] ${block?.label ?? cmd.blockId}`
+    return `[block] ${block?.label ?? cmd.blockId}${typeof cmd.params.name === 'string' && cmd.params.name ? `: ${cmd.params.name}` : ''}`
   }
   if (cmd.type === 'SCRIPT_GROUP') return `script (${cmd.commands.length} cmds)`
   if (Array.isArray(cmd.values.__args)) {

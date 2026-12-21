@@ -17,6 +17,31 @@ type ChangelogItem = {
 
 const CHANGELOG_ITEMS: ChangelogItem[] = [
   {
+    version: 'v0.13.0',
+    date: 'December 21, 2026',
+    title: 'Import Your ETABS Models',
+    subtitle: 'File › Import reads an ETABS .e2k file into a complete PySees project.',
+    content: (
+      <>
+        <p>Export your building from ETABS as an .e2k text file, choose it in File › Import, and PySees rebuilds it: stories, grids, walls, floors, frames, supports, load patterns, the mass source, linear static, modal and response spectrum cases, and load combinations. Before anything is replaced, the preview counts what was read and lists everything that was approximated or skipped.</p>
+        <p>Three ETABS behaviours come with it. A rigid diaphragm holds every node of its floor's mesh, not just the drawn corners. Seismic and wind user loads act at each floor's centre of mass. Floors with one-way load distribution send their area loads to the walls and beams along the span. You can see these loads in the viewport and under Assignments.</p>
+        <p>This is a first version. Code-generated lateral loads, code spectra, accidental eccentricity and P-Delta aren't imported yet, and large buildings can make very large meshes. Check periods and base reactions against ETABS before relying on an imported model.</p>
+      </>
+    ),
+    new: [
+      'File › Import reads ETABS .e2k files, from the ribbon or the start dialog',
+      'Rigid floor diaphragms over a floor\'s whole mesh, story loads at the centre of mass, and one-way floor loads on their supports',
+      'Case name on static and response spectrum blocks, shown in the results and load combinations',
+    ],
+    updates: [
+      'Assignments lists a floor\'s rigid diaphragm, story loads and line loads',
+    ],
+    bugs: [
+      'Saved projects that combine shell stiffness modifiers with a mass source open again',
+      'Very large meshes no longer fail when rigid diaphragms are prepared for a run',
+    ],
+  },
+  {
     version: 'v0.12.0',
     date: 'December 21, 2026',
     title: 'Earthquakes That Finish, and Why Steps Struggle',

@@ -7,6 +7,8 @@ import { eleLoadKind } from '@/app/lib/shells'
 import { isShell } from '@/app/lib/commands/tables'
 import { isArea } from '@/app/lib/areas'
 import { frameMesh } from '@/app/lib/autoMesh'
+import { lineLoadExtent, lineLoadOn } from '@/app/lib/lineLoads'
+import { floorDiaphragmOf } from '@/app/lib/floorDiaphragms'
 import { soilOf } from '@/app/lib/soilSprings'
 
 /**
@@ -33,10 +35,21 @@ const FORCE_NAMES = { 2: ['Fx', 'Fy', 'Mz'], 3: ['Fx', 'Fy', 'Fz', 'Mx', 'My', '
 const patternName = (model: Model, id: number) => model.patterns.get(id)?.name ?? `Pattern ${id}`
 const isMember = (e: ElementEntity) => e.nodes.length === 2 && (/BeamColumn$/i.test(e.eleType) || /^truss$/i.test(e.eleType))
 
+/** A story load on a rigid diaphragm: its forces and where they act. */
+function storyLoadParts(c: LoadAssignment): Part[] {
+  const comps = (['fx', 'fy', 'mz'] as const).flatMap((k): Part[] => (Number(c.args[k]) ? [`${k[0].toUpperCase()}${k[1]}`, { value: Number(c.args[k]), cat: k === 'mz' ? 'moment' : 'force' }] : []))
+  return ['story load', ...comps, Array.isArray(c.args.at) ? 'at a point' : 'at the centre of mass']
+}
+
 /** A load on an element, in words and values. */
 function elementLoadParts(c: LoadAssignment): Part[] {
   const a = c.args as Record<string, number>
   if (c.kind === 'floorLoad') return ['area load', { value: (c.args.loads as { w: number }[]).reduce((s, l) => s + l.w, 0), cat: 'stress' }]
+  if (c.kind === 'diaphragmLoad') return storyLoadParts(c)
+  if (c.kind === 'lineLoad') {
+    const l = lineLoadExtent(c.args)
+    return l ? ['line load', { value: l.min, cat: 'forcePerLength' }, ...(l.max - l.min > 1e-6 * Math.abs(l.max) ? ['to', { value: l.max, cat: 'forcePerLength' as Category }] : []), '· total', { value: l.total, cat: 'force' }] : ['line load']
+  }
   switch (eleLoadKind(c.args)) {
     case 'pressure': return ['pressure', { value: a.pressure, cat: 'stress' }]
     case 'selfWeight': return ['self-weight', ...(['bx', 'by', 'bz'] as const).flatMap((k): Part[] => (a[k] ? [k, { value: a[k], cat: 'acceleration' }] : []))]
@@ -61,6 +74,7 @@ export function assignmentsOf(model: Model, target: Target): AssignmentRow[] {
     if (fix) rows.push({ kind: 'support', label: 'Support', parts: [fix.dofs.length === (model.config?.ndf ?? 6) ? 'fixed' : `restrained ${fix.dofs.map((d) => DOF_NAMES[ndm][d - 1] ?? d).join(' ')}`], remove: { id: 'support.remove', params: { nodes: [id] } } })
     const mass = model.masses.get(id)
     if (mass) rows.push({ kind: 'mass', label: 'Mass', parts: mass.values.flatMap((v, k) => (v ? [DOF_NAMES[ndm][k] ?? `dof ${k + 1}`, { value: v, cat: k < ndm ? 'mass' as Category : 'massInertia' as Category }] : [])) })
+    loadRows((c) => c.kind === 'diaphragmLoad' && Number(c.args.nodeTag) === id, storyLoadParts)
     loadRows((c) => (c.kind === 'load' || c.kind === 'sp') && Number(c.args.nodeTag) === id, (c) => c.kind === 'sp'
       ? ['imposed', DOF_NAMES[ndm][Number(c.args.dof) - 1] ?? `dof ${c.args.dof}`, { value: Number(c.args.value), cat: Number(c.args.dof) <= ndm ? 'length' : null }]
       : (c.args.values as number[]).flatMap((v, k) => (v ? [FORCE_NAMES[ndm][k] ?? `dof ${k + 1}`, { value: v, cat: k < ndm ? 'force' as Category : 'moment' as Category }] : [])))
@@ -91,7 +105,13 @@ export function assignmentsOf(model: Model, target: Target): AssignmentRow[] {
 
   const e = model.elements.get(id)
   if (!e) return rows
-  loadRows((c) => (c.kind === 'eleLoad' && Array.isArray(c.args.eleTags) && (c.args.eleTags as number[]).includes(id)) || (c.kind === 'floorLoad' && c.args.floor === id), elementLoadParts)
+  loadRows((c) => (c.kind === 'eleLoad' && Array.isArray(c.args.eleTags) && (c.args.eleTags as number[]).includes(id)) || (c.kind === 'floorLoad' && c.args.floor === id)
+    || (c.kind === 'lineLoad' && lineLoadOn(c.args, e, model.nodes)) || (c.kind === 'diaphragmLoad' && !!floorDiaphragmOf(e.args) && e.nodes.includes(Number(c.args.nodeTag))), elementLoadParts)
+  const diaphragm = floorDiaphragmOf(e.args)
+  if (diaphragm) {
+    const args = Object.fromEntries(Object.entries(e.args).filter(([k]) => k !== 'diaphragm' && k !== 'diaphragmNodes'))
+    rows.push({ kind: 'constraint', label: 'Rigid diaphragm', parts: [diaphragm], remove: { id: 'entity.write', params: { writes: [{ kind: 'element', entity: { ...e, args } }], label: 'Remove floor diaphragm' } } })
+  }
   const soil = soilOf(e)
   if (soil) {
     const surface = isArea(e.eleType) || isShell(e.eleType)

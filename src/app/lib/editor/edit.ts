@@ -182,7 +182,7 @@ export function mergeNodes(model: Model, nodeIds?: number[]): { model: Model; me
     elements.set(e.id, changed ? { ...e, nodes: ns } : e)
   }
   const remapNode = (v: unknown) => (typeof v === 'number' ? to(v) : Array.isArray(v) ? v.map((x) => (typeof x === 'number' ? to(x) : x)) : v)
-  const patterns = new Map([...model.patterns].map(([id, p]) => [id, { ...p, children: p.children.map((c) => (c.kind === 'load' || c.kind === 'sp' ? { ...c, args: { ...c.args, nodeTag: remapNode(c.args.nodeTag) } } : c)) }]))
+  const patterns = new Map([...model.patterns].map(([id, p]) => [id, { ...p, children: p.children.map((c) => (c.kind === 'load' || c.kind === 'sp' || c.kind === 'diaphragmLoad' ? { ...c, args: { ...c.args, nodeTag: remapNode(c.args.nodeTag) } } : c)) }]))
   const mpConstraints = new Map([...model.mpConstraints].map(([id, c]) => [id, { ...c, args: Object.fromEntries(Object.entries(c.args).map(([k, v]) => [k, /node/i.test(k) ? remapNode(v) : v])) }]))
   return { model: { ...model, nodes, fixes, masses, elements, patterns, mpConstraints }, merged: keep.size }
 }

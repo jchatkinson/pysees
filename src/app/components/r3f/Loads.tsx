@@ -11,6 +11,8 @@ import { rampColor } from '@/app/lib/shellContour'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { useAppStore } from '@/app/store/useAppStore'
 import { memberFrame } from '@/app/lib/memberFrame'
+import { lineLoadExtent } from '@/app/lib/lineLoads'
+import { storyLoadPoint } from '@/app/lib/floorDiaphragms'
 import { eleLoadKind, wallLoadSpec } from '@/app/lib/shells'
 import { isShell } from '@/app/lib/commands/tables'
 import { areaLoadText, batchesLoads, formatLoadValue, patternColor, toVec3 } from './utils'
@@ -245,6 +247,13 @@ export function LoadsLayer({ patterns, nodeMap, elementMap, geomTransfs, section
         return w.length() < 1e-12 ? [] : [{ pid: p.id, a, b, w, label }]
       })
     })) : []
+    // Line loads (one-way floors' tributary loads) as member-load boxes at their mean, labelled with their range.
+    if (showElement) for (const p of visible) for (const c of p.children) {
+      const l = c.kind === 'lineLoad' ? lineLoadExtent(c.args) : null
+      if (!l || Math.abs(l.mean) < 1e-12) continue
+      const label = `w: ${formatLoadValue(l.min)}${l.max - l.min <= 1e-6 * Math.abs(l.max) ? '' : ` → ${formatLoadValue(l.max)}`}`
+      memberLoads.push({ pid: p.id, a: new Vector3(...l.a), b: new Vector3(...l.b), w: new Vector3(...l.dir).multiplyScalar(l.mean), label })
+    }
     // Stud-wall loads (Carapace-only) sit on the wall's top row: a line load as a member-load box (drawn at its mean), a point as an arrow.
     const wallPoints: (NodalArrow & { color: string })[] = []
     if (showElement) for (const p of visible) for (const c of p.children) {
@@ -305,6 +314,15 @@ export function LoadsLayer({ patterns, nodeMap, elementMap, geomTransfs, section
       if (!node || Math.hypot(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0) < 1e-9) continue
       const label = showValues ? v.map((x, i) => (x ? `${dofName(i, ndm)}: ${formatLoadValue(x)}` : null)).filter(Boolean).join('  ') : undefined
       nodal.push({ at: toVec3(node.coords), dir: [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0], label, color: colorOf(p.id) })
+    }
+
+    // Story loads act at their diaphragm's centre of mass, found when the model runs: drawn at the middle of its floor.
+    if (showNodal) for (const p of visible) for (const c of p.children) {
+      if (c.kind !== 'diaphragmLoad') continue
+      const at = storyLoadPoint(c.args, nodeMap, elementMap.values()), fx = Number(c.args.fx) || 0, fy = Number(c.args.fy) || 0, mz = Number(c.args.mz) || 0
+      if (!at || Math.hypot(fx, fy) < 1e-9) continue
+      const label = showValues ? [['Fx', fx], ['Fy', fy], ['Mz', mz]].filter(([, v]) => v).map(([n, v]) => `${n}: ${formatLoadValue(Number(v))}`).join('  ') : undefined
+      nodal.push({ at: toVec3(at), dir: [fx, fy, 0], label, color: colorOf(p.id) })
     }
 
     nodal.push(...wallPoints)
