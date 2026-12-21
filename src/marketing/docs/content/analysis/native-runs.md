@@ -5,15 +5,19 @@ order: 10
 keywords: native run companion pysees-mcp carapace cli cores threads memory large model ground motions detach follow runs folder pairing
 ---
 
-A browser run is limited to one browser tab: its memory and the browser's storage. **Run natively** sends the model to Carapace running as a program on your own computer, through a small companion program, **pysees-mcp**. Nothing is uploaded: the companion only listens on your machine, and results stay in folders on your disk.
+A browser run is limited to one browser tab: its memory and the browser's storage. **Run natively** sends the model to Carapace running as a program on your own computer, through a small companion program, **pysees-mcp**. You don't need an AI for this: the same program also connects AI agents, but native runs work without one. Nothing is uploaded: the companion only listens on your machine, and results stay in folders on your disk.
 
 Use it for large models, long time histories and suites of ground motions.
 
 ## Setting up the companion
 
-If you use Claude Desktop with the PySees extension, there is nothing to set up: the extension runs the companion and includes Carapace (see [Connect an AI](/docs/getting-started/connect-an-ai#installing)).
+### With Claude Desktop
 
-Otherwise install pysees-mcp and the Carapace program of the Studio's release with one line (`irm https://pysees.app/install-mcp.ps1 | iex` in Windows PowerShell), and run it again to update:
+Install the [PySees extension](/docs/getting-started/connect-an-ai#installing). It includes the companion and Carapace, and Claude Desktop runs the companion while it is open. The first time, ask Claude to open PySees Studio and allow the pairing.
+
+### Without AI
+
+Install pysees-mcp and the Carapace program of the Studio's release with one line (`irm https://pysees.app/install-mcp.ps1 | iex` in Windows PowerShell), and run it again to update:
 
 ```bash
 curl -fsSL https://pysees.app/install-mcp.sh | sh
