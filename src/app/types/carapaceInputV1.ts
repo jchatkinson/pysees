@@ -122,7 +122,9 @@ export type StageSpec =
   | { kind: 'reset'; id: string }
   | { kind: 'installSheathing'; id: string }
   | { kind: 'installStaged'; id: string }
-  | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec }
+  /** `initialAcceleration`: `committed` (default; OpenSees' Newmark: the accelerations the stage starts from) or `equilibrium` (solved
+   * from `M a0 = F0 - R(u0) - C v0 - M ι ag(0)`). PySees leaves it unset, matching the OpenSees export. */
+  | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; initialAcceleration?: 'committed' | 'equilibrium' }
 /** Recorder channels stored by the browser results worker. Acceleration and velocity are relative to the ground. */
 export type RecorderSpecWire =
   /** One stud-wall pier quantity (shear flow, drift, base/top moment, chord forces); piers as `wallPiers` finds them. */
