@@ -1,8 +1,9 @@
-import { X } from 'lucide-react'
+import { CheckCircle2, X, XCircle } from 'lucide-react'
 import { Button } from '@/app/components/ui/button'
 import { Progress } from '@/app/components/ui/progress'
 import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/popover'
-import { useAppStore } from '@/app/store/useAppStore'
+import { shownRun, useAppStore } from '@/app/store/useAppStore'
+import type { CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
 import { formatDuration, pieceText, runFraction, runSteps, stageStates, timeRemaining, VERDICT_COLORS, VERDICT_HINTS, type RunProgress } from '@/app/lib/carapace/runProgress'
 
 const mb = (bytes: number | undefined) => (bytes === undefined ? '—' : bytes > 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`)
@@ -97,11 +98,49 @@ export function RunProgressDetails({ p, running }: { p: RunProgress; running: bo
   )
 }
 
-/** Status bar: a compact bar with percent and time left while a run goes on; click for the details, × to cancel. */
+/** A run's diagnostics (compile and pre-flight), each with Select for the nodes and elements it names that are still in the model. */
+export function RunDiagnosticsList({ diagnostics }: { diagnostics: CompileDiagnostic[] }) {
+  const select = ({ nodes, elements }: NonNullable<CompileDiagnostic['select']>) => {
+    const { model, setSceneSelection } = useAppStore.getState()
+    setSceneSelection({ nodes: nodes.filter((n) => model.nodes.has(n)), elements: elements.filter((e) => model.elements.has(e)) })
+  }
+  if (!diagnostics.length) return <p className="text-muted-foreground/60 py-1">No diagnostics.</p>
+  return <>{diagnostics.map((d, i) => (
+    <p key={i} className={d.severity === 'error' ? 'text-destructive' : d.severity === 'warning' ? 'text-amber-600' : 'text-muted-foreground'}>
+      [{d.severity}] {d.message}
+      {d.select && <button className="ml-1 underline hover:text-foreground" onClick={() => select(d.select!)}>Select</button>}
+    </p>
+  ))}</>
+}
+
+/** Status bar, once a run has ended: how it ended; click for its progress, convergence and diagnostics. Stays until the next run, Clear or a new project. */
+function LastRunStatus() {
+  const run = useAppStore(shownRun), stale = useAppStore((s) => s.carapaceRun.status === 'idle')
+  const problems = run.diagnostics.filter((d) => d.severity !== 'info').length
+  const elapsed = run.progress?.record?.elapsed
+  const text = run.status === 'done' ? 'Run complete' : run.status === 'cancelled' ? 'Run cancelled' : 'Run failed'
+  return (
+    <Popover>
+      <PopoverTrigger render={<button className="flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-accent" aria-label="Last run" title="The last run's progress and diagnostics" />}>
+        {run.status === 'done' ? <CheckCircle2 className="size-3 text-emerald-600" /> : <XCircle className={`size-3 ${run.status === 'error' ? 'text-destructive' : ''}`} />}
+        <span className="tabular-nums">{text}{elapsed ? ` · ${formatDuration(elapsed)}` : ''}{problems ? ` · ${problems} warning${problems > 1 ? 's' : ''}` : ''}</span>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="end" className="max-h-[70vh] w-80 overflow-auto">
+        {stale && <p className="text-[11px] text-muted-foreground">The model or analysis has changed since this run.</p>}
+        {run.error && <p className="text-[11px] text-destructive">{run.error}</p>}
+        {run.progress?.record && <RunProgressDetails p={run.progress} running={false} />}
+        <div className="space-y-0.5 text-[11px]"><div className="font-medium">Diagnostics</div><RunDiagnosticsList diagnostics={run.diagnostics} /></div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Status bar: a compact bar with percent and time left while a run goes on; click for the details, × to cancel. Afterwards, the last run (`LastRunStatus`). */
 export function RunProgressStatus() {
-  const run = useAppStore((s) => s.carapaceRun)
+  const run = useAppStore(shownRun)
   const cancel = useAppStore((s) => s.cancelCarapaceRun)
   const detach = useAppStore((s) => s.detachNativeRun)
+  if (run.status === 'done' || run.status === 'error' || run.status === 'cancelled') return <LastRunStatus />
   if (run.status !== 'running' || !run.progress) return null
   const p = run.progress, f = runFraction(p), left = timeRemaining(p)
   return (
@@ -111,7 +150,7 @@ export function RunProgressStatus() {
           <Progress value={f === null ? null : f * 100} className="w-24" />
           <span className="tabular-nums">{run.engine === 'native' ? 'Native ' : ''}{percent(f)}{left !== null ? ` · ${formatDuration(left)} left` : ''}</span>
         </PopoverTrigger>
-        <PopoverContent side="top" align="end" className="w-80"><RunProgressDetails p={p} running /></PopoverContent>
+        <PopoverContent side="top" align="end" className="max-h-[70vh] w-80 overflow-auto"><RunProgressDetails p={p} running />{run.diagnostics.length > 0 && <div className="space-y-0.5 text-[11px]"><div className="font-medium">Diagnostics</div><RunDiagnosticsList diagnostics={run.diagnostics} /></div>}</PopoverContent>
       </Popover>
       {run.engine === 'native' && <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs" title="Stop following this run here; it goes on natively (Results › Runs)" onClick={detach}>Detach</Button>}
       <Button variant="ghost" size="icon" className="size-6" aria-label="Cancel the run" title="Cancel the run" onClick={cancel}><X className="size-3.5" /></Button>

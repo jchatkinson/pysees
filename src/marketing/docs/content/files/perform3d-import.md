@@ -5,7 +5,7 @@ order: 4
 keywords: perform perform-3d p3d csi echo echo.txt echo001 import shear wall fiber wall coupling beam hinge vh1a mh1a sm1a cm1a em1a build outrigger staged hystereticsm
 ---
 
-**File › Import** reads a Perform-3D model from the text echo Perform writes in its model folder. Select **`ECHO.txt`** (the structure) and **`ECHO001.txt`** (the first analysis series, for loads and the gravity case) together. Without `ECHO001.txt` only the structure comes in.
+**File › Import** (or **Import** in the New model dialog) reads a Perform-3D model from the text echo Perform writes in its model folder. Select **`ECHO.txt`** (the structure) and **`ECHO001.txt`** (the first analysis series, for loads and the gravity case) together. Without `ECHO001.txt` only the structure comes in.
 
 The preview lists what was read and every component that was approximated or skipped, then **Replace model** (**Import** on an empty model) loads it as a 3D model in Perform's units (Perform's H1, H2, V become X, Y, Z).
 

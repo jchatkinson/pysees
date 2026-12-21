@@ -26,6 +26,10 @@ Pre-flight warnings about the model (see [Results › Convergence](/docs/results
 
 The **×** next to the bar cancels the run, within one attempt even in the middle of a long recovering step. The steps it finished are kept and can be shown.
 
+### After the run
+
+The status bar keeps the last run: how it ended, how long it took and how many warnings it had. Click it for the same details and the run's diagnostics, each with **Select** where it names nodes or elements. It stays while you edit the model, so you can work through the warnings, until the next run, **Results › Clear** or a new project. The bottom of the **Analysis** panel shows the same.
+
 ### Show latest step
 
 **Show latest step** in the details draws the newest step the run has written, with all the usual result views, while the run carries on. Press it again to move to a newer step. When the run finishes, PySees shows it at its last step.

@@ -5,7 +5,7 @@ order: 5
 keywords: etabs e2k csi import building story stories diaphragm rigid semi-rigid pier spandrel wall slab deck one-way tributary mass source response spectrum combinations envelope edb
 ---
 
-**File › Import** reads an ETABS model from its text file. In ETABS, export the model as an **`.e2k`** text file, then choose that file in PySees. The binary `.EDB` file can't be read.
+**File › Import** (or **Import** in the New model dialog) reads an ETABS model from its text file. In ETABS, export the model as an **`.e2k`** text file, then choose that file in PySees. The binary `.EDB` file can't be read.
 
 The preview counts what was read and lists everything that was approximated or skipped, with line numbers. **Replace model** (**Import** on an empty model) then loads it as a 3D model in the file's units.
 

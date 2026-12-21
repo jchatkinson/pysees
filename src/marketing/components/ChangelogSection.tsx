@@ -29,15 +29,18 @@ const CHANGELOG_ITEMS: ChangelogItem[] = [
       </>
     ),
     new: [
-      'File › Import reads ETABS .e2k files, from the ribbon or the start dialog',
+      'File › Import reads ETABS .e2k files',
+      'Import in the New Model dialog, next to New and Load',
       'Rigid floor diaphragms over a floor\'s whole mesh, story loads at the centre of mass, and one-way floor loads on their supports',
       'Case name on static and response spectrum blocks, shown in the results and load combinations',
     ],
     updates: [
       'Assignments lists a floor\'s rigid diaphragm, story loads and line loads',
+      'The status bar keeps the last run\'s progress and diagnostics after it ends, even while you edit the model',
     ],
     bugs: [
       'Saved projects that combine shell stiffness modifiers with a mass source open again',
+      'Pre-flight warnings no longer disappear when a run finishes',
       'Very large meshes no longer fail when rigid diaphragms are prepared for a run',
     ],
   },

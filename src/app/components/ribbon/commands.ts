@@ -17,7 +17,7 @@ import { opContext } from '@/app/store/useAppStore'
 import { opDef, opDefaults, opEnabled, type OpId } from '@/app/lib/ops/registry'
 import { selectQuery } from '@/app/lib/ops/select'
 import { askRunNotifications } from '@/app/lib/carapace/runAttention'
-import { exportCarapaceInput, exportScriptFile, openScriptFile, saveProject } from '@/app/lib/fileActions'
+import { exportCarapaceInput, exportScriptFile, openScriptFile, saveProject, IMPORT_ACCEPT, OPEN_ACCEPT } from '@/app/lib/fileActions'
 
 /**
  * Every command in one table: the ribbon, the hotkeys, the key tips, the palette and the context menu read from here, so a command
@@ -147,9 +147,9 @@ const COMMAND_TABLE = {
   units: { id: 'units', label: 'Units', icon: Ruler, tip: 'Model and display units', enabled: hasModel, run: (s) => s.setUnitsDialogOpen(true) },
 
   fileNew: { id: 'fileNew', label: 'New', icon: FilePlus, tip: 'New model', hotkey: ['mod+alt+n'], op: 'project.new', run: (s) => { if (s.model.config) s.setNewModelConfirmOpen(true); else s.runOp('project.new') } },
-  fileOpen: { id: 'fileOpen', label: 'Open', icon: FolderOpen, tip: 'Open a saved project (.py)', hotkey: ['mod+o'], run: () => { void openScriptFile('.py,.txt') } },
+  fileOpen: { id: 'fileOpen', label: 'Open', icon: FolderOpen, tip: 'Open a saved project (.py)', hotkey: ['mod+o'], run: () => { void openScriptFile(OPEN_ACCEPT) } },
   fileSave: { id: 'fileSave', label: 'Save', icon: Save, tip: 'Save the project (.py)', hotkey: ['mod+s'], op: 'project.save', enabled: hasModel, run: () => saveProject() },
-  fileImport: { id: 'fileImport', label: 'Import', icon: FileInput, tip: 'Import an OpenSees .tcl / .py script, an ETABS model (.e2k), or a Perform-3D model from its ECHO.txt (select ECHO001.txt too for loads)', hotkey: ['mod+i'], run: () => { void openScriptFile('.tcl,.py,.txt,.e2k') } },
+  fileImport: { id: 'fileImport', label: 'Import', icon: FileInput, tip: 'Import an OpenSees .tcl / .py script, an ETABS model (.e2k), or a Perform-3D model from its ECHO.txt (select ECHO001.txt too for loads)', hotkey: ['mod+i'], run: () => { void openScriptFile(IMPORT_ACCEPT) } },
   fileExportTcl: { id: 'fileExportTcl', label: 'Export .tcl', icon: FileOutput, tip: 'Export an OpenSees .tcl script', hotkey: ['mod+e'], op: 'project.export', enabled: hasModel, run: () => exportScriptFile('tcl') },
   fileExportCarapace: { id: 'fileExportCarapace', label: 'Export input', icon: FileJson, tip: 'Export the model as Carapace input (.json) to run natively: carapace run --store <folder> model.carapace.json, then Results › Runs › Open results folder', enabled: hasModel, run: () => { void exportCarapaceInput() } },
   fileExportPy: { id: 'fileExportPy', label: 'Export .py', icon: FileCode, tip: 'Export a plain OpenSeesPy script (no PySees annotations)', hotkey: ['mod+shift+e'], op: 'project.export', enabled: hasModel, run: () => exportScriptFile('py') },

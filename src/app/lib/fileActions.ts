@@ -3,6 +3,9 @@ import { readImportFiles } from '@/app/lib/project/open'
 import { captureProject } from '@/app/lib/project/types'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 
+/** The files File › Open and File › Import (and the start dialog's Load and Import) offer. */
+export const OPEN_ACCEPT = '.py,.txt', IMPORT_ACCEPT = '.tcl,.py,.txt,.e2k'
+
 /** Ask for a file (works from a click or a hotkey: both count as a user gesture). Resolves null when the picker is dismissed. */
 export function pickFile(accept: string): Promise<File | null> {
   return pickFiles(accept, false).then((fs) => fs?.[0] ?? null)

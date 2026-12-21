@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/app/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select'
 import { Input } from '@/app/components/ui/input'
@@ -6,7 +6,8 @@ import { Label } from '@/app/components/ui/label'
 import { Checkbox } from '@/app/components/ui/checkbox'
 import { Button } from '@/app/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
-import { ArrowLeft, ChevronRight, FilePlus, FolderOpen } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FileInput, FilePlus, FolderOpen } from 'lucide-react'
+import { IMPORT_ACCEPT, OPEN_ACCEPT, pickFiles } from '@/app/lib/fileActions'
 import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { UNIT_PRESETS } from '@/app/lib/units/units'
 import { canImport, initParamsOf, readImportFiles } from '@/app/lib/project/open'
@@ -134,10 +135,10 @@ export function InitModal() {
 }
 
 function InitDialog() {
-  const fileInput = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
-  const pickFile = async (files: File[]) => {
-    if (!files.length) return
+  const pickFile = async (accept: string) => {
+    const files = await pickFiles(accept)
+    if (!files) return
     const read = await readImportFiles(files)
     if ('error' in read) return window.alert(read.error)
     setPreview(read)
@@ -297,7 +298,7 @@ function InitDialog() {
   }
 
   const step2Title: Record<Choice, string> = {
-    load: 'Open Project',
+    load: preview?.result.project ? 'Open Project' : 'Import Model',
     new: 'New Model',
     grid: 'Grid only',
     momentCurvature: 'Moment-Curvature',
@@ -337,12 +338,13 @@ function InitDialog() {
             <DialogHeader>
               <DialogTitle>PySees</DialogTitle>
             </DialogHeader>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <Card title="New" description="Start from scratch with custom ndm/ndf." icon={<FilePlus />} onClick={() => select('new')} />
-              <Card title="Load" description="Open a saved project (.py)." icon={<FolderOpen />} onClick={() => fileInput.current?.click()} />
+              <Card title="Load" description="Open a saved project (.py)." icon={<FolderOpen />} onClick={() => void pickFile(OPEN_ACCEPT)} />
+              <Card title="Import" description="From ETABS (.e2k), Perform-3D (ECHO.txt) or an OpenSees script (.tcl, .py)." icon={<FileInput />} onClick={() => void pickFile(IMPORT_ACCEPT)} />
             </div>
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-1">Templates</p>
-            {/* The templates scroll; the header and New / Load stay in view however short the window. */}
+            {/* The templates scroll; the header and New / Load / Import stay in view however short the window. */}
             <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1">
             {TEMPLATE_SECTIONS.map((section) => (
               <Collapsible key={section.title} defaultOpen className="pb-2">
@@ -861,13 +863,12 @@ function InitDialog() {
 
             {choice !== 'studBuilding' && choice !== 'grid' && <div className="flex justify-end">
               {choice === 'load'
-                ? <Button disabled={!preview || !canImport(preview.result)} onClick={handleLoad}>Open</Button>
+                ? <Button disabled={!preview || !canImport(preview.result)} onClick={handleLoad}>{preview?.result.project ? 'Open' : 'Import'}</Button>
                 : <Button disabled={studBusy || (choice === 'beam' && beamErrors.length > 0) || ((choice === 'cbf' || choice === 'ebf') && bracedFrameProblems(braced[choice]).length > 0)} onClick={handleCreate}>Create Model</Button>}
             </div>}
           </>
         )}
       </DialogContent>
-      <input ref={fileInput} type="file" accept=".py,.tcl,.txt,.e2k" multiple className="hidden" onChange={(e) => { void pickFile([...(e.target.files ?? [])]); e.target.value = '' }} />
     </Dialog>
   )
 }

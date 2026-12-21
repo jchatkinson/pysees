@@ -62,6 +62,8 @@ export interface CarapaceRunState {
 }
 
 const IDLE_CARAPACE_RUN: CarapaceRunState = { status: 'idle', diagnostics: [], result: null, error: null, progress: null, runId: null }
+/** The run whose progress and diagnostics are shown: the current one, else the last one. */
+export const shownRun = (s: { carapaceRun: CarapaceRunState; lastRun: CarapaceRunState | null }): CarapaceRunState => (s.carapaceRun.status === 'idle' && s.lastRun ? s.lastRun : s.carapaceRun)
 let activeCarapaceCancel: (() => void) | null = null
 /** Stops following a native run without stopping it (the run goes on; it is in the run list). */
 let detachNative: (() => void) | null = null
@@ -177,6 +179,8 @@ export interface AppStore {
 
   // Carapace run
   carapaceRun: CarapaceRunState
+  /** The last finished run once an edit has taken its results off screen: its progress and diagnostics stay readable (`shownRun`). */
+  lastRun: CarapaceRunState | null
   runCarapace: () => Promise<void>
   /** Runs the model on the companion's native Carapace (`lib/companion`); the run goes on if the tab closes. */
   /** With `options` the run's own, else the project's run options. */
@@ -450,7 +454,7 @@ function applyOpResult(s: AppStore, label: string, history: HistoryPolicy, r: Op
       viewFilter: d?.viewFilter ?? EMPTY_VIEW_FILTER,
       runOptions: d?.runOptions ?? DEFAULT_RUN_OPTIONS,
       activeTool: 'select', underlayPick: null, drawTemplate: null, shellTemplate: null, areaTemplate: null, wallTemplate: null, floorTemplate: null, nodePickMode: 'none', pendingNodePick: null,
-      results: null, lastOp: null, projectFileName: r.replace?.fileName ?? s.projectFileName,
+      results: null, lastRun: null, lastOp: null, projectFileName: r.replace?.fileName ?? s.projectFileName,
     } satisfies Partial<AppStore>)
   } else if (p) {
     if (p.model && p.model !== s.model) {
@@ -552,14 +556,15 @@ export const useAppStore = create<AppStore>((set, get) => {
   setActiveRightPanel: (panel) => set({ activeRightPanel: panel }),
 
   carapaceRun: IDLE_CARAPACE_RUN,
-  clearCarapaceRun: () => set({ carapaceRun: IDLE_CARAPACE_RUN }),
+  lastRun: null,
+  clearCarapaceRun: () => set({ carapaceRun: IDLE_CARAPACE_RUN, lastRun: null }),
   cancelCarapaceRun: () => activeCarapaceCancel?.(),
   clearResults: () => {
     activeCarapaceCancel?.()
     const runId = get().resultsView.runId ?? get().carapaceRun.runId
     // A native run's folder is the user's, on their disk: Clear only takes it off screen (Results › Runs deletes it).
     if (runId && !isNative(runId)) void deleteRun(runId)
-    set((s) => ({ carapaceRun: IDLE_CARAPACE_RUN, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
+    set((s) => ({ carapaceRun: IDLE_CARAPACE_RUN, lastRun: null, resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false } }))
   },
   runCarapace: async () => {
     const { model, analysisHistory } = get()
@@ -582,10 +587,12 @@ export const useAppStore = create<AppStore>((set, get) => {
       config: { precision: get().runOptions.precision, recordEvery: recordEvery(input, get().runOptions) },
     })
     activeCarapaceCancel = cancel
+    // The run's own list: the pre-flight warnings joined the compile diagnostics while it ran.
+    const runDiagnostics = (s: AppStore) => (s.carapaceRun.runId === runId ? s.carapaceRun.diagnostics : diagnostics)
     try {
       const result = await promise
       set((s) => ({
-        carapaceRun: { status: result.error ? 'error' : 'done', diagnostics, result, error: result.error ? runErrorText(result.error, nodeTags, stagePlan(input).map((p) => p.id)) : null, progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId },
+        carapaceRun: { status: result.error ? 'error' : 'done', diagnostics: runDiagnostics(s), result, error: result.error ? runErrorText(result.error, nodeTags, stagePlan(input).map((p) => p.id)) : null, progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId },
         // Show the finished run at its last step on the deformed shape (or the result shown before), with the right panel on its Results tab.
         // A run with only modal stages has no steps: it opens on the first mode shape instead.
         resultsView: result.sampleCount > 0
@@ -597,7 +604,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     } catch (error) {
       const cancelled = error instanceof Error && error.message === 'cancelled'
       // Views showing this run (Show latest step) reopen it as it was left.
-      set((s) => ({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics, result: null, error: cancelled ? null : runErrorText(error, nodeTags), progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId }, ...(s.resultsView.runId === runId ? { resultsEpoch: s.resultsEpoch + 1 } : {}) }))
+      set((s) => ({ carapaceRun: { status: cancelled ? 'cancelled' : 'error', diagnostics: runDiagnostics(s), result: null, error: cancelled ? null : runErrorText(error, nodeTags), progress: s.carapaceRun.runId === runId ? s.carapaceRun.progress : null, runId }, ...(s.resultsView.runId === runId ? { resultsEpoch: s.resultsEpoch + 1 } : {}) }))
     } finally {
       activeCarapaceCancel = null
     }
@@ -1005,8 +1012,11 @@ useAppStore.subscribe((s, prev) => {
   if (s.carapaceRun.engine === 'native' && detachNative) detachNative()
   else if (s.carapaceRun.status === 'running' || s.carapaceRun.status === 'compiling') s.cancelCarapaceRun()
   if (s.carapaceRun.status === 'idle' && s.resultsView.runId === null) return
+  // An edit always leaves an undo or redo step; a replaced project has neither, and the old one's run says nothing about it.
+  const replaced = s.model !== prev.model && !s.modelPast.length && !s.modelFuture.length
+  const finished = s.carapaceRun.status === 'done' || s.carapaceRun.status === 'error' || s.carapaceRun.status === 'cancelled'
   useAppStore.setState({
-    carapaceRun: s.carapaceRun.status === 'done' ? IDLE_CARAPACE_RUN : s.carapaceRun,
+    ...(finished ? { carapaceRun: IDLE_CARAPACE_RUN, lastRun: replaced ? null : s.carapaceRun } : {}),
     resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false },
   })
 })

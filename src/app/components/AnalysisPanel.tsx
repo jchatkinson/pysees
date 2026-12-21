@@ -6,11 +6,11 @@ import { ChevronRight, Eye, EyeOff, Play, Loader2, CheckCircle2, XCircle, Square
 import { ScrollArea } from '@/app/components/ui/scroll-area'
 import { Button } from '@/app/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip'
-import { runOp, useAppStore } from '@/app/store/useAppStore'
+import { runOp, shownRun, useAppStore } from '@/app/store/useAppStore'
 import type { AnalysisCommand } from '@/app/types/analysisCommands'
 import { domainForFn } from '@/app/lib/commandDomain'
 import { getAnalysisBlock, resolveAnalysisCommand } from '@/app/lib/analysisBlocks'
-import { RunProgressDetails } from '@/app/components/RunProgress'
+import { RunDiagnosticsList, RunProgressDetails } from '@/app/components/RunProgress'
 import { runFraction } from '@/app/lib/carapace/runProgress'
 import { askRunNotifications } from '@/app/lib/carapace/runAttention'
 
@@ -79,10 +79,11 @@ export function AnalysisPanel() {
     setSelectedAnalysisIndex,
     analysisInsertionIndex,
     setAnalysisInsertionIndex,
-    carapaceRun,
     runCarapace,
     cancelCarapaceRun,
   } = useAppStore()
+  // The current run, or the last one once an edit has cleared its results.
+  const carapaceRun = useAppStore(shownRun), stale = useAppStore((s) => s.carapaceRun.status === 'idle')
 
   const { commands, cursor } = analysisHistory
   const groups = useMemo(() => computeGroups(commands), [commands])
@@ -275,16 +276,11 @@ export function AnalysisPanel() {
             {carapaceRun.diagnostics.length > 0 && <span className="ml-auto text-muted-foreground/70">{carapaceRun.diagnostics.length} diagnostic(s)</span>}
             <ChevronRight className={`size-3 shrink-0 transition-transform ${diagnosticsOpen ? 'rotate-90' : ''}`} />
           </button>
+          {diagnosticsOpen && stale && <p className="px-2 pb-1 text-muted-foreground">The model or analysis has changed since this run.</p>}
           {diagnosticsOpen && carapaceRun.progress?.record && <div className="px-2 pb-2"><RunProgressDetails p={carapaceRun.progress} running={carapaceRun.status === 'running'} /></div>}
           {diagnosticsOpen && (
             <div className="max-h-32 overflow-auto px-2 pb-1.5 space-y-0.5">
-              {carapaceRun.diagnostics.length === 0 && <p className="text-muted-foreground/60 py-1">No diagnostics.</p>}
-              {carapaceRun.diagnostics.map((d, i) => (
-                <p key={i} className={d.severity === 'error' ? 'text-destructive' : 'text-amber-600'}>
-                  [{d.severity}] {d.message}
-                  {d.select && <button className="ml-1 underline hover:text-foreground" onClick={() => useAppStore.getState().setSceneSelection(d.select!)}>Select</button>}
-                </p>
-              ))}
+              <RunDiagnosticsList diagnostics={carapaceRun.diagnostics} />
             </div>
           )}
         </div>
