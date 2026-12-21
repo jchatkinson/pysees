@@ -79,19 +79,54 @@ rayleigh [expr {2 * 0.05 * $_pysees_damping_w1 * $_pysees_damping_w2 / ($_pysees
 integrator Newmark 0.5 0.25
 analysis Transient
 # PySees: recovery begin
-proc _pysees_analyze_step {dt halvings} {
-    if {[analyze 1 $dt] == 0} {return 1}
-    set ok 0
-    foreach {iterations alg} {50 {KrylovNewton} 10 {NewtonLineSearch -type RegulaFalsi -tol 0.8 -maxIter 10 -maxEta 10}} {
-        test NormDispIncr 0.000001 $iterations
-        algorithm {*}$alg
-        if {[analyze 1 $dt] == 0} {set ok 1; break}
+set _pysees_fallbacks {50 {KrylovNewton} 10 {NewtonLineSearch -type RegulaFalsi -tol 0.8 -maxIter 10 -maxEta 10}}
+set _pysees_failed 0
+# Piece size (halvings of dt) and converged pieces in a row the last step ended with.
+set _pysees_carry {0 0}
+# 1 when an attempt converged, 0 when all failed, -1 once the step spent its failed attempts.
+proc _pysees_ladder {h primary} {
+    global _pysees_fallbacks _pysees_failed
+    set tries $_pysees_fallbacks
+    if {$primary} {set tries [linsert $tries 0 - -]}
+    foreach {iterations alg} $tries {
+        if {$iterations ne "-"} {test NormDispIncr 0.000001 $iterations; algorithm {*}$alg}
+        set ok [expr {[analyze 1 $h] == 0}]
+        if {$iterations ne "-"} {test NormDispIncr 0.000001 50; algorithm Newton}
+        if {$ok} {return 1}
+        incr _pysees_failed
+        if {60 && $_pysees_failed >= 60} {return -1}
     }
-    test NormDispIncr 0.000001 50
-    algorithm Newton
-    if {$ok} {return 1}
-    if {$halvings == 0} {return 0}
-    return [expr {[_pysees_analyze_step [expr {$dt / 2.0}] [expr {$halvings - 1}]] && [_pysees_analyze_step [expr {$dt / 2.0}] [expr {$halvings - 1}]]}]
+    return 0
+}
+proc _pysees_analyze_step {dt maxHalvings} {
+    global _pysees_failed _pysees_carry
+    lassign $_pysees_carry halvings streak
+    if {$streak >= 2 && $halvings > 0} {incr halvings -1; set streak 0}
+    set _pysees_carry {0 0}; set _pysees_failed 0
+    if {$halvings == 0} {
+        if {[analyze 1 $dt] == 0} {return 1}
+        set _pysees_failed 1
+        set ok [_pysees_ladder $dt 0]
+        if {$ok != 0} {return [expr {$ok > 0}]}
+        if {$maxHalvings == 0} {return 0}
+        set halvings 1; set streak 0
+    }
+    set total [expr {1 << $maxHalvings}]; set done 0
+    while {$done < $total} {
+        set units [expr {$total >> $halvings}]
+        set ok [_pysees_ladder [expr {$dt / double(1 << $halvings)}] 1]
+        if {$ok < 0} {return 0}
+        if {$ok} {
+            incr done $units; incr streak
+            if {$streak >= 2 && $halvings > 1 && $done % (2 * $units) == 0} {incr halvings -1; set streak 0}
+        } elseif {$halvings >= $maxHalvings} {
+            return 0
+        } else {
+            incr halvings; set streak 0
+        }
+    }
+    set _pysees_carry [list $halvings $streak]
+    return 1
 }
 for {set _pysees_step 1} {$_pysees_step <= 1999} {incr _pysees_step} {
     if {![_pysees_analyze_step 0.01 8]} {puts "Failed to converge at step $_pysees_step"; break}

@@ -104,8 +104,9 @@ export type AlgorithmSpec =
   | { kind: 'newton'; tangent?: 'current' | 'reuseAtStepStart' | 'initial'; lineSearch?: { kind: 'bisection' | 'regulaFalsi'; tol: number; maxIter: number; maxEta: number } }
   | { kind: 'krylovNewton'; tangent: 'current' | 'reuseAtStepStart' | 'initial'; maxDimension: number }
 /** A transient stage's retries of a step that fails to converge: the same `dt` with each of `attempts` (an algorithm, not `linear`, and
- * its iterations; same test), then halves, each committed when it converges and retried the same way, down to `dt / 2^maxHalvings` (≤ 20). */
-export type RecoverySpec = { attempts: { algorithm: AlgorithmSpec; maxIter: number }[]; maxHalvings: number }
+ * its iterations; same test), then pieces, each committed when it converges and retried the same way: a failed piece halves the size
+ * (down to `dt / 2^maxHalvings`, ≤ 20), two converged pieces double it. `maxFailedAttempts` (≥ 1) caps one step's failed attempts. */
+export type RecoverySpec = { attempts: { algorithm: AlgorithmSpec; maxIter: number }[]; maxHalvings: number; maxFailedAttempts?: number }
 export type ConvergenceSpec =
   | { kind: 'normUnbalance'; tol: number; maxIter: number }
   | { kind: 'normDispIncr'; tol: number; maxIter: number }

@@ -81,7 +81,7 @@ const RECOVERY_FALLBACKS: { kind: AlgorithmKind; opensees: string; maxIter?: num
 ]
 
 /** The earthquake block's recovery, or none when switched off. Blocks saved before it existed have it on. */
-function earthquakeRecovery(params: Record<string, unknown>): { attempts: { kind: AlgorithmKind; opensees: string; maxIter: number }[]; maxHalvings: number } | undefined {
+function earthquakeRecovery(params: Record<string, unknown>): { attempts: { kind: AlgorithmKind; opensees: string; maxIter: number }[]; maxHalvings: number; maxFailedAttempts: number } | undefined {
   if (params.recovery === 'No') return undefined
   const maxIter = Math.trunc(Number(params.maxIter) || 25)
   const halvings = Math.trunc(Number(params.maxHalvings ?? 8))
@@ -89,6 +89,7 @@ function earthquakeRecovery(params: Record<string, unknown>): { attempts: { kind
   return {
     attempts: RECOVERY_FALLBACKS.filter((f) => f.kind !== own).map((f) => ({ kind: f.kind, opensees: f.opensees, maxIter: f.maxIter ?? maxIter })),
     maxHalvings: Number.isFinite(halvings) ? Math.min(20, Math.max(0, halvings)) : 8,
+    maxFailedAttempts: Math.max(1, Math.trunc(Number(params.maxFailedAttempts) || 60)),
   }
 }
 
@@ -278,9 +279,12 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
     { kind: 'int', name: 'nSteps', label: 'Num Steps', defaultValue: 1000, required: true },
     ...CONVERGENCE_SCHEMA,
     { kind: 'choice', name: 'recovery', label: 'Recover failed steps', options: ['Yes', 'No'], defaultValue: 'Yes', yields: {
-      Yes: [{ kind: 'int', name: 'maxHalvings', label: 'Max halvings', defaultValue: 8, description: 'Smallest piece: dt / 2^n (at most 20). Halving only happens on steps every fallback failed, so a deep limit costs nothing elsewhere.' }],
+      Yes: [
+        { kind: 'int', name: 'maxHalvings', label: 'Max halvings', defaultValue: 8, description: 'Smallest piece: dt / 2^n (at most 20). Halving only happens on steps every fallback failed, so a deep limit costs nothing elsewhere.' },
+        { kind: 'int', name: 'maxFailedAttempts', label: 'Max failed attempts per step', defaultValue: 60, description: 'A step that has failed this many attempts stops the analysis, so a hopeless step fails in minutes, not hours.' },
+      ],
       No: [],
-    }, description: `A step that fails to converge is retried at the same dt with ${RECOVERY_FALLBACKS.map((f) => `${f.opensees.split(' ')[0]} (${f.maxIter ? `${f.maxIter} iterations` : 'Max Iterations'})`).join(', ')} (skipping the block's own algorithm), under the same test, then in halves, each half retried the same way. Recovered steps are reported with the results; the exported script runs the same loop. No: the analysis stops at the first step that fails.` },
+    }, description: `A step that fails to converge is retried at the same dt with ${RECOVERY_FALLBACKS.map((f) => `${f.opensees.split(' ')[0]} (${f.maxIter ? `${f.maxIter} iterations` : 'Max Iterations'})`).join(', ')} (skipping the block's own algorithm), under the same test, then in pieces from dt / 2 retried the same way: a failed piece halves the size, two converged pieces double it. Recovered steps are reported with the results; the exported script runs the same loop. No: the analysis stops at the first step that fails.` },
   ],
   build: (params, model) => [
     constraintsOp(model),
@@ -294,8 +298,8 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
     ops('integrator', ['Newmark', 0.5, 0.25]),
     ops('analysis', ['Transient']),
     ...((recovery) => recovery
-      // analyzeRecovery nSteps dt maxHalvings testType tol maxIter algorithm, then maxIter and algorithm of each fallback: `print.ts` writes the loop.
-      ? [ops('analyzeRecovery', [Math.trunc(Number(params.nSteps) || 1000), Number(params.dt) || 0.01, recovery.maxHalvings, String(params.testType ?? 'NormDispIncr'), Number(params.tol) || 1e-6, Math.trunc(Number(params.maxIter) || 25), String(params.algorithm ?? 'Newton'), ...recovery.attempts.flatMap((a) => [a.maxIter, a.opensees])])]
+      // analyzeRecovery nSteps dt maxHalvings maxFailedAttempts testType tol maxIter algorithm, then maxIter and algorithm of each fallback: `print.ts` writes the loop.
+      ? [ops('analyzeRecovery', [Math.trunc(Number(params.nSteps) || 1000), Number(params.dt) || 0.01, recovery.maxHalvings, recovery.maxFailedAttempts, String(params.testType ?? 'NormDispIncr'), Number(params.tol) || 1e-6, Math.trunc(Number(params.maxIter) || 25), String(params.algorithm ?? 'Newton'), ...recovery.attempts.flatMap((a) => [a.maxIter, a.opensees])])]
       : [ops('analyze', [Math.trunc(Number(params.nSteps) || 1000), Number(params.dt) || 0.01])])(earthquakeRecovery(params)),
   ],
   toStage: (params) => ({
@@ -308,7 +312,7 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
       patterns: blockPatternTags(params),
       damping: rayleighDampingSpec(params),
       ...convergenceStage(params),
-      ...((recovery) => recovery ? { recovery: { attempts: recovery.attempts.map((a) => ({ algorithm: a.kind, maxIter: a.maxIter })), maxHalvings: recovery.maxHalvings } } : {})(earthquakeRecovery(params)),
+      ...((recovery) => recovery ? { recovery: { attempts: recovery.attempts.map((a) => ({ algorithm: a.kind, maxIter: a.maxIter })), maxHalvings: recovery.maxHalvings, maxFailedAttempts: recovery.maxFailedAttempts } } : {})(earthquakeRecovery(params)),
     },
   }),
 }

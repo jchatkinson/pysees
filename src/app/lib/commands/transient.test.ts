@@ -39,7 +39,7 @@ describe('transient pipeline', () => {
     const block = (params: Record<string, unknown>): AnalysisHistory => ({ ...history, commands: [history.commands[0], { ...history.commands[1], params: { ...(history.commands[1] as { params: object }).params, ...params } } as AnalysisHistory['commands'][number]] })
     const transient = (h: AnalysisHistory) => compileInputV1(model, h).input!.sequence.stages.find((s) => s.kind === 'transient') as Extract<SequenceStage, { kind: 'transient' }>
     const onKrylov = transient(block({ algorithm: 'KrylovNewton', maxIter: 25 }))
-    expect(onKrylov.recovery).toEqual({ maxHalvings: 8, attempts: [
+    expect(onKrylov.recovery).toEqual({ maxHalvings: 8, maxFailedAttempts: 60, attempts: [
       { algorithm: { kind: 'newton' }, maxIter: 10 },
       { algorithm: { kind: 'newton', lineSearch: { kind: 'regulaFalsi', tol: .8, maxIter: 10, maxEta: 10 } }, maxIter: 10 },
     ] })

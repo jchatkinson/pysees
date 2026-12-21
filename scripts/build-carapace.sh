@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # A local Carapace build for working on both repos at once: Carapace's own scripts/build-wasm.sh (the build its CI and
-# releases use) from the ../carapace checkout, installed into src/app/carapace/wasm. Its build-info.json has no release,
+# releases use) from the ../carapace checkout (or $CARAPACE_DIR), installed into src/app/carapace/wasm. Its build-info.json has no release,
 # so the verification page refuses it: ship a tagged release instead (scripts/fetch-carapace.sh).
 set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-carapace_root="$(cd "$project_root/../carapace" && pwd)"
+carapace_root="$(cd "${CARAPACE_DIR:-$project_root/../carapace}" && pwd)"  # CARAPACE_DIR: another checkout or worktree
 output_dir="$project_root/src/app/carapace/wasm"
 package_dir="$carapace_root/pkg"
 

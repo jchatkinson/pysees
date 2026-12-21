@@ -1342,7 +1342,7 @@ function compileStage(
       groundMotions.push({ direction, series: compileTimeSeries(ts, diagnostics), scaleFactor })
     }
     if (!groundMotions.length) error('Choose at least one UniformExcitation ground-motion pattern.')
-    return { kind: 'transient', id: stage.id, steps: c.nSteps, dt: c.dt, damping, groundMotions, algorithm: compileAlgorithm(c.algorithm), convergence: c.convergence ? { kind: c.convergence.testType === 'NormDispIncr' ? 'normDispIncr' : c.convergence.testType === 'EnergyIncr' ? 'energyIncr' : 'normUnbalance', tol: c.convergence.tol, maxIter: c.convergence.maxIter } : undefined, ...(c.recovery ? { recovery: { attempts: c.recovery.attempts.map((a) => ({ algorithm: compileAlgorithm(a.algorithm), maxIter: a.maxIter })), maxHalvings: c.recovery.maxHalvings } } : {}) }
+    return { kind: 'transient', id: stage.id, steps: c.nSteps, dt: c.dt, damping, groundMotions, algorithm: compileAlgorithm(c.algorithm), convergence: c.convergence ? { kind: c.convergence.testType === 'NormDispIncr' ? 'normDispIncr' : c.convergence.testType === 'EnergyIncr' ? 'energyIncr' : 'normUnbalance', tol: c.convergence.tol, maxIter: c.convergence.maxIter } : undefined, ...(c.recovery ? { recovery: { attempts: c.recovery.attempts.map((a) => ({ algorithm: compileAlgorithm(a.algorithm), maxIter: a.maxIter })), maxHalvings: c.recovery.maxHalvings, ...(c.recovery.maxFailedAttempts ? { maxFailedAttempts: c.recovery.maxFailedAttempts } : {}) } } : {}) }
   }
   const integrator: W.IntegratorSpec = stage.integrator.kind === 'load-control'
     ? { kind: 'loadControl', increment: stage.integrator.increment }
