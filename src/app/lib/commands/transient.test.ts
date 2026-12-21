@@ -189,7 +189,7 @@ describe('transient pipeline', () => {
   it.each(['py', 'tcl'] as const)('exports embedded samples and beam mass in %s', (lang) => {
     const { model, history } = fixture(2)
     const text = exportScript(model, history, lang)
-    expect(text).toContain('-values')
+    expect(text).toContain(lang === 'tcl' ? '-values {0 1 -1 0.5 0}' : '-values')
     const imported = importScript(text, `model.${lang}`)
     expect(imported.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
     expect(imported.model?.timeSeries.get(1)?.args.values).toEqual([0, 1, -1, .5, 0])

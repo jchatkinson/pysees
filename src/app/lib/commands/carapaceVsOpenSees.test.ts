@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { exportScript } from '@/app/lib/exportScript'
 import { runCarapace } from '@/app/lib/commands/carapaceRunner'
 import { compareRuns } from '@/app/lib/commands/comparison'
-import { opensesAvailable, runOpenSees } from '@/app/lib/commands/opensesRunner'
+import { openseesTclAvailable, opensesAvailable, runOpenSees } from '@/app/lib/commands/opensesRunner'
 import { TEMPLATE_FIXTURES } from '@/app/lib/commands/testkit'
 import { CASES } from '@/app/lib/verification/cases'
 import { verifyCase } from '@/app/lib/verification/verify'
@@ -33,4 +33,13 @@ describe.skipIf(!opensesAvailable)('Carapace agrees with OpenSees', () => {
     carapace.columns[col] = carapace.columns[col].map((v) => v * 1.01)
     expect(compareRuns(model, carapace, opensees.files).maxRel.disp).toBeGreaterThan(RTOL)
   })
+})
+
+/** The same cases from the exported Tcl, in an OpenSees Tcl interpreter (`OPENSEES_TCL`, or the `scripts/opensees-tcl` Docker image). */
+describe.skipIf(!openseesTclAvailable)('Carapace agrees with OpenSees (Tcl export)', () => {
+  it.each(CASES.map((c) => ({ ...c, name: c.id })))('$name', (c) => {
+    const { result, opensees } = verifyCase(c, 'tcl')
+    expect(result.problems, opensees.stdout + opensees.stderr).toEqual([])
+    expect(result.pass).toBe(true)
+  }, 120_000)
 })

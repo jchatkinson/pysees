@@ -84,6 +84,9 @@ function element(t: Tok[], s: DecodeSink) {
     else if (vec) args[key] = numsFrom(tail, at + 1)
     else if (isNum(tail[at + 1])) args[key] = tail[at + 1]
   }
+  // A 2D `-orient` whose y is z × x (as Tcl writes it, `tclOrient` in print.ts) is the x vector alone, as OpenSeesPy reads it.
+  const o = args.orient as number[] | undefined
+  if (s.ndm === 2 && o?.length === 6 && o[3] === -o[1] && o[4] === o[0] && o[5] === 0) args.orient = o.slice(0, 3)
   put(args)
 }
 
