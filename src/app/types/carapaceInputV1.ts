@@ -103,6 +103,9 @@ export type AlgorithmSpec =
   | { kind: 'linear' }
   | { kind: 'newton'; tangent?: 'current' | 'reuseAtStepStart' | 'initial'; lineSearch?: { kind: 'bisection' | 'regulaFalsi'; tol: number; maxIter: number; maxEta: number } }
   | { kind: 'krylovNewton'; tangent: 'current' | 'reuseAtStepStart' | 'initial'; maxDimension: number }
+/** A transient stage's retries of a step that fails to converge: the same `dt` with each of `attempts` (an algorithm, not `linear`, and
+ * its iterations; same test), then halves, each committed when it converges and retried the same way, down to `dt / 2^maxHalvings` (≤ 20). */
+export type RecoverySpec = { attempts: { algorithm: AlgorithmSpec; maxIter: number }[]; maxHalvings: number }
 export type ConvergenceSpec =
   | { kind: 'normUnbalance'; tol: number; maxIter: number }
   | { kind: 'normDispIncr'; tol: number; maxIter: number }
@@ -124,7 +127,7 @@ export type StageSpec =
   | { kind: 'installStaged'; id: string }
   /** `initialAcceleration`: `committed` (default; OpenSees' Newmark: the accelerations the stage starts from) or `equilibrium` (solved
    * from `M a0 = F0 - R(u0) - C v0 - M ι ag(0)`). PySees leaves it unset, matching the OpenSees export. */
-  | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; initialAcceleration?: 'committed' | 'equilibrium' }
+  | { kind: 'transient'; id: string; steps: number; dt: number; damping: RayleighDampingSpec; groundMotions: { direction: number; series: TimeSeriesSpec; scaleFactor: number }[]; algorithm: AlgorithmSpec; convergence?: ConvergenceSpec; initialAcceleration?: 'committed' | 'equilibrium'; recovery?: RecoverySpec }
 /** Recorder channels stored by the browser results worker. Acceleration and velocity are relative to the ground. */
 export type RecorderSpecWire =
   /** One stud-wall pier quantity (shear flow, drift, base/top moment, chord forces); piers as `wallPiers` finds them. */

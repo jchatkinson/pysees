@@ -11,6 +11,7 @@ import { compareRuns } from './comparison'
 import { opensesAvailable, runOpenSees } from './opensesRunner'
 import { importScript } from '@/app/lib/scriptImport'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
+import type { StageSpec as SequenceStage } from '@/app/types/carapaceInputV1'
 import { CASES } from '@/app/lib/verification/cases'
 
 function fixture(ndm: 2 | 3, factor = 1) {
@@ -33,6 +34,20 @@ function fixture(ndm: 2 | 3, factor = 1) {
 }
 
 describe('transient pipeline', () => {
+  it('compiles recovery: Newton, Krylov and the line search before halving, without the block\'s own algorithm; off when switched off', () => {
+    const { model, history } = fixture(3)
+    const block = (params: Record<string, unknown>): AnalysisHistory => ({ ...history, commands: [history.commands[0], { ...history.commands[1], params: { ...(history.commands[1] as { params: object }).params, ...params } } as AnalysisHistory['commands'][number]] })
+    const transient = (h: AnalysisHistory) => compileInputV1(model, h).input!.sequence.stages.find((s) => s.kind === 'transient') as Extract<SequenceStage, { kind: 'transient' }>
+    const onKrylov = transient(block({ algorithm: 'KrylovNewton', maxIter: 25 }))
+    expect(onKrylov.recovery).toEqual({ maxHalvings: 8, attempts: [
+      { algorithm: { kind: 'newton' }, maxIter: 10 },
+      { algorithm: { kind: 'newton', lineSearch: { kind: 'regulaFalsi', tol: .8, maxIter: 10, maxEta: 10 } }, maxIter: 10 },
+    ] })
+    const onModified = transient(block({ algorithm: 'ModifiedNewton', maxIter: 30, maxHalvings: 3 }))
+    expect(onModified.recovery?.attempts.map((a) => [a.algorithm.kind, a.maxIter])).toEqual([['newton', 10], ['krylovNewton', 30], ['newton', 10]])
+    expect(onModified.recovery?.maxHalvings).toBe(3)
+    expect(transient(block({ algorithm: 'KrylovNewton', recovery: 'No' })).recovery).toBeUndefined()
+  })
   it.each([2, 3] as const)('compiles and runs %iD ground motion with bounded acceleration and distributed mass', (ndm) => {
     const { model, history } = fixture(ndm)
     const run = runCarapace(model, history)

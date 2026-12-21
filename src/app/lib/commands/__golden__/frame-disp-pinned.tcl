@@ -74,7 +74,25 @@ rayleigh [expr {2 * 0.05 * $_pysees_damping_w1 * $_pysees_damping_w2 / ($_pysees
 # PySees: modal damping end
 integrator Newmark 0.5 0.25
 analysis Transient
-analyze 1999 0.01
+# PySees: recovery begin
+proc _pysees_analyze_step {dt halvings} {
+    if {[analyze 1 $dt] == 0} {return 1}
+    set ok 0
+    foreach {iterations alg} {50 {KrylovNewton} 10 {NewtonLineSearch -type RegulaFalsi -tol 0.8 -maxIter 10 -maxEta 10}} {
+        test NormDispIncr 0.000001 $iterations
+        algorithm {*}$alg
+        if {[analyze 1 $dt] == 0} {set ok 1; break}
+    }
+    test NormDispIncr 0.000001 50
+    algorithm Newton
+    if {$ok} {return 1}
+    if {$halvings == 0} {return 0}
+    return [expr {[_pysees_analyze_step [expr {$dt / 2.0}] [expr {$halvings - 1}]] && [_pysees_analyze_step [expr {$dt / 2.0}] [expr {$halvings - 1}]]}]
+}
+for {set _pysees_step 1} {$_pysees_step <= 1999} {incr _pysees_step} {
+    if {![_pysees_analyze_step 0.01 8]} {puts "Failed to converge at step $_pysees_step"; break}
+}
+# PySees: recovery end
 remove loadPattern 4
 reset
 wipeAnalysis

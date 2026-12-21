@@ -72,7 +72,30 @@ ops.rayleigh(2 * 0.05 * _pysees_damping_w1 * _pysees_damping_w2 / (_pysees_dampi
 # PySees: modal damping end
 ops.integrator('Newmark', 0.5, 0.25)
 ops.analysis('Transient')
-ops.analyze(1999, 0.01)
+# PySees: recovery begin
+def _pysees_analyze_step(dt, halvings):
+    if ops.analyze(1, dt) == 0:
+        return True
+    ok = False
+    for iterations, algorithm in ((50, ('KrylovNewton',)), (10, ('NewtonLineSearch', '-type', 'RegulaFalsi', '-tol', 0.8, '-maxIter', 10, '-maxEta', 10))):
+        ops.test('NormDispIncr', 0.000001, iterations)
+        ops.algorithm(*algorithm)
+        if ops.analyze(1, dt) == 0:
+            ok = True
+            break
+    ops.test('NormDispIncr', 0.000001, 50)
+    ops.algorithm('Newton')
+    if ok:
+        return True
+    if halvings == 0:
+        return False
+    return _pysees_analyze_step(dt / 2, halvings - 1) and _pysees_analyze_step(dt / 2, halvings - 1)
+
+for _pysees_step in range(1999):
+    if not _pysees_analyze_step(0.01, 8):
+        print(f'Failed to converge at step {_pysees_step + 1}')
+        break
+# PySees: recovery end
 ops.remove('loadPattern', 4)
 ops.reset()
 ops.wipeAnalysis()

@@ -69,6 +69,29 @@ function convergenceStage(params: Record<string, unknown>): { algorithm: Algorit
   }
 }
 
+/** What a failed earthquake step is retried with, in order, before it is halved: each algorithm as Carapace's wire kind and as the
+ * OpenSees `algorithm` arguments the export's loop uses (the line search is the one `newton-line-search` compiles to), with its
+ * iterations: the block's Max Iterations (`undefined`) or a fixed few for full Newton, which converges quickly or not at all and
+ * factors the tangent every iteration. Newton comes first: where a reused tangent stalls (ModifiedNewton), Krylov on the same
+ * tangent mostly stalls too, while Newton finishes in a few iterations. A fallback of the block's own kind is skipped. */
+const RECOVERY_FALLBACKS: { kind: AlgorithmKind; opensees: string; maxIter?: number }[] = [
+  { kind: 'newton-raphson', opensees: 'Newton', maxIter: 10 },
+  { kind: 'krylov-newton', opensees: 'KrylovNewton' },
+  { kind: 'newton-line-search', opensees: 'NewtonLineSearch -type RegulaFalsi -tol 0.8 -maxIter 10 -maxEta 10', maxIter: 10 },
+]
+
+/** The earthquake block's recovery, or none when switched off. Blocks saved before it existed have it on. */
+function earthquakeRecovery(params: Record<string, unknown>): { attempts: { kind: AlgorithmKind; opensees: string; maxIter: number }[]; maxHalvings: number } | undefined {
+  if (params.recovery === 'No') return undefined
+  const maxIter = Math.trunc(Number(params.maxIter) || 25)
+  const halvings = Math.trunc(Number(params.maxHalvings ?? 8))
+  const own = ALGORITHM_KINDS[String(params.algorithm ?? 'Newton')] ?? 'newton-raphson'
+  return {
+    attempts: RECOVERY_FALLBACKS.filter((f) => f.kind !== own).map((f) => ({ kind: f.kind, opensees: f.opensees, maxIter: f.maxIter ?? maxIter })),
+    maxHalvings: Number.isFinite(halvings) ? Math.min(20, Math.max(0, halvings)) : 8,
+  }
+}
+
 const PATTERNS_FIELD: ArgDef = {
   kind: 'idlist', name: 'patterns', label: 'Load Patterns', defaultValue: [],
   description: 'Pattern tags this stage ramps. Leave empty to apply every pattern no other analysis stage claims.',
@@ -254,6 +277,10 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
     { kind: 'float', name: 'dt', label: 'Time Step (dt)', defaultValue: 0.01, required: true },
     { kind: 'int', name: 'nSteps', label: 'Num Steps', defaultValue: 1000, required: true },
     ...CONVERGENCE_SCHEMA,
+    { kind: 'choice', name: 'recovery', label: 'Recover failed steps', options: ['Yes', 'No'], defaultValue: 'Yes', yields: {
+      Yes: [{ kind: 'int', name: 'maxHalvings', label: 'Max halvings', defaultValue: 8, description: 'Smallest piece: dt / 2^n (at most 20). Halving only happens on steps every fallback failed, so a deep limit costs nothing elsewhere.' }],
+      No: [],
+    }, description: `A step that fails to converge is retried at the same dt with ${RECOVERY_FALLBACKS.map((f) => `${f.opensees.split(' ')[0]} (${f.maxIter ? `${f.maxIter} iterations` : 'Max Iterations'})`).join(', ')} (skipping the block's own algorithm), under the same test, then in halves, each half retried the same way. Recovered steps are reported with the results; the exported script runs the same loop. No: the analysis stops at the first step that fails.` },
   ],
   build: (params, model) => [
     constraintsOp(model),
@@ -266,7 +293,10 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
       : [ops('rayleigh', [rayleighDamping(params).alphaM, rayleighDamping(params).betaK, rayleighDampingSpec(params).betaKInit ?? 0, rayleighDamping(params).betaKComm])]),
     ops('integrator', ['Newmark', 0.5, 0.25]),
     ops('analysis', ['Transient']),
-    ops('analyze', [Math.trunc(Number(params.nSteps) || 1000), Number(params.dt) || 0.01]),
+    ...((recovery) => recovery
+      // analyzeRecovery nSteps dt maxHalvings testType tol maxIter algorithm, then maxIter and algorithm of each fallback: `print.ts` writes the loop.
+      ? [ops('analyzeRecovery', [Math.trunc(Number(params.nSteps) || 1000), Number(params.dt) || 0.01, recovery.maxHalvings, String(params.testType ?? 'NormDispIncr'), Number(params.tol) || 1e-6, Math.trunc(Number(params.maxIter) || 25), String(params.algorithm ?? 'Newton'), ...recovery.attempts.flatMap((a) => [a.maxIter, a.opensees])])]
+      : [ops('analyze', [Math.trunc(Number(params.nSteps) || 1000), Number(params.dt) || 0.01])])(earthquakeRecovery(params)),
   ],
   toStage: (params) => ({
     kind: 'transient',
@@ -278,6 +308,7 @@ const runEarthquakeAnalysis: AnalysisBlockDef = {
       patterns: blockPatternTags(params),
       damping: rayleighDampingSpec(params),
       ...convergenceStage(params),
+      ...((recovery) => recovery ? { recovery: { attempts: recovery.attempts.map((a) => ({ algorithm: a.kind, maxIter: a.maxIter })), maxHalvings: recovery.maxHalvings } } : {})(earthquakeRecovery(params)),
     },
   }),
 }

@@ -122,6 +122,10 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   so the export writes a scaled copy of the series (`scaledSpectrum`).
 - Stage semantics follow OpenSees: a gravity block that holds loads freezes its patterns (`loadConst -time 0`); a pushover holds nothing, so
   consecutive pushovers on one pattern form a cyclic protocol. `ModifiedNewton` reuses the tangent from the start of each step.
+- An earthquake block recovers failed steps unless switched off (`recovery`, `RECOVERY_FALLBACKS` in `lib/analysisBlocks.ts`): Carapace
+  retries the step with Newton, Krylov and a line search (skipping the block's own algorithm), then halves it (`maxHalvings`, default 8);
+  the export writes the same loop (`analyzeRecovery` in `lib/commands/print.ts`), which the importer skips. `KrylovNewton` compiles to
+  OpenSees' (tangent formed once per step).
 - Material Preview (`MaterialPreviewOverlay`, `lib/carapace/materialPreview.ts`, `lib/materialPreviewProtocol.ts`) drives Carapace's
   `createMaterialProbe`; `docs/carapace-material-preview-handoff.md`. Section Preview (`sections/SectionResponsePanel`,
   `lib/carapace/sectionPreview.ts`) runs a fiber section through a curvature or axial-strain protocol in a real Carapace session (fibers from

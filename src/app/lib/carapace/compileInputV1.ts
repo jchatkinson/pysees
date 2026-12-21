@@ -1284,7 +1284,8 @@ function compileAlgorithm(kind: AlgorithmKind): W.AlgorithmSpec {
     case 'linear': return { kind: 'linear' }
     // OpenSees' ModifiedNewton (without -initial) forms the tangent once per step, at the state the step starts from.
     case 'modified-newton': return { kind: 'newton', tangent: 'reuseAtStepStart' }
-    case 'krylov-newton': return { kind: 'krylovNewton', tangent: 'current', maxDimension: 3 }
+    // OpenSees' KrylovNewton forms the tangent at the start of each step and accelerates it (on the current tangent it would be Newton).
+    case 'krylov-newton': return { kind: 'krylovNewton', tangent: 'reuseAtStepStart', maxDimension: 3 }
     case 'newton-line-search': return { kind: 'newton', lineSearch: { kind: 'regulaFalsi', tol: 0.8, maxIter: 10, maxEta: 10 } }
     default: return { kind: 'newton' }
   }
@@ -1341,7 +1342,7 @@ function compileStage(
       groundMotions.push({ direction, series: compileTimeSeries(ts, diagnostics), scaleFactor })
     }
     if (!groundMotions.length) error('Choose at least one UniformExcitation ground-motion pattern.')
-    return { kind: 'transient', id: stage.id, steps: c.nSteps, dt: c.dt, damping, groundMotions, algorithm: compileAlgorithm(c.algorithm), convergence: c.convergence ? { kind: c.convergence.testType === 'NormDispIncr' ? 'normDispIncr' : c.convergence.testType === 'EnergyIncr' ? 'energyIncr' : 'normUnbalance', tol: c.convergence.tol, maxIter: c.convergence.maxIter } : undefined }
+    return { kind: 'transient', id: stage.id, steps: c.nSteps, dt: c.dt, damping, groundMotions, algorithm: compileAlgorithm(c.algorithm), convergence: c.convergence ? { kind: c.convergence.testType === 'NormDispIncr' ? 'normDispIncr' : c.convergence.testType === 'EnergyIncr' ? 'energyIncr' : 'normUnbalance', tol: c.convergence.tol, maxIter: c.convergence.maxIter } : undefined, ...(c.recovery ? { recovery: { attempts: c.recovery.attempts.map((a) => ({ algorithm: compileAlgorithm(a.algorithm), maxIter: a.maxIter })), maxHalvings: c.recovery.maxHalvings } } : {}) }
   }
   const integrator: W.IntegratorSpec = stage.integrator.kind === 'load-control'
     ? { kind: 'loadControl', increment: stage.integrator.increment }
