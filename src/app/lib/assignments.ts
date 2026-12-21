@@ -1,5 +1,6 @@
 import type { ElementEntity, LoadAssignment, Model } from '@/app/types/model'
 import { memberEndsOf } from '@/app/lib/memberEnds'
+import { localAxesAngle } from '@/app/lib/editor/memberAxes'
 import type { Category } from '@/app/lib/units/units'
 import type { OpId, ParamsOf } from '@/app/lib/ops/registry'
 import { eleLoadKind } from '@/app/lib/shells'
@@ -23,7 +24,7 @@ export interface AssignmentRow {
   label: string
   parts: Part[]
   remove?: OpCall
-  edit?: 'soil' | 'frameMesh' | 'nodeSpring' | 'releases' | 'offsets'
+  edit?: 'soil' | 'frameMesh' | 'nodeSpring' | 'releases' | 'offsets' | 'localAxes'
 }
 export type Target = { kind: 'node' | 'element'; id: number }
 
@@ -104,7 +105,11 @@ export function assignmentsOf(model: Model, target: Target): AssignmentRow[] {
   if (mesh) rows.push({ kind: 'autoMesh', label: 'Auto mesh', parts: [...(mesh.atIntersections ? ['at intersections'] : []), ...(Number(mesh.maxLength) > 0 ? ['max length', { value: Number(mesh.maxLength), cat: 'length' as Category }] : [])], remove: { id: 'assign.frameMesh', params: { elements: [id], atIntersections: false, off: true } }, edit: 'frameMesh' })
   if (isMember(e) && e.args.transfTag !== undefined) {
     const t = model.geomTransfs.get(Number(e.args.transfTag))
-    if (t) rows.push({ kind: 'axes', label: 'Local axes', parts: [`${t.transfType} transformation ${t.id}`, ...(Array.isArray(t.args.vecxz) ? [`vecxz (${(t.args.vecxz as number[]).join(', ')})`] : [])] })
+    const angle = ndm === 3 && /BeamColumn$/i.test(e.eleType) ? localAxesAngle(model, e) : null
+    if (t) rows.push({
+      kind: 'axes', label: 'Local axes', parts: [...(angle ? [`turned ${angle}° ·`] : []), `${t.transfType} transformation ${t.id}`, ...(Array.isArray(t.args.vecxz) ? [`vecxz (${(t.args.vecxz as number[]).join(', ')})`] : [])],
+      ...(angle !== null ? { edit: 'localAxes' as const } : {}), ...(angle ? { remove: { id: 'assign.localAxes' as const, params: { elements: [id], angle: 0 } } } : {}),
+    })
   }
   const ends = memberEndsOf(e, model.geomTransfs, ndm)
   if (ends && (ends.releaseZ || ends.releaseY)) {

@@ -865,7 +865,7 @@
  },
  {
   "name": "assign",
-  "description": "Assign to a target: support (preset fixed | pinned | roller, or dofs [1..ndf] fixed), edgeSupport (area objects: fix every mesh node along their outline edges on the line from–to, e.g. a wall's base; the corners alone are model nodes, so support on an area fixes only them), unsupport (with from–to on areas: remove edge supports), property (a frame property to members), propertyArgs (change element args of the target members, e.g. { property: \"...\" } as target and args { Iy: 1.2e-4, E: \"200 GPa\" }), releases (end moment releases on elastic members: z and y codes 0 none, 1 end i, 2 end j, 3 both), offsets (rigid end zones: auto from the joints, or lengthI/lengthJ), rigidDiaphragm / flexibleDiaphragm / noDiaphragm (nodes of a floor), frameMesh (split members at intersections or a max length), nodeSpring (a spring to ground: k, dir x|y|z, linear|compression).",
+  "description": "Assign to a target: support (preset fixed | pinned | roller, or dofs [1..ndf] fixed), edgeSupport (area objects: fix every mesh node along their outline edges on the line from–to, e.g. a wall's base; the corners alone are model nodes, so support on an area fixes only them), unsupport (with from–to on areas: remove edge supports), property (a frame property to members), propertyArgs (change element args of the target members, e.g. { property: \"...\" } as target and args { Iy: 1.2e-4, E: \"200 GPa\" }), releases (end moment releases on elastic members: z and y codes 0 none, 1 end i, 2 end j, 3 both), offsets (rigid end zones: auto from the joints, or lengthI/lengthJ), localAxes (3D members: angle in degrees turning local y and z about local x from the default, 0 restores it, or a vecxz; their member loads keep their global direction), rigidDiaphragm / flexibleDiaphragm / noDiaphragm (nodes of a floor), frameMesh (split members at intersections or a max length), nodeSpring (a spring to ground: k, dir x|y|z, linear|compression).",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -880,6 +880,7 @@
       "propertyArgs",
       "releases",
       "offsets",
+      "localAxes",
       "rigidDiaphragm",
       "flexibleDiaphragm",
       "noDiaphragm",
@@ -952,6 +953,17 @@
       }
      ],
      "description": "offset at end j (a number in model units, or a string with a unit such as \"12 ft\")"
+    },
+    "angle": {
+     "type": "number",
+     "description": "localAxes: degrees about local x from the default"
+    },
+    "vecxz": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "description": "localAxes: the transformation vecxz [x, y, z] instead of angle"
     },
     "ga": {
      "anyOf": [

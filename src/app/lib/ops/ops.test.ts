@@ -11,6 +11,7 @@ import { initProject } from './project'
 import type { OpContext, ProjectState } from './types'
 import { COMMANDS } from '@/app/components/ribbon/commands'
 import { wallOutline } from '@/app/lib/areas'
+import { localAxesAngle } from '@/app/lib/editor/memberAxes'
 
 const elastic = { eleType: 'ElasticBeamColumn', args: { A: 0.1, E: 200e9, G: 80e9, J: 1e-4, Iy: 1e-4, Iz: 2e-4 } }
 
@@ -309,6 +310,57 @@ describe('end releases and offsets', () => {
     c = run(c, 'edit.mirror', { nodes: [], elements: [2], axis: 0, at: 0 })
     const copy = [...c.project.model.elements.values()].find((e) => e.id > 2)!
     expect(c.project.model.geomTransfs.get(Number(copy.args.transfTag))!.args).toMatchObject({ dI: [-0.2, 0, 0], dJ: [0.3, 0, 0] })
+  })
+})
+
+describe('local axes', () => {
+  const transfOf = (c: OpContext, id: number) => c.project.model.geomTransfs.get(Number(c.project.model.elements.get(id)!.args.transfTag))!
+  const angleOf = (c: OpContext, id: number) => localAxesAngle(c.project.model, c.project.model.elements.get(id)!)
+
+  it('turns a column about its axis by an angle, and back to the default', () => {
+    let c = run(ctxOf(frame()), 'assign.localAxes', { elements: [1], angle: 90 })
+    expect(transfOf(c, 1).args.vecxz).toEqual([0, 1, 0])
+    expect(angleOf(c, 1)).toBe(90)
+    expect(angleOf(c, 2)).toBe(0)
+    expect(c.project.model.geomTransfs.size).toBe(2) // the column's old transformation is no longer used
+    c = run(c, 'assign.localAxes', { elements: [1], angle: 0 })
+    expect(transfOf(c, 1).args.vecxz).toEqual([1, 0, 0])
+    c = run(c, 'assign.localAxes', { elements: [1], vecxz: [-1, 1, 0] })
+    expect(angleOf(c, 1)).toBe(135)
+  })
+
+  it('keeps the transformation\'s offsets and type, and shares a matching one', () => {
+    let c = run(ctxOf(frame()), 'assign.offsets', { elements: [2], mode: 'length', lengthI: 0.2, lengthJ: 0.3 })
+    c = run(c, 'assign.localAxes', { elements: [2], angle: 30 })
+    expect(transfOf(c, 2)).toMatchObject({ transfType: transfOf(ctxOf(frame()), 2).transfType, args: { dI: [0.2, 0, 0], dJ: [-0.3, 0, 0] } })
+    expect(angleOf(c, 2)).toBe(30)
+    const n = c.project.model.geomTransfs.size
+    c = run(c, 'assign.localAxes', { elements: [2], angle: 30 })
+    expect(c.project.model.geomTransfs.size).toBe(n)
+  })
+
+  it('re-expresses member loads so they keep their global direction', () => {
+    let c = run(ctxOf(frame()), 'assign.memberLoad', { pattern: 1, elements: [1, 2], w: { wy: 0, wz: -10, wx: 0 } })
+    c = run(c, 'assign.localAxes', { elements: [2], angle: 90 })
+    const loads = c.project.model.patterns.get(1)!.children.map((ch) => ch.args)
+    expect(loads).toEqual([expect.objectContaining({ eleTags: [1], wy: 0, wz: -10 }), expect.objectContaining({ eleTags: [2], wy: -10, wz: 0, wx: 0 })])
+    c = run(c, 'assign.localAxes', { elements: [2], angle: 0 })
+    expect(c.project.model.patterns.get(1)!.children.map((ch) => ch.args)).toEqual([expect.objectContaining({ eleTags: [1, 2], wy: 0, wz: -10 })])
+  })
+
+  it('changes nothing (no undo step) when the members already have those axes', () => {
+    const c = ctxOf(frame())
+    const r = executeOp(c, 'assign.localAxes', { elements: [1, 2], angle: 0 })
+    expect(r.project).toBeUndefined()
+    expect(r.diagnostics?.[0]).toMatchObject({ severity: 'warning', message: expect.stringMatching(/already/) })
+  })
+
+  it('skips a vecxz along the member, and refuses 2D models', () => {
+    const r = executeOp(ctxOf(frame()), 'assign.localAxes', { elements: [1], vecxz: [0, 0, 2] })
+    expect(r.diagnostics?.[0].message).toMatch(/parallel/)
+    const b = new DrawBatch({ ...emptyModel(), config: { ndm: 2, ndf: 3 } })
+    b.member({ eleType: 'ElasticBeamColumn', args: { A: 0.1, E: 200e9, Iz: 2e-4 } }, [0, 0, 0], [6, 0, 0])
+    expect(executeOp(ctxOf(b.model), 'assign.localAxes', { elements: [1], angle: 90 }).diagnostics?.[0]).toMatchObject({ severity: 'error' })
   })
 })
 

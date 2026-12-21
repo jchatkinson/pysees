@@ -77,6 +77,8 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   and the export switches to `constraints('Transformation')`; a 2D `rigidDiaphragm` is an error, as in OpenSees.
 - **3D models are Z-up** (plan is X–Y, levels rise in Z); 2D models are in the XY plane, Y up. A beam's local axes come from its
   transformation's `vecxz` (`lib/memberFrame.ts`, OpenSees rule: `y = vecxz × x`, `z = x × y`); loads, deformed shape and 3D force diagrams use them.
+  `assign.localAxes` (`lib/editor/memberAxes.ts`) turns members about their length (an angle from the default, or a `vecxz`) by giving them a
+  transformation with that `vecxz`, and re-expresses their uniform beam loads so they keep their global direction.
 - `lib/carapace/compileInputV1.ts` compiles Model + sequence into `CarapaceInputV1` (`types/carapaceInputV1.ts`, mirrors Rust `input_v1` in
   `../carapace/wasm-bridge`), returning diagnostics for anything unsupported. Material/section arg names are the **schema** names (lowercase,
   e.g. `fy`, `e0`, `epsU`), not OpenSees doc capitalisation.

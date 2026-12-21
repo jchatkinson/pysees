@@ -1,4 +1,4 @@
-import type { Model } from '@/app/types/model'
+import type { LoadAssignment, Model } from '@/app/types/model'
 import { deleteEntity } from '@/app/lib/modelWrite'
 import { assignDiaphragms, copySelection, divideMembers, memberLoadWrite, mergeNodes, mirror, moveSelection, nodalLoadWrites, removeDiaphragms, translate } from '@/app/lib/editor/edit'
 import { meshShells, type MeshOptions } from '@/app/lib/editor/meshShells'
@@ -13,6 +13,9 @@ import { explodeAreas, mergeIntoArea } from '@/app/lib/areaEdit'
 import { isShell } from '@/app/lib/commands/tables'
 import { autoOffsets, axialOffsets } from '@/app/lib/editor/memberOffsets'
 import { transfWithOffsets } from '@/app/lib/memberEnds'
+import { frameWith, reexpressBeamLoad, transfWithVecxz, vecxzForAngle } from '@/app/lib/editor/memberAxes'
+import type { MemberFrame } from '@/app/lib/memberFrame'
+import { eleLoadKind } from '@/app/lib/shells'
 import { assignFlexibleDiaphragms, removeFlexibleDiaphragms } from '@/app/lib/diaphragms'
 import { error, plural, type Diagnostic, type OpContext, type OpDef, type SceneSelection } from './types'
 
@@ -329,6 +332,7 @@ export const diaphragmRemove = op<{ nodes: number[] }>({
   apply: ({ project: { model } }, p) => ({ project: { model: removeFlexibleDiaphragms(removeDiaphragms(model, p.nodes), p.nodes) }, message: 'Diaphragms removed.' }),
 })
 
+const dot3 = (a: ArrayLike<number>, b: ArrayLike<number>) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const isBeamColumn = (m: Model, id: number) => { const e = m.elements.get(id); return !!e && e.nodes.length === 2 && /BeamColumn$/i.test(e.eleType) }
 const isElastic = (m: Model, id: number) => m.elements.get(id)?.eleType === 'ElasticBeamColumn'
 const RELEASE_CODES = ['none', 'end i', 'end j', 'both ends']
@@ -390,5 +394,87 @@ export const assignOffsets = op<{ elements: number[]; mode: 'auto' | 'length' | 
     if (tooLong) diagnostics.push({ severity: 'warning', message: `${plural(tooLong, 'member')} skipped: the offsets would leave less than a tenth of the member deformable.` })
     if (ids.length < p.elements.length) diagnostics.push({ severity: 'warning', message: `${plural(p.elements.length - ids.length, 'element')} skipped: only beam-columns take end offsets.` })
     return { project: { model: { ...model, elements, geomTransfs, nextIds } }, diagnostics, message: `${p.mode === 'none' ? 'Offsets removed from' : 'Offsets on'} ${plural(done, 'member')}.` }
+  },
+})
+
+/**
+ * Local axes of the selected 3D beam-columns: turned `angle` degrees about each member's local x from the default orientation (right-hand
+ * rule; 0 restores the default), or a given `vecxz`. OpenSees keeps local axes on the transformation, so each member gets one of its own
+ * type, offsets and the new `vecxz` (shared with others that match); transformations no member uses any more are removed. Uniform beam
+ * loads on the members are re-expressed in the new axes, so each still acts the same way in global axes.
+ */
+export const assignLocalAxes = op<{ elements: number[]; angle?: number; vecxz?: [number, number, number] }>({
+  id: 'assign.localAxes', label: 'Local axes', tip: 'Turn the local axes of the selected members about their length (or set their vecxz); their member loads keep their global direction', history: 'snapshot',
+  enabled: (c) => (ndmOf(c.project.model) !== 3 ? 'Local axes turn in 3D models only.' : scene(c).elements.some((id) => isBeamColumn(c.project.model, id)) ? true : 'Select beam-columns first.'),
+  validate: (c, p) => [
+    ...(ndmOf(c.project.model) !== 3 ? [error('Local axes turn in 3D models only (2D members have fixed axes).', 'elements')] : []),
+    ...(p.elements.some((id) => isBeamColumn(c.project.model, id)) ? [] : [error('Select beam-columns first.', 'elements')]),
+    ...((p.angle === undefined) === (p.vecxz === undefined) ? [error('Give an angle or a vecxz, not both.', 'angle')] : []),
+    ...(p.angle !== undefined && !Number.isFinite(p.angle) ? [error('Enter the angle in degrees.', 'angle')] : []),
+    ...(p.vecxz !== undefined && !(p.vecxz.length === 3 && p.vecxz.every(Number.isFinite) && Math.hypot(...p.vecxz) > 0) ? [error('vecxz needs three numbers, not all zero.', 'vecxz')] : []),
+  ],
+  apply: ({ project: { model } }, p) => {
+    const elements = new Map(model.elements), geomTransfs = new Map(model.geomTransfs), nextIds = { ...model.nextIds }
+    const ids = p.elements.filter((id) => isBeamColumn(model, id)), turned = new Map<number, { from: MemberFrame; to: MemberFrame }>(), before = new Set<number>()
+    let parallel = 0
+    for (const id of ids) {
+      const e = elements.get(id)!, base = geomTransfs.get(Number(e.args.transfTag))
+      if (!base) continue
+      const v = p.angle !== undefined ? vecxzForAngle(model, e, p.angle) : p.vecxz!
+      const from = frameWith(model, e, base.args.vecxz), to = v && frameWith(model, e, v)
+      // memberFrame falls back to the default when vecxz is parallel to the member: refuse that rather than store a vecxz OpenSees rejects.
+      if (!v || !from || !to || Math.abs(dot3(v, from.x)) > (1 - 1e-9) * Math.hypot(...v)) { parallel++; continue }
+      const tag = transfWithVecxz(geomTransfs, nextIds, base, v)
+      if (tag === base.id) continue
+      before.add(base.id)
+      elements.set(id, { ...e, args: { ...e.args, transfTag: tag } })
+      turned.set(id, { from, to })
+    }
+    const used = new Set([...elements.values()].map((e) => Number(e.args.transfTag)))
+    for (const t of before) if (!used.has(t)) geomTransfs.delete(t)
+    // Beam loads listing turned members: those members move to children of their own with the components in the new axes.
+    let loads = 0
+    const patterns = new Map(model.patterns), moved = new Set<LoadAssignment>()
+    for (const pat of model.patterns.values()) {
+      if (!pat.children.some((c) => c.kind === 'eleLoad' && eleLoadKind(c.args) === 'beam' && Array.isArray(c.args.eleTags) && c.args.eleTags.some((t) => turned.has(Number(t))))) continue
+      const children: LoadAssignment[] = []
+      for (const c of pat.children) {
+        const tags = c.kind === 'eleLoad' && eleLoadKind(c.args) === 'beam' && Array.isArray(c.args.eleTags) ? c.args.eleTags.map(Number) : null
+        if (!tags || !tags.some((t) => turned.has(t))) { children.push(c); continue }
+        const keep = tags.filter((t) => !turned.has(t))
+        if (keep.length) children.push({ ...c, args: { ...c.args, eleTags: keep } })
+        const w = { wy: Number(c.args.wy ?? 0), wz: Number(c.args.wz ?? 0), wx: Number(c.args.wx ?? 0) }
+        const groups = new Map<string, { w: ReturnType<typeof reexpressBeamLoad>; tags: number[] }>()
+        for (const t of tags.filter((t) => turned.has(t))) {
+          const r = reexpressBeamLoad(w, turned.get(t)!.from, turned.get(t)!.to), key = `${r.wy}|${r.wz}|${r.wx}`
+          const g = groups.get(key) ?? { w: r, tags: [] }
+          g.tags.push(t); groups.set(key, g); loads++
+        }
+        for (const g of groups.values()) { const m = { ...c, args: { ...c.args, eleTags: g.tags, wy: g.w.wy, wz: g.w.wz, wx: g.w.wx } }; moved.add(m); children.push(m) }
+      }
+      // A moved load equal to another beam load of the pattern (turned back, or turned to match) joins it instead of standing alone.
+      const same = (a: LoadAssignment, b: LoadAssignment) => { const k = (x: LoadAssignment) => { const { eleTags: _t, ...rest } = x.args; void _t; return JSON.stringify(Object.entries({ ...rest, wy: Number(rest.wy ?? 0), wz: Number(rest.wz ?? 0), wx: Number(rest.wx ?? 0) }).sort(([p], [q]) => (p < q ? -1 : 1))) }; return k(a) === k(b) }
+      for (const m of [...moved]) {
+        const into = children.find((c) => c !== m && !moved.has(c) && c.kind === 'eleLoad' && eleLoadKind(c.args) === 'beam' && Array.isArray(c.args.eleTags) && same(c, m))
+        if (!into) continue
+        children[children.indexOf(into)] = { ...into, args: { ...into.args, eleTags: [...(into.args.eleTags as unknown[]).map(Number), ...(m.args.eleTags as number[])].sort((a, b) => a - b) } }
+        children.splice(children.indexOf(m), 1)
+      }
+      moved.clear()
+      patterns.set(pat.id, { ...pat, children })
+    }
+    if (!turned.size) {
+      // Nothing changed (members already so, or skipped): no undo step and the results stay.
+      const why = parallel ? 'vecxz must not be parallel to the member' : ids.length ? 'the members already have those local axes' : 'only beam-columns have local axes to turn'
+      return { diagnostics: [{ severity: 'warning', message: `No member changed: ${why}.` }], message: `No member changed: ${why}.` }
+    }
+    const diagnostics: Diagnostic[] = []
+    if (parallel) diagnostics.push({ severity: 'warning', message: `${plural(parallel, 'member')} skipped: vecxz must not be parallel to the member.` })
+    if (ids.length < p.elements.length) diagnostics.push({ severity: 'warning', message: `${plural(p.elements.length - ids.length, 'element')} skipped: only beam-columns have local axes to turn.` })
+    const what = p.angle !== undefined ? (p.angle === 0 ? 'default local axes' : `local axes turned ${p.angle}°`) : `vecxz (${p.vecxz!.join(', ')})`
+    return {
+      project: { model: { ...model, elements, geomTransfs, nextIds, patterns } }, diagnostics,
+      message: `${what[0].toUpperCase()}${what.slice(1)} on ${plural(turned.size, 'member')}${loads ? `; ${plural(loads, 'member load')} re-expressed in the new axes` : ''}.`,
+    }
   },
 })

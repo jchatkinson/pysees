@@ -37,7 +37,9 @@
 - [x] Response spectrum analysis (`run-response-spectrum`: a Path series as the T/Sa table, direction, modes, scale): Carapace's `responseSpectrum` stage gives each mode's peak response (one step per mode, matches OpenSees `responseSpectrumAnalysis` mode by mode, verification cases `response-spectrum-cantilever-2d` / `-frame-3d`); PySees combines the modes by CQC or SRSS (`lib/spectrum.ts`), shows a modal participation table, and uses the case in combinations as ± (NBC 100/30 directional groups). Not yet: code spectrum generators (NBC/ASCE), a T/Sa table paste dialog, signed (dominant-mode) combined diagrams, base-shear scaling to the static method, OpenSees' own CQC (`-damp` is parsed but unused there).
 - [x] Mass source (Model › Define › Mass source, `lib/massSource.ts`): mass from load patterns × factors over g, toggles for each kind of mass the model carries (nodal, beam, truss, shell), horizontal only for all mass, applied in the analysis model (`withAnalysisModel`), so compile, export and saved projects all see it (verification cases `mass-source-frame-2d/3d`, `mass-source-kinds-3d`). Not yet: lumping at story levels, mass from floor and stud-wall loads, rotational (diaphragm) mass, a per-node mass table in the results.
 - [x] Timoshenko beams (`ElasticTimoshenkoBeamColumn`, OpenSees `ElasticTimoshenkoBeam`): shear areas Avy/Avz with G, `-mass`, `-geomNonlinear`; Carapace's elastic beams take optional `shear` rows (verification cases `timoshenko-cantilever-2d`, `timoshenko-frame-3d`, `timoshenko-modal-2d`). Not yet: shear deformation in fiber members, `-cMass` (Carapace masses are lumped), offsets/releases on Timoshenko members (OpenSees ignores them), the viewport's deformed shape (Hermite cubic; the member detail panel is exact), shear areas from a section shape (form factor), I-joist shear deflection (`K`) via Timoshenko joists.
-- [ ] Fuller Assign menu: shell area loads on selected shells, local axis rotation (`vecxz`), diaphragms on selected nodes or a story.
+- [x] Local axis rotation (Edit › Local axes, `assign.localAxes`, `lib/editor/memberAxes.ts`; agent `assign localAxes`): 3D members turned about their length by an angle from the default or a `vecxz`, as a transformation of their own; uniform member loads re-expressed so they keep their global direction.
+- [x] Diaphragms on the selected nodes (Assign › Supports › Rigid diaphragm / Remove, `diaphragm.rigid`: one per level, retained at the centroid; a story's nodes via Select by story).
+- [ ] Fuller Assign menu: shell / area pressure on the selected shells and areas (today one area at a time in its `AreaCard`).
 - [ ] Colour elements by section, material, type, story or group, with a legend; overlays for local axes, releases and diaphragms.
 
 ## Shell design and reporting
@@ -53,3 +55,13 @@
 - [x] Soil springs (`docs/soil-springs-plan.md`): subgrade modulus on areas and shells, per-length on members, linear or compression-only, made at the analysis mesh nodes; node springs.
 - [x] Bearing pressure contour (Contour › Bearing pressure): spring force over tributary area, zero where the soil lets go.
 - [ ] Soil springs, next: springs grouped in the reactions table, nonlinear curves (a multilinear material in Carapace), edge stiffening, depth-varying k.
+
+## Agent (MCP) tools
+- [ ] View controls for the agent (`lib/llm/tools/`, through the store's view actions, never the model or its undo). Today only `show` (select and frame) and `screenshot` (3D / plan / elevation, framed on a target, with a result; the user's view is put back), so the agent can't leave the user looking at something or set up a shot beyond those options:
+  - Zoom to fit (all, the selection or a target) and reset the view, in the user's viewport.
+  - Camera: named directions (iso from a chosen corner, top, front / back / left / right), orbit by an angle, perspective or orthographic; the same as `screenshot` options so a shot can be framed exactly.
+  - View mode: switch the user's view to a plan (level) or elevation (grid), or back to 3D; extruded / line view.
+  - Isolate and the view filter (by level, story, kind, property), and clearing them.
+  - Display toggles for shots: node and element labels, loads and load values, supports, local axes, grids, underlays; label size.
+  - Results display in the user's view: case or combination, step, result type and component, deformed scale, contour range; open member detail or a saved plot.
+  - Screenshot extras: width × height (not only the longest side), transparent or white background, a legend / title strip, several views in one call.

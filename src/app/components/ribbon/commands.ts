@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import {
   Paintbrush, Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
-  Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Activity, RotateCw, Waves, Palette,
+  Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Rotate3d, Activity, RotateCw, Waves, Palette,
   ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
   Crop, FunnelX, Orbit, Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, FileJson, FolderClock, Cpu, SlidersHorizontal, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
@@ -90,7 +90,7 @@ const quickOk = (s: AppStore, tool: 'quickBeam' | 'quickColumn') => {
 }
 const hasSelection = (s: AppStore) => hasModel(s) && s.selectedNodeIds.length + s.selectedElementIds.length > 0
 /** The operation each Edit / Assign dialog gathers parameters for. */
-export const EDIT_DIALOG_OPS: Record<EditDialogKind, OpId> = { move: 'edit.move', copy: 'edit.copy', mirror: 'edit.mirror', divide: 'edit.divide', mesh: 'edit.mesh', frameMesh: 'assign.frameMesh', releases: 'assign.releases', offsets: 'assign.offsets', soil: 'assign.soil', nodeSpring: 'assign.nodeSpring', nodalLoad: 'assign.nodalLoad', memberLoad: 'assign.memberLoad' }
+export const EDIT_DIALOG_OPS: Record<EditDialogKind, OpId> = { move: 'edit.move', copy: 'edit.copy', mirror: 'edit.mirror', divide: 'edit.divide', mesh: 'edit.mesh', frameMesh: 'assign.frameMesh', releases: 'assign.releases', offsets: 'assign.offsets', localAxes: 'assign.localAxes', soil: 'assign.soil', nodeSpring: 'assign.nodeSpring', nodalLoad: 'assign.nodalLoad', memberLoad: 'assign.memberLoad' }
 const opOk = (s: AppStore, id: OpId) => opEnabled(opContext(s), id) === true
 const dialog = (kind: EditDialogKind, label: string, icon: LucideIcon, hotkey?: string[], extra: (s: AppStore) => boolean = () => true): RibbonCommand => {
   const op = EDIT_DIALOG_OPS[kind]
@@ -162,6 +162,7 @@ const COMMAND_TABLE = {
   editFrameMesh: dialog('frameMesh', 'Auto mesh', Spline, ['shift+k']),
   assignReleases: dialog('releases', 'Releases', CircleDot, undefined, (s) => s.selectedElementIds.some((id) => s.model.elements.get(id)?.eleType === 'ElasticBeamColumn')),
   assignOffsets: dialog('offsets', 'End offsets', MoveHorizontal),
+  assignLocalAxes: { ...dialog('localAxes', 'Local axes', Rotate3d), visible: only3d },
   editToArea: opCommand('edit.toArea', Pentagon, { hotkey: ['shift+u'] }),
   editExplode: opCommand('edit.explode', Grid2x2, { hotkey: ['shift+e'] }),
   assignSoil: dialog('soil', 'Soil springs', Waves, ['shift+o']),
@@ -298,7 +299,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'History', commands: ['undo', 'redo', 'repeatLast'] },
     { label: 'Select', commands: ['toolSelect', 'selectAll', 'clearSelection', 'selectInvert', 'selectPrevious', 'selectInView', 'deleteSelection', 'isolate'], custom: 'selectBy' },
-    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'assignReleases', 'assignOffsets', 'editToArea', 'editExplode', 'editMerge'] },
+    { label: 'Modify', commands: ['editMove', 'editCopy', 'editMirror', 'editDivide', 'editMesh', 'editFrameMesh', 'assignReleases', 'assignOffsets', 'assignLocalAxes', 'editToArea', 'editExplode', 'editMerge'] },
     { label: 'Assign loads', commands: ['assignNodalLoad', 'assignMemberLoad'] },
     { label: 'Supports', commands: ['assignSupport', 'removeSupport', 'assignSoil', 'assignNodeSpring', 'diaphragmRigid', 'diaphragmRemove'] },
   ] },

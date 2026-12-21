@@ -15,7 +15,9 @@ Replies state their units. Never assume: check status first. Masses are force·t
   geometry: `3D models (ndm 3, ndf 6) are Z-up: plan is X–Y, levels rise in Z. 2D models (ndm 2, ndf 3) are in the X–Y plane with Y up.
 Levels have a label and a story height; grid lines have a label and plan end points. Points are [x, y, z] (3D) or [x, y] (2D), or
 { grid: ["A", "1"], level: "L2", offset?: [dx, dy, dz] } in 3D ({ grid: ["A"], level } in 2D). Members reuse nodes at the same point.
-A beam's local axes come from its geomTransf vecxz (OpenSees rule: y = vecxz × x, z = x × y); draw_members picks one for you.`,
+A beam's local axes come from its geomTransf vecxz (OpenSees rule: y = vecxz × x, z = x × y); draw_members picks one for you
+(vertical members: global X; others: global Z). assign localAxes turns members about their length (angle in degrees from that default, or
+a vecxz), keeping their member loads' global direction.`,
   define: `define takes OpenSeesPy commands (ops. prefix optional) and adds them to the open model: uniaxialMaterial, nDMaterial,
 section (with fiber/patch/layer children after a Fiber section), geomTransf, beamIntegration, timeSeries, pattern (with load / eleLoad / sp
 after it), node, fix, mass, element, equalDOF, rigidDiaphragm, rigidLink. Tags are yours: use status → nextIds for free ones. A tag that
