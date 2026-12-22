@@ -11,7 +11,7 @@ section Fiber 1 {
     fiber 0.21 -0.11 0.00031415926535897936 1
     fiber 0.21 0.11 0.00031415926535897936 1
 }
-element zeroLengthSection 1 1 2 1 -orient 1 0 0
+element zeroLengthSection 1 1 2 1 -orient 1 0 0 0 1 0
 fix 1 1 1 1
 fix 2 0 1 0
 timeSeries Linear 1 -factor 1

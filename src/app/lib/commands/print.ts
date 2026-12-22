@@ -11,6 +11,32 @@ const tclWord = (v: Tok): string => {
   return v === '' || /[\s{}[\]$"\\;]/.test(v) ? `{${v}}` : v
 }
 
+/** Tcl `timeSeries Path` gets `-values` and `-time` as one list word each (`-values {0 1 0}`), the usual Tcl form. OpenSees 3.8.0
+ * also reads them loose (checked in `opensees.test.ts`); OpenSeesPy takes them spread, as the `Call` holds them. */
+const tclPathWords = (args: Tok[]): string[] => {
+  const out: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    out.push(tclWord(args[i]))
+    if (args[i] !== '-values' && args[i] !== '-time') continue
+    const list: Tok[] = []
+    while (typeof args[i + 1] === 'number') list.push(args[++i])
+    out.push(`{${list.map(tclWord).join(' ')}}`)
+  }
+  return out
+}
+
+/** OpenSees' Tcl `zeroLength` / `zeroLengthSection` parser needs `-orient x1 x2 x3 y1 y2 y3` in 2D too, where OpenSeesPy reads only x and
+ * takes y = z × x = (-x2, x1, 0): a 2D orient of three numbers gets that y in Tcl. Decoding drops it again. */
+const tclOrient = (args: Tok[]): Tok[] => {
+  const at = args.indexOf('-orient')
+  if (at < 0 || !['zeroLength', 'zeroLengthSection'].includes(String(args[0]))) return args
+  let end = at + 1
+  while (typeof args[end] === 'number') end++
+  if (end - at - 1 !== 3) return args
+  const [x1, x2] = args.slice(at + 1, at + 3) as number[]
+  return [...args.slice(0, end), x2 === 0 ? 0 : -x2, x1, 0, ...args.slice(end)]
+}
+
 function printCall(c: Call, lang: ScriptLanguage, depth: number): string[] {
   const pad = '    '.repeat(depth)
   const out: string[] = []
@@ -46,8 +72,9 @@ function printCall(c: Call, lang: ScriptLanguage, depth: number): string[] {
     for (const child of c.body ?? []) out.push(...printCall(child, lang, depth))
     return out
   }
-  const args = c.fn === 'model' && c.args[0] === 'basic' ? ['BasicBuilder', ...c.args.slice(1)] : c.args
-  const head = `${pad}${[c.fn, ...args.map(tclWord)].join(' ')}`
+  const args = c.fn === 'model' && c.args[0] === 'basic' ? ['BasicBuilder', ...c.args.slice(1)] : c.fn === 'element' ? tclOrient(c.args) : c.args
+  const words = c.fn === 'timeSeries' && args[0] === 'Path' ? tclPathWords(args) : args.map(tclWord)
+  const head = `${pad}${[c.fn, ...words].join(' ')}`
   if (!c.body) return [...out, head]
   return [...out, `${head} {`, ...c.body.flatMap((child) => printCall(child, lang, depth + 1)), `${pad}}`]
 }

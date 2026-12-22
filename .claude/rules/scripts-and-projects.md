@@ -47,8 +47,10 @@ Model ─► lib/commands/encode.ts ─► Call[] ─► lib/commands/print.ts �
 - Element force responses differ by element (`elementForceRecorders` in `lib/analysisBlocks.ts`): OpenSees `force` is global, so beams export
   `localForce` to match the local N/V/M PySees shows; trusses and zero-length elements keep `force`; a group mixing shell types gets one file per type.
 - Exported scripts must be accepted by real OpenSees. `ElasticBeamColumn` is unknown to OpenSeesPy (it needs `elasticBeamColumn`) and `Truss`
-  needs its area; `opensees.test.ts` runs every export in the repo's `.venv`. This OpenSeesPy build has no Tcl interpreter, so Tcl is covered by
-  the cross-language round trip and golden files only.
+  needs its area; `opensees.test.ts` runs every export in the repo's `.venv`. OpenSeesPy has no Tcl interpreter: Tcl runs in OpenSees 3.8.0
+  built from source in Docker (`scripts/opensees-tcl/build.sh`, once per machine; or `OPENSEES_TCL=<command>`), and `opensees.test.ts` and
+  `carapaceVsOpenSees.test.ts` repeat their checks on the Tcl export when it is there (they skip otherwise). Where the two parsers differ, `print.ts`
+  writes Tcl's form: `timeSeries Path -values {…} -time {…}` list words, and a 2D `zeroLength(Section) -orient` gets the y OpenSeesPy derives.
 
 Tests (`npm test`; command tests in `lib/commands/`): `grammar.test.ts` round-trips every generated command variant and requires none to be ambiguous (fix the schema in `schema-patches.json`, don't
 allowlist); `schemaPatches.test.ts` runs real calls for each patched command through the schema and real OpenSees; `roundtrip.test.ts` (export → import → equal model, in both languages);

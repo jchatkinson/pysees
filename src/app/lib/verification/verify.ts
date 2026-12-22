@@ -6,6 +6,7 @@ import { eleLoadKind, selfWeightOnNodes, shellNodalAreas } from '@/app/lib/shell
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import type { Model } from '@/app/types/model'
 import { runOpenSees } from '@/app/lib/commands/opensesRunner'
+import type { ScriptLanguage } from '@/app/lib/commands/print'
 import { RTOL, type CaseResult, type ModalResult, type PlotResult, type PlotSpec, type QuantityMetric, type Signal, type VerificationCase } from './types'
 
 const QUANTITIES: Quantity[] = ['disp', 'vel', 'accel', 'reaction', 'force', 'shell']
@@ -66,11 +67,14 @@ function plotResult(run: CarapaceRun, t: OpenSeesTables, p: PlotSpec): PlotResul
 }
 
 /** Frequencies (rad/s) and mode shapes from the exported script, printed after its `eigen`. */
-function openseesModes(script: string, nodes: number[], modes: number) {
-  const prints = [`print('@@EIG', *ops.eigen(${modes}))`, `for _m in range(1, ${modes + 1}):`, `    for _n in [${nodes.join(', ')}]:`, `        print('@@VEC', _m, _n, *ops.nodeEigenvector(_n, _m))`].join('\n')
+function openseesModes(script: string, nodes: number[], modes: number, lang: ScriptLanguage) {
+  const prints = lang === 'py'
+    ? [`print('@@EIG', *ops.eigen(${modes}))`, `for _m in range(1, ${modes + 1}):`, `    for _n in [${nodes.join(', ')}]:`, `        print('@@VEC', _m, _n, *ops.nodeEigenvector(_n, _m))`].join('\n')
+    : [`puts "@@EIG [eigen ${modes}]"`, `for {set _m 1} {$_m <= ${modes}} {incr _m} {`, `    foreach _n {${nodes.join(' ')}} {puts "@@VEC $_m $_n [nodeEigenvector $_n $_m]"}`, '}'].join('\n')
   // OpenSees drops its eigen solver after one call, so the vectors are read right after it.
-  const r = runOpenSees(script.replace(/ops\.eigen\((\d+)\)/, prints))
-  const lines = r.stdout.split('\n')
+  const r = runOpenSees(script.replace(lang === 'py' ? /ops\.eigen\((\d+)\)/ : /^eigen (\d+)$/m, prints), lang)
+  // OpenSees' Tcl `puts` writes to stderr.
+  const lines = `${r.stdout}\n${r.stderr}`.split('\n').map((l) => l.trim())
   const eig = lines.find((l) => l.startsWith('@@EIG'))
   const frequencies = eig ? eig.split(/\s+/).slice(1).map((v) => Math.sqrt(Number(v))) : []
   const shapes: number[][] = Array.from({ length: modes }, () => [])
@@ -127,12 +131,12 @@ export function shellPressureAdjust(authored: Model): ColumnAdjust | undefined {
 
 export interface CaseRun { result: CaseResult; script: string; opensees: { stdout: string; stderr: string; failures: string[] } }
 
-/** Runs a case in Carapace and in real OpenSees (from the script PySees exports) and measures how far apart they are. */
-export function verifyCase(c: VerificationCase): CaseRun {
+/** Runs a case in Carapace and in real OpenSees (from the script PySees exports, OpenSeesPy unless `lang` is `tcl`) and measures how far apart they are. */
+export function verifyCase(c: VerificationCase, lang: ScriptLanguage = 'py'): CaseRun {
   const built = c.build()
   const { model, history } = built
   const plotSpecs = typeof c.plots === 'function' ? c.plots(built) : c.plots
-  const script = exportScript(model, history, 'py')
+  const script = exportScript(model, history, lang)
   const rtol: { value: number; why?: string; quantities?: Quantity[] } = c.rtol ?? { value: RTOL }
   const skip = c.skip ?? []
   const problems: string[] = []
@@ -142,7 +146,7 @@ export function verifyCase(c: VerificationCase): CaseRun {
     const carapace = runCarapaceModal(model, history)
     if (carapace.error) problems.push(`Carapace: ${typeof carapace.error === "object" ? JSON.stringify(carapace.error) : String(carapace.error)}`)
     const nodes = carapace.compile.nodeTags
-    const ops = openseesModes(script, nodes, c.modes)
+    const ops = openseesModes(script, nodes, c.modes, lang)
     if (ops.failures.length) problems.push(`OpenSees: ${ops.failures.join('; ')}`)
     const modes = carapace.stages[0]?.modes ?? []
     const freqs = modes.map((m) => m.frequency)
@@ -161,7 +165,7 @@ export function verifyCase(c: VerificationCase): CaseRun {
   if (carapace.error) problems.push(`Carapace: ${typeof carapace.error === "object" ? JSON.stringify(carapace.error) : String(carapace.error)}`)
   const errors = carapace.compile.diagnostics.filter((d) => d.severity === 'error')
   if (errors.length) problems.push(`compile: ${errors.map((d) => d.message).join('; ')}`)
-  const ops = runOpenSees(script)
+  const ops = runOpenSees(script, lang)
   if (ops.failures.length) problems.push(`OpenSees: ${ops.failures.join('; ')}`)
   const cmp = compareRuns(model, carapace, ops.files, shellPressureAdjust(model))
   if (cmp.steps.opensees !== cmp.steps.carapace) problems.push(`OpenSees ran ${cmp.steps.opensees} steps, Carapace ${cmp.steps.carapace}`)
