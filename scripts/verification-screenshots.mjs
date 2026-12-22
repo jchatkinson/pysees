@@ -14,7 +14,7 @@ const OUT = new URL('../public/verification/', import.meta.url).pathname
 const index = JSON.parse(readFileSync(new URL('../src/marketing/verification/data/index.json', import.meta.url), 'utf8'))
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
 
-const RESULT_LABEL = { deformed: 'Deformed', N: 'N', V: 'V', M: 'M', contour: 'Contour', mode: 'Modes' }
+const RESULT_LABEL = { deformed: 'Deformed', N: 'Axial P', V: 'Shear V2', M: 'Moment M3', contour: 'Contour', mode: 'Modes' }
 const ribbon = (page, name) => page.locator('header button').filter({ has: page.getByText(name, { exact: true }) }).first()
 const tab = async (page, name) => { await page.locator('header').getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(200) }
 const settle = (page, ms = 1200) => page.waitForTimeout(ms)
@@ -40,7 +40,7 @@ async function run(page) {
   const blocks = page.getByText('Blocks', { exact: true }).first()
   if (await blocks.isVisible().catch(() => false) && !(await page.getByText('[block]').first().isVisible().catch(() => false))) await blocks.click()
   await page.getByRole('button', { name: 'Run in Carapace' }).click()
-  await page.getByText(/Run complete|Run failed/).waitFor({ timeout: 300_000 })
+  await page.getByText(/Run complete|Run failed/).first().waitFor({ timeout: 300_000 })
 }
 
 async function capture(c) {

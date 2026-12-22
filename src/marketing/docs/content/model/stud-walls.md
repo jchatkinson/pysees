@@ -50,7 +50,7 @@ The **Display Results** panel lists, at the current step, each wall's base react
 
 ![Axial force in the rowhouse's framing members after the gravity and earthquake run, with the wall reaction table in the Display Results panel](/docs/stud-wall-results.png)
 
-With the **N** (axial) result shown, the panel's **Stud walls** choice picks what the viewport draws:
+With the **Axial P** result shown, the panel's **Stud walls** choice picks what the viewport draws:
 
 - **Piers (chord forces):** each pier's chord forces.
 - **Members (studs, posts, jacks, cripples):** the axial force in every framing member, drawn as bars on the wall and as heat-coloured framing in the extruded view. Each wall labels its largest tension and compression.

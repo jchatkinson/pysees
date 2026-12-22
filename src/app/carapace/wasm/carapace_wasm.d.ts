@@ -524,6 +524,11 @@ export interface ModalStageResult {
      * DOFs per node (the stride of `ModeResult::shape`).
      */
     ndf: number;
+    /**
+     * Set when an earlier stage solved the same eigenproblem: that stage's `stage_index`. Its modes are this stage's
+     * too, and `shape` is left empty here (a large model's shapes, repeated for every spectrum case, would not fit).
+     */
+    shapesFrom?: number;
     modes: ModeResult[];
     /**
      * `r_d^T M r_d` per translation direction `d`: the mass the mass ratios are relative to.
@@ -1555,7 +1560,7 @@ export interface JoistTakedown {
  * name `carapace_core`'s error type directly — kept in the same tagged-
  * variant style.
  */
-export type AnalysisErrorDetail = { kind: "failedToConverge"; step: number } | { kind: "singularSystem" } | { kind: "invalidConstraint" } | { kind: "invalidModeCount"; requested: number; freeDofs: number } | { kind: "invalidOption"; field: string } | { kind: "unsupportedLoadSeries" } | { kind: "zeroLoadSensitivity" } | { kind: "initialStateNotInEquilibrium"; measure: number } | { kind: "missingSeedDirection" } | { kind: "cutbacksExhausted"; step: number; attempts: number; radius: number; lastFailure: ArcFailureDetail } | { kind: "continuationComplete" } | { kind: "invalidModel"; error: ModelErrorDetail } | { kind: "loadControlExhausted"; step: number; acceptedLoadFactor: number };
+export type AnalysisErrorDetail = { kind: "failedToConverge"; step: number } | { kind: "singularSystem" } | { kind: "invalidConstraint" } | { kind: "invalidModeCount"; requested: number; freeDofs: number } | { kind: "invalidOption"; field: string } | { kind: "unsupportedLoadSeries" } | { kind: "zeroLoadSensitivity" } | { kind: "initialStateNotInEquilibrium"; measure: number } | { kind: "missingSeedDirection" } | { kind: "cutbacksExhausted"; step: number; attempts: number; radius: number; lastFailure: ArcFailureDetail } | { kind: "continuationComplete" } | { kind: "invalidModel"; error: ModelErrorDetail } | { kind: "loadControlExhausted"; step: number; acceptedLoadFactor: number } | { kind: "elementFailed"; element: number; failure: ElementFailureDetail };
 
 /**
  * `GeomTransf3`'s wire mirror. No `Corotational3` — spatial corotational
@@ -1663,7 +1668,7 @@ export type InitialAccelerationSpec = "committed" | "equilibrium";
 /**
  * `core::ArcFailure`, restated for the wire.
  */
-export type ArcFailureDetail = "notConverged" | "stagnated" | "noDescent" | "nonFinite" | "singularSystem" | "inaccurateSolve" | "branchOrientation" | "degenerateConstraint";
+export type ArcFailureDetail = "notConverged" | "stagnated" | "noDescent" | "nonFinite" | "singularSystem" | "inaccurateSolve" | "branchOrientation" | "degenerateConstraint" | "elementState";
 
 /**
  * `core::ArcStepInfo` for the last accepted arc-length step of an
@@ -1693,6 +1698,11 @@ export interface ContinuationDetail {
  * `GeomTransf3` rather than deriving on the `core` type directly.
  */
 export type Axis3Spec = "x" | "y" | "z";
+
+/**
+ * `core::ElementFailure`, restated for the wire.
+ */
+export type ElementFailureDetail = { kind: "stateDetermination"; subdivisions: number };
 
 /**
  * `core::ModelError`, restated for the wire. Node and element indices are

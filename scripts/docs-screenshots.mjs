@@ -35,7 +35,7 @@ async function run(page) {
   const blocks = page.getByText('Blocks', { exact: true }).first()
   if (await blocks.isVisible().catch(() => false) && !(await page.getByText('[block]').first().isVisible().catch(() => false))) await blocks.click()
   await page.getByRole('button', { name: 'Run in Carapace' }).click()
-  await page.getByText(/Run complete|Run failed/).waitFor({ timeout: 300_000 })
+  await page.getByText(/Run complete|Run failed/).first().waitFor({ timeout: 300_000 })
 }
 const rightPanel = (page) => page.locator('[data-slot=resizable-panel]').last()
 const leftPanel = (page) => page.locator('[data-slot=resizable-panel]').first()
@@ -69,7 +69,7 @@ if (want('analysis-panel') || want('results-moment-diagram')) {
   if (want('analysis-panel')) await save(leftPanel(page), 'analysis-panel')
   if (want('results-moment-diagram')) {
     await tab(page, 'Results')
-    await ribbon(page, 'M').click()
+    await ribbon(page, 'Moment M3').click()
     if (!(await page.getByText('Display Results').isVisible().catch(() => false))) await ribbon(page, 'Display').click()
     await settle(page)
     await save(viewport(page), 'results-moment-diagram')
@@ -96,7 +96,7 @@ if (['rowhouse-3d', 'rowhouse-plan', 'underlays-dialog', 'stud-wall-card', 'floo
   if (want('stud-wall-results')) {
     await run(page); await settle(page)
     await tab(page, 'Results')
-    await ribbon(page, 'N').click()
+    await ribbon(page, 'Axial P').click()
     if (!(await page.getByText('Display Results').isVisible().catch(() => false))) await ribbon(page, 'Display').click()
     await settle(page, 800)
     await page.getByText('Piers (chord forces)').click(); await page.getByRole('option', { name: /Members/ }).click()
@@ -156,7 +156,7 @@ for (const [title, name, bearing, out] of [['Precast portal frame', 'precastFram
   if (bearing === 'M') {
     await ribbon(page, 'Supports').click()
     await run(page); await settle(page)
-    await tab(page, 'Results'); await ribbon(page, 'M').click(); await settle(page, 1200)
+    await tab(page, 'Results'); await ribbon(page, 'Moment M3').click(); await settle(page, 1200)
     await tab(page, 'View')
   } else if (bearing) {
     await run(page); await settle(page)

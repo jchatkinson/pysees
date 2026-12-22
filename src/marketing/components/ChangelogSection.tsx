@@ -17,6 +17,41 @@ type ChangelogItem = {
 
 const CHANGELOG_ITEMS: ChangelogItem[] = [
   {
+    version: 'v0.14.0',
+    date: 'December 22, 2026',
+    title: 'Wall Forces and Lighter Floors',
+    subtitle: 'One set of forces per wall, floors that only tie a story together, and much faster response spectrum runs.',
+    content: (
+      <>
+        <p>Each wall now reports a single P, V2, V3, T, M2 and M3 at its bottom and top. The Walls table in the Results tab lists them story by story for any case or combination, and Reactions draws a supported wall's base forces as one result instead of one per mesh node. Walls with the same label on a story act as one, so the pier labels of an imported ETABS model carry over.</p>
+        <p>A floor area can be set to <strong>Diaphragm and mass only</strong>. It makes the rigid diaphragm, adds its mass and sends its gravity load to the walls and beams around it, one way or two way, without being meshed into shells. Imported ETABS membrane floors on a rigid diaphragm use it, which makes a typical building model many times smaller.</p>
+        <p>Response spectrum cases share one eigenvalue solution, and their results take much less memory. Large buildings with many spectrum cases that used to run out of browser memory can now finish.</p>
+        <p><strong>If you use disabled analyses:</strong> a static analysis that lists its load patterns now applies only those. Patterns used only by disabled analyses, or by none, are left out of runs and exported scripts. Earlier versions added them to the first static analysis.</p>
+      </>
+    ),
+    new: [
+      'Walls in the Results tab: P, V2, V3, T, M2 and M3 per wall and story, with a supported wall\'s reactions drawn as one',
+      'Diaphragm and mass only: floors without shells that carry their mass and gravity load, one way or two way',
+      'Enable all and Disable all in the Analysis panel',
+    ],
+    updates: [
+      'Response spectrum cases on one model reuse its modes instead of solving them again, and use far less memory',
+      'Member forces are named P, V2, V3, T, M2 and M3',
+      'A static analysis that lists its load patterns applies only those: patterns used by disabled analyses, or by none, are left out of runs and exported scripts',
+      'ETABS import: membrane floors on a rigid diaphragm aren\'t meshed, and torsional end releases and cardinal points follow ETABS',
+      'Models load with the Model panel collapsed',
+    ],
+    bugs: [
+      'Reaction totals no longer count story loads on rigid diaphragms twice',
+      'Section cuts of a response spectrum case, or a combination with one, give the net force across the cut',
+      'This case only is right for a static case after a response spectrum case',
+      'Exported Tcl scripts with 2D zero-length elements run in OpenSees',
+      'A force-based beam whose section fails to converge or fully yields fails the step instead of continuing or stopping the run',
+      'Run options opens right away on large models',
+      'Grid bubbles close together no longer flicker',
+    ],
+  },
+  {
     version: 'v0.13.0',
     date: 'December 21, 2026',
     title: 'Import Your ETABS Models',

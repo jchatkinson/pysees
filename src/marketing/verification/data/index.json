@@ -1,12 +1,12 @@
 {
- "generated": "2026-12-21",
+ "generated": "2026-12-22",
  "pysees": {
-  "commit": "b4a368ccd52de22902acb9036f69aad63657aec5"
+  "commit": "2019091c383db90fe5d931957bc25975cd0a946a"
  },
  "carapace": {
-  "release": "v0.2.0",
-  "commit": "cc14117c16994657ab39a73faee4aa6d33d3b025",
-  "wasmSha256": "979649a5f544f27eeed4a87cb197fd92dd124ab0d05c3c6587a3b6ea040d8a52"
+  "release": "v0.3.0",
+  "commit": "b7ea42db6a77ca3e34846f2d53c84d2bd51cf903",
+  "wasmSha256": "b5a2a43a3951aa0498fbb74bfe33191128913d12de5d406140e79dca14351c9a"
  },
  "opensees": {
   "package": "openseespy",
@@ -1219,7 +1219,7 @@
     "carapace": 610,
     "opensees": 610
    },
-   "worst": 0.0000015065493972362324,
+   "worst": 0.0000015064513614530101,
    "pass": true,
    "source": {
     "file": "src/app/lib/verification/newCases.ts",

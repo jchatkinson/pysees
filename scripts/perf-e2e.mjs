@@ -22,7 +22,7 @@ async function once() {
   if (await blocks.isVisible().catch(() => false) && !(await page.getByText('[block]').first().isVisible().catch(() => false))) await blocks.click()
   const start = await page.evaluate(() => performance.now())
   await page.getByRole('button', { name: 'Run in Carapace' }).click()
-  await page.getByText(/Run complete|Run failed/).waitFor({ timeout: 1_800_000 })
+  await page.getByText(/Run complete|Run failed/).first().waitFor({ timeout: 1_800_000 })
   const done = await page.evaluate(() => performance.now())
   const status = (await page.getByText(/Run complete|Run failed/).first().textContent())?.trim()
   await page.locator('header').getByRole('button', { name: 'Results', exact: true }).first().click()
