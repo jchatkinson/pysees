@@ -26,8 +26,6 @@ Diagram types apply to non-modal cases. In 3D the member forces are P, V2, V3, T
 
 ## Walls
 
-**Walls** in the Results tab lists each wall's integrated forces, one P, V2, V3, T, M2 and M3 per wall, at the bottom or top of a story. Each is the force the part above applies to the part below (P tension positive), about the centroid of the wall's edge. Axis 1 is up, 2 along the wall and 3 square to it. Walls with the same label on a story act as one, such as the panels of a core or an imported ETABS pier. Click a row to select the wall.
-
-**Reactions** draws a supported wall's reactions as the same single resultant. Clear **Each wall's reactions as one** in the display settings to see them at each mesh node.
+With a member force shown, each wall also draws its own P, V2, V3, T, M2 or M3 up its centreline. **Walls, at size** in this panel turns those diagrams off or makes them larger or smaller (1 is automatic), and **Each wall's reactions as one** draws a supported wall's reactions as a single resultant. See [Wall forces](/docs/results/wall-forces).
 
 Playback controls are described in [Step playback](/docs/results/playback).

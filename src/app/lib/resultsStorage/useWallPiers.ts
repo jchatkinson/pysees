@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '@/app/store/useAppStore'
 import { pierReader, wallPiers, type WallPier } from '@/app/lib/wallPiers'
 import { mapSource, useResultFrame } from './useResultFrame'
@@ -7,8 +7,9 @@ import { useResultsSource } from './useResultsSource'
 
 const NONE: WallPier[] = []
 
-/** The walls as piers and their forces at the shown step, case or combination (`pierReader`'s layout; null while they load). None before a run, or when `on` is false. */
-export function useWallPiers(on = true): { piers: WallPier[]; values: Float64Array | null } {
+/** The walls as piers and their forces at the shown step, case or combination (`pierReader`'s layout; null while they load). None before a run, or when `on` is false. `rowAt`
+ * reads them at another step (null without walls), and `key` names what is shown besides the step. */
+export function useWallPiers(on = true): { piers: WallPier[]; values: Float64Array | null; rowAt: ((step: number) => Promise<Float64Array | null>) | null; key: string } {
   const runId = useAppStore((s) => (on ? s.resultsView.runId : null))
   const step = useAppStore((s) => s.resultsView.step)
   const authored = useAppStore((s) => s.model)
@@ -26,5 +27,6 @@ export function useWallPiers(on = true): { piers: WallPier[]; values: Float64Arr
     query.rowOf(mapped, step).then((row) => { if (live && row) setLoaded({ key, mapped, values: row.slice(1) }) }).catch(() => {})
     return () => { live = false }
   }, [mapped, step, query, key])
-  return { piers, values: loaded?.key === key && loaded.mapped === mapped ? loaded.values : null }
+  const read = useCallback((at: number) => query.rowOf(mapped!, at).then((row) => row && row.slice(1)), [query, mapped])
+  return { piers, rowAt: mapped && read, key: query.key, values: loaded?.key === key && loaded.mapped === mapped ? loaded.values : null }
 }

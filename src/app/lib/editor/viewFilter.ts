@@ -33,6 +33,45 @@ export const EMPTY_VIEW_FILTER: ViewFilter = { hiddenCategories: [], hiddenTypes
 export const boxActive = (b: SectionBox | null) => !!b && [...b.min, ...b.max].some((v) => v !== null && Number.isFinite(v))
 export const isFilterActive = (f: ViewFilter) => f.hiddenCategories.length > 0 || f.hiddenTypes.length > 0 || f.stories !== null || boxActive(f.box)
 
+/** The smallest box around the nodes, or null without any. */
+export function extentOf(nodes: Iterable<NodeEntity>): Bounds | null {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+  for (const n of nodes) xyz(n).forEach((c, k) => { min[k] = Math.min(min[k], c); max[k] = Math.max(max[k], c) })
+  return min[0] <= max[0] ? { min, max } : null
+}
+export interface Bounds { min: number[]; max: number[] }
+const sizeOf = (b: Bounds) => Math.hypot(...b.max.map((v, k) => v - b.min[k])) || 1
+
+/** A section box a little outside `around` (3% of the size of `model`, the model's extent), so its faces stand clear of what it frames. */
+export function boxAround(around: Bounds, model: Bounds, ndm: 2 | 3): SectionBox {
+  const pad = 0.03 * sizeOf(model), on = (k: number) => k < ndm
+  return { min: around.min.map((v, k) => (on(k) ? v - pad : null)), max: around.max.map((v, k) => (on(k) ? v + pad : null)) }
+}
+
+/** The box as drawn: an open side stands where `boxAround` the model would put it. */
+export function boxBounds(box: SectionBox, model: Bounds, ndm: 2 | 3): Bounds {
+  const all = boxAround(model, model, ndm)
+  return { min: box.min.map((v, k) => v ?? all.min[k] ?? 0), max: box.max.map((v, k) => v ?? all.max[k] ?? 0) }
+}
+
+/** `start` with one face moved by `by` along its axis, keeping at least 1% of the model between it and the face opposite; `both` moves that one too. */
+export function dragBox(start: Bounds, axis: number, side: 'min' | 'max', by: number, model: Bounds, both = false): Bounds {
+  const out = { min: [...start.min], max: [...start.max] }, least = 0.01 * sizeOf(model)
+  if (both) { out.min[axis] += by; out.max[axis] += by }
+  else if (side === 'min') out.min[axis] = Math.min(start.min[axis] + by, start.max[axis] - least)
+  else out.max[axis] = Math.max(start.max[axis] + by, start.min[axis] + least)
+  return out
+}
+
+/** The box's limits that cut the model: one at or beyond its extent cuts nothing, so a displaced shape may pass it. */
+export function cuttingLimits(box: SectionBox | null, model: Bounds | null): { axis: number; side: 'min' | 'max'; at: number }[] {
+  if (!box || !model) return []
+  return [0, 1, 2].flatMap((axis) => (['min', 'max'] as const).flatMap((side) => {
+    const at = box[side][axis]
+    return at != null && (side === 'min' ? at > model.min[axis] : at < model.max[axis]) ? [{ axis, side, at }] : []
+  }))
+}
+
 /** What the corner label says while a filter is on: "2 categories, 3 stories hidden, section box". */
 export function filterSummary(f: ViewFilter, levelCount: number): string {
   const parts: string[] = []
@@ -94,7 +133,8 @@ export function storyRanges(levels: LevelEntity[]): Map<number, [number, number]
 
 /**
  * Filter what a view shows (after its plan or elevation slice). Null when the filter is off, so callers keep their maps. A node stays when a
- * shown element uses it, or when no element uses it and it is in the shown stories and the box.
+ * shown element uses it, or when no element uses it and it is in the shown stories and the box. An element partly in the box stays, and the
+ * viewport cuts it at the box's faces (`ClipGroup`); one that only touches a face from outside goes.
  */
 export function filterView(f: ViewFilter, nodes: Map<number, NodeEntity>, elements: Map<number, ElementEntity>, levels: LevelEntity[], ndm: 2 | 3): { nodes: Map<number, NodeEntity>; elements: Map<number, ElementEntity> } | null {
   if (!isFilterActive(f)) return null
@@ -107,6 +147,10 @@ export function filterView(f: ViewFilter, nodes: Map<number, NodeEntity>, elemen
   const inStories = (top: number) => !ranges || ranges.some(([lo, hi]) => top > lo + eps && top <= hi + eps)
   const box = boxActive(f.box) ? f.box! : null
   const inBox = (n: NodeEntity) => !box || xyz(n).every((c, k) => (box.min[k] == null || c >= box.min[k]! - eps) && (box.max[k] == null || c <= box.max[k]! + eps))
+  const meetsBox = (ns: NodeEntity[]) => !box || [0, 1, 2].every((k) => {
+    const cs = ns.map((n) => xyz(n)[k]), a = Math.min(...cs), b = Math.max(...cs), in_ = b - a > eps ? eps : -eps
+    return (box.min[k] == null || b > box.min[k]! + in_) && (box.max[k] == null || a < box.max[k]! - in_)
+  })
   const hiddenCat = new Set(f.hiddenCategories), hiddenType = new Set(f.hiddenTypes)
 
   const outElements = new Map<number, ElementEntity>(), outNodes = new Map<number, NodeEntity>(), used = new Set<number>()
@@ -117,7 +161,7 @@ export function filterView(f: ViewFilter, nodes: Map<number, NodeEntity>, elemen
     const ns = e.nodes.map((id) => nodes.get(id))
     if (ns.some((n) => !n)) continue
     if (!inStories(Math.max(...ns.map((n) => xyz(n!)[up])))) continue
-    if (!ns.every((n) => inBox(n!))) continue
+    if (!meetsBox(ns as NodeEntity[])) continue
     outElements.set(e.id, e)
     for (const n of ns) outNodes.set(n!.id, n!)
   }

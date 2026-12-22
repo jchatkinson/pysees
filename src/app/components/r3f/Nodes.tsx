@@ -24,16 +24,21 @@ attribute vec3 color;
 varying vec3 vColor;
 varying float vSize;
 uniform float pixelRatio;
+#include <clipping_planes_pars_vertex>
 void main() {
   vColor = color;
   vSize = size * pixelRatio;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  #include <clipping_planes_vertex>
+  gl_Position = projectionMatrix * mvPosition;
   gl_PointSize = vSize;
 }`
 const FRAGMENT = `
 varying vec3 vColor;
 varying float vSize;
+#include <clipping_planes_pars_fragment>
 void main() {
+  #include <clipping_planes_fragment>
   vec2 p = gl_PointCoord - 0.5;
   if (min(abs(p.x - p.y), abs(p.x + p.y)) * vSize > 1.1) discard;
   gl_FragColor = vec4(vColor, 1.0);
@@ -63,7 +68,7 @@ function NodePoints({
     g.setAttribute('size', new BufferAttribute(new Float32Array(count), 1))
     return g
   }, [count])
-  const material = useMemo(() => new ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { pixelRatio: { value: 1 } } }), [])
+  const material = useMemo(() => new ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT, clipping: true, uniforms: { pixelRatio: { value: 1 } } }), [])
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => material.dispose(), [material])
 

@@ -55,7 +55,7 @@ Geometry is by **plan point and story**:
 | deck properties | slab of the equivalent concrete thickness (slab depth + half the rib depth) with a warning |
 | area modifiers `PROPMODF11` … `PROPMODV23`, `MMOD`, `WMOD` | shell `modifiers` (`f11` … `v23`); mass/weight modifiers on ρ |
 | `PANEL` / `FLOOR` / `AREA` objects | `area` objects (auto-meshed at the `AUTOMESHOPTIONS`/`AUTORECTMESH` wall and floor sizes); an `OPENING` area becomes an opening of the floor it lies in |
-| pier and spandrel labels | area / member `label` (so section cuts and selection can use them) |
+| pier and spandrel labels | area `label`: the pier's, else the spandrel's (walls with one label on a story act as one, `lib/wallPiers.ts`) |
 | diaphragms (rigid) on floors and points | **floor diaphragm** (new, below); semi-rigid: no constraint (the floor shells carry it) |
 | load patterns | named Plain patterns; `SELFWEIGHT f` → shell and member self-weight at f·g |
 | `POINTLOAD` (`FORCE`) | nodal loads; ground displacement skipped |

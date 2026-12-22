@@ -9,7 +9,7 @@ import type { SectionBox } from '@/app/lib/editor/viewFilter'
 const fmt = (v: number) => String(Number(v.toPrecision(6)))
 const AXES = ['X', 'Y', 'Z']
 
-/** View › Filter › Box: the section box of the view filter, each limit optional (one alone is a cutting plane), typed in display length units. */
+/** View › Filter › Section box limits: the section box of the view filter (dragged in the scene by `SectionBoxLayer`), each limit optional (one alone is a cutting plane), typed in display length units. */
 export function SectionBoxDialog() {
   const open = useAppStore((s) => s.sectionBoxOpen)
   const setOpen = useAppStore((s) => s.setSectionBoxOpen)
@@ -53,7 +53,7 @@ function SectionBoxForm({ onClose }: { onClose: () => void }) {
       <DialogHeader>
         <DialogTitle>Section box</DialogTitle>
         <DialogDescription>
-          Show only the elements whose nodes all lie within these limits. Leave a limit blank for no limit there: a single limit, Z max say, is a cutting plane.
+          Cuts the view at these limits. Leave one blank for no limit there: a single limit, Z max say, is a cutting plane. In the scene, drag the arrows on the box.
         </DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-x-2 gap-y-1.5 text-xs">

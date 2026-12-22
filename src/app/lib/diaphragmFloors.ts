@@ -100,6 +100,20 @@ function build(authored: Model, meshed: Model): DiaphragmFloors {
   return { model: { ...meshed, nodes, fixes, patterns, nextIds: { ...meshed.nextIds, node: nextNode } }, problems, held, masses }
 }
 
+const drawnCache = new WeakMap<Model, Model>()
+
+/** The analysis model with the floors that have no shells put back as their outlines, for drawing results on: their corners move with the
+ * diaphragm. Drawing only. Cached per analysis model. */
+export function withFloorOutlines(authored: Model, analysis: Model): Model {
+  if (authored === analysis) return analysis
+  const hit = drawnCache.get(analysis)
+  if (hit) return hit
+  const floors = [...authored.elements.values()].filter((e) => isDiaphragmOnly(e) && !analysis.elements.has(e.id) && e.nodes.every((n) => analysis.nodes.has(n)))
+  const out = floors.length ? { ...analysis, elements: new Map([...analysis.elements, ...floors.map((f) => [f.id, f] as const)]) } : analysis
+  drawnCache.set(analysis, out)
+  return out
+}
+
 /** Whether a plan point is on the floor: inside or on its outline, and not inside an opening (an opening's edge is on the floor). */
 function onFloor(q: P2, p: LevelPolygon, tol: number): boolean {
   return inPolygon(q, p.outline, tol) && p.openings.every((h) => !inPolygon(q, h, -1) || edgeDistance(q, h) <= tol)

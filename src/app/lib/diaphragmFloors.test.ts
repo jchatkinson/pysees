@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import type { ModelWrite } from '@/app/lib/modelWrite'
+import { applyModelWrites, type ModelWrite } from '@/app/lib/modelWrite'
 import type { Model } from '@/app/types/model'
 import { modelFromWrites } from '@/app/lib/commands/testkit'
+import { withFloorOutlines } from '@/app/lib/diaphragmFloors'
+import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
+import { triangulate } from '@/app/components/r3f/triangles'
+import { createNodeDisplacements, readNodeDisplacements } from '@/app/components/r3f/displaced'
+import { callTool } from '@/app/lib/llm'
+import { MemoryHost } from '@/app/lib/llm/memoryHost'
+import { frameAt, resultsOf } from '@/app/lib/llm/tools/results'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { runCarapace } from '@/app/lib/commands/carapaceRunner'
 import { compareRuns } from '@/app/lib/commands/comparison'
@@ -120,6 +127,40 @@ describe('"diaphragm and mass only" floors', () => {
     expect(withAnalysisModel(alone).problems).toContainEqual({ severity: 'error', message: expect.stringMatching(/meets no wall or member/) })
   })
 
+  it('are drawn with the results, moving with the diaphragm and outside the shell contour', async () => {
+    // An overhanging corner (node 21) no column or beam holds, a wall shell under the first beam, and a push along Y that also twists the floor.
+    let m = floor()
+    const add = (w: ModelWrite) => { m = applyModelWrites(m, [w]) }
+    add({ kind: 'node', entity: { id: 21, coords: [14, 8, 3] } })
+    add({ kind: 'element', entity: { ...m.elements.get(20)!, nodes: [11, 12, 21, 13, 14] } })
+    add({ kind: 'section', entity: { id: 2, secType: 'ElasticMembranePlateSection', args: { secTag: 2, eMod: E, nu: 0.2, h, rho: 0 }, children: [] } })
+    add({ kind: 'element', entity: { id: 30, eleType: 'ShellMITC4', nodes: [1, 4, 14, 11], args: { secTag: 2 } } })
+    add({ kind: 'pattern', entity: { ...m.patterns.get(1)!, children: [{ kind: 'load', args: { nodeTag: 12, values: [0, 50, 0, 0, 0, 0] } }] } })
+    const analysis = withAnalysisModel(m).model, drawn = withFloorOutlines(m, analysis)
+    expect(analysis.elements.has(20)).toBe(false)
+    expect(withFloorOutlines(m, analysis)).toBe(drawn)
+    const index = buildSceneIndex(drawn.nodes, drawn.elements, drawn.geomTransfs, 3), e = index.elementIds.indexOf(20)
+    expect(index.elementKind[e]).toBe('area')
+    const { owner, contoured } = triangulate(index)
+    expect(owner.slice(0, contoured / 3).every((k) => index.elementKind[k] === 'shell')).toBe(true)
+    expect(owner.slice(contoured / 3)).toEqual([e, e, e])
+
+    const host = new MemoryHost()
+    host.ctx.project = { ...host.ctx.project, model: m, analysis: history }
+    const run = await callTool(host, 'run', {})
+    expect(run.isError ? run.content : null).toBeNull()
+    const { res } = await resultsOf(host), row = (await frameAt(res, {}, host.project())).row, nd = createNodeDisplacements(index.nodeIds.length)
+    readNodeDisplacements(index, res.layout, row, nd)
+    const at = (n: number) => { const r = index.nodeIndex.get(n)!; return { x: drawn.nodes.get(n)!.coords, u: nd.disp.subarray(r * 3, r * 3 + 3) } }
+    // Every corner, the overhanging one included, follows node 11's motion as a rigid body.
+    const o = at(11), b = at(12), turn = (b.u[1] - o.u[1]) / 12
+    expect(Math.abs(turn)).toBeGreaterThan(0)
+    for (const n of [12, 21, 13, 14]) {
+      const c = at(n), size = Math.abs(b.u[1])
+      expect(Math.abs(c.u[0] - (o.u[0] - turn * (c.x[1] - o.x[1]))) / size).toBeLessThan(1e-4)
+      expect(Math.abs(c.u[1] - (o.u[1] + turn * (c.x[0] - o.x[0]))) / size).toBeLessThan(1e-4)
+    }
+  })
   it('stay areas when exploding, export as a constraint and loads, and come back as authored from a saved project', () => {
     const m = floor({ spanAngle: 15, diaphragm: 'Roof' })
     expect(explodeAreas(m, [20]).model).toBe(m)

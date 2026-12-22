@@ -315,8 +315,8 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
     const sec = shellSection(section, a)
     if (!sec) continue
     const ids2 = xyz.map(node)
-    const pier = a.f.str('PIER'), spandrel = a.f.str('SPANDREL')
-    const label = [pier && !/^none$/i.test(pier) ? pier : null, spandrel && !/^none$/i.test(spandrel) ? spandrel : null].filter(Boolean).join(' / ') || a.obj
+    // Walls with one label on a story act as one (`wallPiers`), so a panel in both a pier and a spandrel takes the pier's name alone.
+    const label = [a.f.str('PIER'), a.f.str('SPANDREL')].find((n) => n && !/^none$/i.test(n)) ?? a.obj
     const args: AreaArgs & Record<string, unknown> = { secTag: sec.secTag, meshSize: horizontal ? floorMesh : wallMesh, shellType: 'quad', label }
     const ang = a.f.num('ANG') ?? 0
     if (ang && !horizontal) args.meshAngle = ang

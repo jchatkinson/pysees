@@ -36,7 +36,7 @@ import type { Category, UnitPrefs } from '@/app/lib/units/units'
 import { DEFAULT_NUMBER_FORMAT, type NumberFormat } from '@/app/lib/formatResult'
 import type { CompileDiagnostic } from '@/app/lib/compileAnalysisSequence'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
-import { EMPTY_VIEW_FILTER, type ViewFilter } from '@/app/lib/editor/viewFilter'
+import { boxActive, boxAround, EMPTY_VIEW_FILTER, extentOf, type ViewFilter } from '@/app/lib/editor/viewFilter'
 import type { DrawTemplate } from '@/app/lib/editor/properties'
 import type { ImportPreview } from '@/app/components/ImportScriptDialog'
 import { executeOp, opDef, type OpId, type OutputOf, type ParamsOf } from '@/app/lib/ops/registry'
@@ -266,6 +266,11 @@ export interface AppStore {
   setViewFilter: (f: ViewFilter | ((f: ViewFilter) => ViewFilter)) => void
   sectionBoxOpen: boolean
   setSectionBoxOpen: (open: boolean) => void
+  /** The section box is drawn in the scene, with its drag arrows. */
+  sectionBoxHandles: boolean
+  setSectionBoxHandles: (on: boolean) => void
+  /** The section box on or off: around the model, or what is selected (`fit`), to be dragged in the scene. */
+  toggleSectionBox: (fit?: 'selection') => void
   toggleLoadPatternVisible: (id: number) => void
   viewportAction: { kind: 'zoomIn' | 'zoomOut' | 'fit'; token: number } | null
 
@@ -763,6 +768,16 @@ export const useAppStore = create<AppStore>((set, get) => {
   setViewFilter: (f) => set((s) => ({ viewFilter: typeof f === 'function' ? f(s.viewFilter) : f })),
   sectionBoxOpen: false,
   setSectionBoxOpen: (sectionBoxOpen) => set({ sectionBoxOpen }),
+  sectionBoxHandles: true,
+  setSectionBoxHandles: (sectionBoxHandles) => set({ sectionBoxHandles }),
+  toggleSectionBox: (fit) => set((s) => {
+    if (!fit && boxActive(s.viewFilter.box)) return { viewFilter: { ...s.viewFilter, box: null } }
+    const all = extentOf(s.model.nodes.values())
+    if (!all) return {}
+    const ids = fit ? new Set([...s.selectedNodeIds, ...s.selectedElementIds.flatMap((id) => s.model.elements.get(id)?.nodes ?? [])]) : null
+    const around = ids ? extentOf([...ids].flatMap((id) => s.model.nodes.get(id) ?? [])) : all
+    return around ? { sectionBoxHandles: true, viewFilter: { ...s.viewFilter, box: boxAround(around, all, s.model.config?.ndm === 3 ? 3 : 2) } } : {}
+  }),
   toggleLoadPatternVisible: (id) => set((s) => ({ hiddenLoadPatterns: s.hiddenLoadPatterns.includes(id) ? s.hiddenLoadPatterns.filter((x) => x !== id) : [...s.hiddenLoadPatterns, id] })),
   viewportAction: null,
   resultsView: DEFAULT_RESULTS_VIEW,

@@ -1,7 +1,7 @@
 ---
 title: Section cuts
 description: Draw a line across the model and read the forces passing through it.
-order: 7
+order: 8
 keywords: section cut storey shear story force resultant plane frame wall shell diaphragm free body draw line plan elevation
 ---
 

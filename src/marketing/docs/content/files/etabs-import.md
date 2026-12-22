@@ -27,7 +27,7 @@ The preview counts what was read and lists everything that was approximated or s
 | Response spectrum cases in one direction with a user spectrum | A response spectrum block, with the case's name |
 | Linear Add combinations, and envelopes of them | Load combinations and envelopes |
 
-Wall areas are labelled with their pier and spandrel names.
+Wall areas are labelled with their pier name, or their spandrel name if they have no pier. Walls with the same label on a story report [one set of forces](/docs/results/wall-forces), as a pier does in ETABS. Without either, each wall is on its own.
 
 ## How floors carry load
 

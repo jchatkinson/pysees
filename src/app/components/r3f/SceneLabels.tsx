@@ -72,12 +72,14 @@ varying vec2 vLocal;
 varying vec2 vSize;
 varying float vRadius;
 varying float vBox;
+#include <clipping_planes_pars_vertex>
 void main() {
   vec2 c = position.xy;
   vBox = uvRect.x < 0.0 ? 1.0 : 0.0;
   vUv = mix(uvRect.xy, uvRect.zw, c);
   vLocal = c * rect.zw; vSize = rect.zw; vRadius = uvRect.y;
-  vec4 mv = modelViewMatrix * vec4(center, 1.0);
+  vec4 mvPosition = modelViewMatrix * vec4(center, 1.0), mv = mvPosition;
+  #include <clipping_planes_vertex>
   // Toward the camera by lift pixels' worth of world at this depth (along the view ray, so the label doesn't move on screen).
   float perPx = 2.0 / (projectionMatrix[1][1] * viewport.y);
   if (projectionMatrix[2][3] == -1.0) mv.xyz *= 1.0 - lift * perPx; else mv.z += lift * perPx;
@@ -95,7 +97,9 @@ varying vec2 vLocal;
 varying vec2 vSize;
 varying float vRadius;
 varying float vBox;
+#include <clipping_planes_pars_fragment>
 void main() {
+  #include <clipping_planes_fragment>
   vec4 col;
   if (vBox > 0.5) {
     vec2 q = abs(vLocal - vSize * 0.5) - (vSize * 0.5 - vRadius);
@@ -190,7 +194,7 @@ function buildLabels(labels: SceneLabel[], style: SceneLabelStyle, dpr: number, 
   geometry.instanceCount = center.length / 3
   const viewport = new Vector2(1, 1)
   const material = new ShaderMaterial({
-    vertexShader: VERT, fragmentShader: FRAG, transparent: true, premultipliedAlpha: true, depthWrite: !style.fixedOrder,
+    vertexShader: VERT, fragmentShader: FRAG, transparent: true, premultipliedAlpha: true, depthWrite: !style.fixedOrder, clipping: true,
     uniforms: { map: { value: atlas.texture }, viewport: { value: viewport }, lift: { value: (style.lift ?? 8) * dpr }, fill: { value: rgba(box?.fill ?? 'transparent') }, stroke: { value: rgba(box?.stroke ?? 'transparent') }, strokeW: { value: Math.max(1, Math.round(dpr * 0.75)) } },
   })
   const mesh = new Mesh(geometry, material)

@@ -106,6 +106,50 @@ if (['rowhouse-3d', 'rowhouse-plan', 'underlays-dialog', 'stud-wall-card', 'floo
   await ctx.close()
 }
 
+// Wall forces and the section box, on a made-up five-story wall building imported from an ETABS text file (kN, m).
+const WALLS = [['W1', 0, 0, 0, 8], ['W2', 30, 0, 30, 8], ['W3', 6, 14, 11, 14], ['W4', 19, 14, 24, 14], ['W5', 6, 0, 11, 0], ['W6', 19, 0, 24, 0], ['CORE', 13, 5, 17, 5], ['CORE', 13, 5, 13, 9], ['CORE', 17, 5, 17, 9]]
+function wallBuilding() {
+  const stories = [5, 4, 3, 2, 1].map((k) => `Story${k}`), pts = new Map()
+  const pt = (x, y) => { const k = `${x} ${y}`; if (!pts.has(k)) pts.set(k, pts.size + 1); return pts.get(k) }
+  const areas = WALLS.map(([, x0, y0, x1, y1], i) => { const a = pt(x0, y0), b = pt(x1, y1); return `  AREA "A${i}"  PANEL  4  "${a}"  "${b}"  "${b}"  "${a}"  1  1  0  0` })
+  areas.push(`  AREA "F"  FLOOR  4  "${pt(0, 0)}"  "${pt(30, 0)}"  "${pt(30, 14)}"  "${pt(0, 14)}"  0  0  0  0`)
+  const grid = (label, dir, at) => `  GRID "G"  LABEL "${label}"  DIR "${dir}"  COORD ${at} VISIBLE "Yes"  BUBBLELOC "Start"`
+  return ['$ PROGRAM INFORMATION', '  PROGRAM  "ETABS"  VERSION "23.2.0"', '$ CONTROLS', '  UNITS  "KN"  "M"  "C"', '$ STORIES - IN SEQUENCE FROM TOP', ...stories.map((s) => `  STORY "${s}"  HEIGHT 3.5`), '  STORY "Base"  ELEV 0',
+    '$ GRIDS', '  GRIDSYSTEM "G"  TYPE "CARTESIAN"  BUBBLESIZE 1.5', ...[0, 6, 13, 17, 24, 30].map((x, i) => grid('ABCDEF'[i], 'X', x)), ...[0, 5, 9, 14].map((y, i) => grid(`${i + 1}`, 'Y', y)),
+    '$ DIAPHRAGM NAMES', '  DIAPHRAGM "D1"    TYPE RIGID', '$ MATERIAL PROPERTIES', '  MATERIAL  "C30"    TYPE "Concrete"    WEIGHTPERVOLUME 24', '  MATERIAL  "C30"    SYMTYPE "Isotropic"  E 27000000  U 0.2  A 1E-05', '  MATERIAL  "C30"    FC 30000',
+    '$ SLAB PROPERTIES', '  SHELLPROP  "Slab"  PROPTYPE  "Slab"  MATERIAL "C30"  MODELINGTYPE "Membrane"  SLABTYPE "Slab"  SLABTHICKNESS 0.2', '$ WALL PROPERTIES', '  SHELLPROP  "Wall"  PROPTYPE  "Wall"  MATERIAL "C30"  MODELINGTYPE "ShellThin"  WALLTHICKNESS 0.25',
+    '$ POINT COORDINATES', ...[...pts].map(([k, id]) => `  POINT "${id}"  ${k}`), '$ AREA CONNECTIVITIES', ...areas,
+    '$ POINT ASSIGNS', ...[...new Set(WALLS.flatMap(([, x0, y0, x1, y1]) => [pt(x0, y0), pt(x1, y1)]))].map((p) => `  POINTASSIGN  "${p}"  "Base"  RESTRAINT "UX UY UZ RX RY RZ"`),
+    '$ AREA ASSIGNS', ...stories.flatMap((s) => [...WALLS.map(([n], i) => `  AREAASSIGN  "A${i}"  "${s}"  SECTION "Wall"  PIER  "${n}"  OBJMESHTYPE "AUTOMESH"  ADDRESTRAINT "Yes"`), `  AREAASSIGN  "F"  "${s}"  SECTION "Slab"  DIAPH  "D1"  OBJMESHTYPE "DEFAULT"`]),
+    '$ LOAD PATTERNS', '  LOADPATTERN "EQ"  TYPE  "Seismic"  SELFWEIGHT  0', '  SEISMIC "EQ"  "User Loads"', ...stories.map((s, i) => `  SEISMIC "EQ"  USERLOAD   SET 1  "${s}"  "D1"  FX ${(5 - i) * 100} FY ${(5 - i) * 60}`),
+    '$ ANALYSIS OPTIONS', '  AUTOMESHOPTIONS  MESHTYPE  "RECTANGULAR"  FLOORMESHMAXSIZE  1 WALLMESHMAXSIZE  1', '$ MASS SOURCE', '  MASSSOURCE  "M"    INCLUDEELEMENTS "Yes"    INCLUDEADDEDMASS "No"    INCLUDELOADS "No"    INCLUDELATERALMASS "Yes"    INCLUDEVERTICALMASS "No"    LUMPATSTORIES "Yes"    ISDEFAULT "Yes"', '$ LOAD CASES', '  LOADCASE "EQ"  TYPE  "Linear Static"  INITCOND  "PRESET"', '  LOADCASE "EQ"  LOADPAT  "EQ"  SF  1', '$ END OF MODEL FILE', ''].join('\n')
+}
+if (want('wall-forces') || want('section-box')) {
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } }), page = await ctx.newPage()
+  page.on('pageerror', (e) => console.log('pageerror:', e.message.slice(0, 200)))
+  await page.goto(`${BASE}/studio`)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByText('From ETABS (.e2k)', { exact: false }).click()
+  await (await chooser).setFiles({ name: 'wall-building.e2k', mimeType: 'text/plain', buffer: Buffer.from(wallBuilding()) })
+  await page.getByRole('dialog').getByRole('button', { name: /^(Import|Create|Open)/ }).last().click(); await settle(page, 3000)
+  await run(page); await settle(page)
+  await tab(page, 'View'); for (const name of ['Supports', 'Ground', 'Levels']) await ribbon(page, name).click()
+  await tab(page, 'Results'); await ribbon(page, 'Moment M3').click(); await settle(page, 800)
+  await page.evaluate(() => document.activeElement?.blur?.()); await page.keyboard.press('f'); await settle(page, 1500)
+  if (want('wall-forces')) await save(viewport(page), 'wall-forces')
+  if (want('section-box')) {
+    await tab(page, 'View'); await ribbon(page, 'Box').click(); await settle(page, 800)
+    // Drag the top face down to the fourth story, then hold the right one part way in. The arrows are near these places in this window: found by the cursor.
+    const canvas = page.locator('canvas').first(), b = await canvas.boundingBox()
+    const arrow = async (x, y) => { for (let d = 0; d < 80; d += 6) for (const q of [y - d, y + d]) { await page.mouse.move(b.x + x, b.y + q); if ((await canvas.evaluate((e) => e.style.cursor)) === 'move') return [x, q] } throw new Error('no arrow') }
+    const drag = async ([x, y], dx, dy) => { await page.mouse.move(b.x + x, b.y + y); await page.mouse.down(); for (let k = 1; k <= 8; k++) await page.mouse.move(b.x + x + dx * k / 8, b.y + y + dy * k / 8); await settle(page, 400) }
+    await drag(await arrow(441, 209), 0, 85); await page.mouse.up(); await settle(page, 500)
+    await drag(await arrow(712, 520), -190, -62)
+    await save(viewport(page), 'section-box')
+  }
+  await ctx.close()
+}
+
 // Template cards in the New Model dialog: the model alone, 16:9, the middle of the viewport. Saved full size to `$TMPDIR/<name>.png`;
 // scale to 640×360 into src/app/assets/templates/ (the script prints the path).
 async function card(page, name) {

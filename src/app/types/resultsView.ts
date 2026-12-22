@@ -50,6 +50,9 @@ export interface ResultsView {
   /** A supported wall's reactions as one resultant (P, V2, V3, T, M2, M3) rather than at each mesh node. */
   wallReactions: boolean
   fillDiagrams: boolean
+  /** With a member force shown, each wall's own (`wallPiers`) up its centreline; and how large, 1 being automatic. */
+  wallDiagrams: boolean
+  wallDiagramSize: number
   /** Shell and area edges on the displaced shape (grey; members stay blue). */
   showEdges: boolean
   /** Contour lines over the contour colouring, at a round interval (`contourLevels`). */
@@ -82,6 +85,8 @@ export const DEFAULT_RESULTS_VIEW: ResultsView = {
   showReactions: false,
   wallReactions: true,
   fillDiagrams: true,
+  wallDiagrams: true,
+  wallDiagramSize: 1,
   showEdges: true,
   contourLines: false,
   wallResults: 'wall',

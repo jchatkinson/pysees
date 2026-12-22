@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { deriveProperties } from '@/app/lib/editor/properties'
 import { selectQuery } from '@/app/lib/ops/select'
 import { elementsInView } from '@/app/lib/editor/selectBy'
-import { CATEGORY_LABEL, EMPTY_VIEW_FILTER, VIEW_CATEGORIES, filterCounts, isFilterActive } from '@/app/lib/editor/viewFilter'
+import { boxActive, CATEGORY_LABEL, EMPTY_VIEW_FILTER, VIEW_CATEGORIES, filterCounts, isFilterActive } from '@/app/lib/editor/viewFilter'
 import { PiscesLogo } from '@/app/components/icons/PiscesLogo'
 import { patternColor } from '@/app/components/r3f/utils'
 import { opContext, useAppStore } from '@/app/store/useAppStore'
@@ -269,6 +269,8 @@ function ViewFilterControl({ compact }: { compact: boolean }) {
   const levels = useAppStore((s) => s.levels)
   const filter = useAppStore((s) => s.viewFilter)
   const setFilter = useAppStore((s) => s.setViewFilter)
+  const handles = useAppStore((s) => s.sectionBoxHandles)
+  const hasSelection = useAppStore((s) => s.selectedNodeIds.length + s.selectedElementIds.length > 0)
   const [open, setOpen] = useState(false)
   const ndm = model.config?.ndm === 3 ? 3 : 2
   const counts = useMemo(() => (open ? filterCounts(model.nodes, model.elements, ndm) : null), [open, model, ndm])
@@ -317,7 +319,11 @@ function ViewFilterControl({ compact }: { compact: boolean }) {
             ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        <DropdownMenuItem onClick={() => useAppStore.getState().setSectionBoxOpen(true)}>Section box…</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={boxActive(filter.box)} onCheckedChange={() => useAppStore.getState().toggleSectionBox()}>Section box</DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem disabled={!boxActive(filter.box)} checked={handles} onCheckedChange={(on) => useAppStore.getState().setSectionBoxHandles(on)}>Show the box and its arrows</DropdownMenuCheckboxItem>
+        <DropdownMenuItem disabled={!hasSelection} onClick={() => useAppStore.getState().toggleSectionBox('selection')}>Section box around the selection</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => useAppStore.getState().setSectionBoxOpen(true)}>Section box limits…</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={!active} onClick={() => setFilter(EMPTY_VIEW_FILTER)}>Clear filter</DropdownMenuItem>
       </DropdownMenuContent>}

@@ -130,6 +130,13 @@ const zOf = (m: Model, nodes: number[]) => nodes.map((n) => m.nodes.get(n)!.coor
 const close = (a: number, b: number, tol = 1e-9) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(b)))
 
 describe('e2k reader', () => {
+  it('labels a wall by its pier, so panels of a pier that are also in a spandrel stay in it', () => {
+    const labels = (assign: string) => { const { p } = project(fixture().replaceAll('PIER  "PW1"', assign)); return [...p.model.elements.values()].filter((e) => e.eleType === 'area').map((e) => e.args.label) }
+    expect(labels('PIER  "PW1"  SPANDREL  "S1"').filter((l) => l === 'PW1')).toHaveLength(2)
+    expect(labels('PIER  "None"  SPANDREL  "S1"').filter((l) => l === 'S1')).toHaveLength(2)
+    expect(labels('PIER  "None"').filter((l) => l === 'W1')).toHaveLength(2)
+  })
+
   it('tokenizes quoted names with doubled quotes and a quote glued to the next key', () => {
     expect(tokenize('SHELLPROP  "PC Wall 10"""  PROPTYPE  "Wall"').toks).toEqual(['SHELLPROP', 'PC Wall 10"', 'PROPTYPE', 'Wall'])
     const t = tokenize('LINEASSIGN  "C3"  "L37"  RELEASE "PINNED"CARDINALPT 5')

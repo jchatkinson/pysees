@@ -8,7 +8,7 @@ import { forceIcon } from './forceIcon'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
-import { EMPTY_VIEW_FILTER, isFilterActive } from '@/app/lib/editor/viewFilter'
+import { boxActive, EMPTY_VIEW_FILTER, isFilterActive } from '@/app/lib/editor/viewFilter'
 import type { ResultType } from '@/app/types/resultsView'
 import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 import { isShell } from '@/app/lib/commands/tables'
@@ -136,7 +136,7 @@ const COMMAND_TABLE = {
     isActive: (s) => !s.viewFilter.hiddenCategories.includes('springs'),
     run: (s) => s.setViewFilter((f) => ({ ...f, hiddenCategories: f.hiddenCategories.includes('springs') ? f.hiddenCategories.filter((c) => c !== 'springs') : [...f.hiddenCategories, 'springs'] })),
   },
-  sectionBox: { id: 'sectionBox', label: 'Box', icon: Crop, tip: 'Section box: show only what lies within x, y and z limits (one limit is a cutting plane)', run: (s) => s.setSectionBoxOpen(true) },
+  sectionBox: { id: 'sectionBox', label: 'Box', icon: Crop, tip: 'Section box: a box around the model that cuts the view; drag the arrow on a face to move it, with Shift to slide the box. Again removes it', enabled: hasModel, isActive: (s) => boxActive(s.viewFilter.box), run: (s) => s.toggleSectionBox() },
   clearViewFilter: { id: 'clearViewFilter', label: 'Clear', icon: FunnelX, tip: 'Clear the view filter: show every category, element type and story, and no section box', enabled: (s) => isFilterActive(s.viewFilter), run: (s) => s.setViewFilter(EMPTY_VIEW_FILTER) },
   sceneStyle: { id: 'sceneStyle', label: 'Appearance', icon: Paintbrush, tip: 'Theme presets (light, dark, One Dark, Solarized), the interface theme, and the viewport colours, opacities and sizes', run: (s) => s.setSceneStyleOpen(true) },
   shortcuts: { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard, tip: 'Keyboard shortcuts: see and change them', hotkey: ['mod+/'], run: (s) => s.setShortcutsOpen(true) },

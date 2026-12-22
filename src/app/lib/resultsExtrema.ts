@@ -2,25 +2,34 @@ import type { RunLayout, StepFrame } from './resultsStorage/stepFrames'
 import type { ResultType } from '@/app/types/resultsView'
 import { memberSpan, type SceneIndex } from '@/app/components/r3f/sceneIndex'
 import { sectionForces } from '@/app/components/r3f/diagrams'
+import type { WallPier } from './wallPiers'
+import { wallValues } from './wallDiagrams'
 import { shellNodalValues, type ContourQuantity } from './shellContour'
 import { readWallHeaders, readWallMembers } from './studBuilding'
 import { wallPierForces, type WallResultsMode } from './studWallPierForces'
 
-export interface ResultExtreme { value: number; step: number; time: number; target: 'Node' | 'Element'; id: number }
+export interface ResultExtreme { value: number; step: number; time: number; target: 'Node' | 'Element'; id: number; /** A wall's own force (`WallExtrema`): its name. */ wall?: string }
 export interface ResultExtrema { min: ResultExtreme; max: ResultExtreme }
 export type ExtremaResultType = Exclude<ResultType, 'none' | 'mode'>
+
+/** The walls drawn with a member force: their integrated forces at a step. */
+export interface WallExtrema { piers: WallPier[]; rowAt: (step: number) => Promise<Float64Array | null> }
 
 /** Same physical values and signs as the viewport, without its visual amplification. */
 export function createExtremaAccumulator(index: SceneIndex, layout: RunLayout, type: ExtremaResultType, contour: ContourQuantity, walls: WallResultsMode = 'wall') {
   let extrema: ResultExtrema | null = null
   const contourValues = new Float32Array(index.nodeIds.length), counts = new Uint16Array(index.nodeIds.length)
-  const observe = (value: number, frame: StepFrame, target: ResultExtreme['target'], id: number) => {
+  const observe = (value: number, frame: StepFrame, target: ResultExtreme['target'], id: number, wall?: string) => {
     if (!Number.isFinite(value)) return
-    const result = { value, step: frame.step, time: frame.pseudoTime, target, id }
+    const result = { value, step: frame.step, time: frame.pseudoTime, target, id, ...(wall !== undefined ? { wall } : {}) }
     if (!extrema) extrema = { min: result, max: result }
     else { if (value < extrema.min.value) extrema.min = result; if (value > extrema.max.value) extrema.max = result }
   }
   return {
+    addWalls(frame: StepFrame, piers: WallPier[], values: ArrayLike<number>) {
+      if (type === 'deformed' || type === 'contour') return
+      wallValues(type, values).forEach(([a, b], n) => { observe(a, frame, 'Element', piers[n].areas[0], piers[n].name); observe(b, frame, 'Element', piers[n].areas[0], piers[n].name) })
+    },
     add(frame: StepFrame) {
       const { row } = frame
       if (type === 'deformed') {
@@ -79,13 +88,15 @@ export function createExtremaAccumulator(index: SceneIndex, layout: RunLayout, t
 }
 
 /** Scan a case through the bounded block cache; never retain the run's full dense result table. */
-export async function caseResultExtrema(source: { layout: RunLayout; get: (step: number) => Promise<StepFrame | null> }, index: SceneIndex, first: number, count: number, type: ExtremaResultType, contour: ContourQuantity, signal?: AbortSignal, walls: WallResultsMode = 'wall'): Promise<ResultExtrema | null> {
+export async function caseResultExtrema(source: { layout: RunLayout; get: (step: number) => Promise<StepFrame | null> }, index: SceneIndex, first: number, count: number, type: ExtremaResultType, contour: ContourQuantity, signal?: AbortSignal, walls: WallResultsMode = 'wall', own?: WallExtrema | null): Promise<ResultExtrema | null> {
   const accumulator = createExtremaAccumulator(index, source.layout, type, contour, walls)
   for (let step = first; step < first + count; step++) {
     if (signal?.aborted) return null
     const frame = await source.get(step)
     if (signal?.aborted) return null
     if (frame) accumulator.add(frame)
+    const values = frame && own ? await own.rowAt(step) : null
+    if (values) accumulator.addWalls(frame!, own!.piers, values)
     if ((step - first + 1) % 64 === 0) await new Promise((resolve) => setTimeout(resolve, 0)) // Let playback and UI events continue during large scans.
   }
   return accumulator.result()

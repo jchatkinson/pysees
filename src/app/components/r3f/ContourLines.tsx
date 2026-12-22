@@ -21,7 +21,7 @@ export function ContourLinesLayer({ index, buffers }: { index: SceneIndex; buffe
   const quantity = useAppStore((s) => s.resultsView.contour)
   const toDisplay = resultUnit(useUnits(), 'contour', quantity).toDisplay(1)
   const { size, invalidate } = useThree()
-  const triangles = useMemo(() => triangulate(index).triangles, [index])
+  const triangles = useMemo(() => { const t = triangulate(index); return t.triangles.slice(0, t.contoured) }, [index])
   const material = useMemo(() => new LineMaterial({ linewidth: 1 }), [])
   const geometry = useMemo(() => new LineSegmentsGeometry(), [])
   const lines = useMemo(() => new LineSegments2(geometry, material), [geometry, material])

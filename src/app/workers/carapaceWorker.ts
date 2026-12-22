@@ -5,6 +5,7 @@ import type { CarapaceInputV1 } from '@/app/types/carapaceInputV1'
 import type { CarapaceRunResult } from '@/app/types/carapaceRun'
 import type { StoreConfig } from '@/app/carapace/wasm/carapace_wasm'
 import type { ProgressRecord } from '@/app/lib/carapace/runProgress'
+import { thrownText } from '@/app/lib/carapace/runError'
 
 /** Coarse, run-oriented messages, each carrying a runId so the UI can ignore responses for a run it's no longer displaying. A run
  * writes its results straight to its OPFS directory (`lib/resultsStore/opfs.ts`): Carapace's store writer is attached to the
@@ -99,7 +100,7 @@ async function runOne(runId: string, input: CarapaceInputV1, info: PyseesRunInfo
     ctx.postMessage({ type: 'complete', runId, result })
   } catch (e) {
     // Leave a readable store that says why it stopped.
-    try { session?.finishStore('failed', { kind: 'exception', detail: String(e) }) } catch { /* the store itself failed */ }
+    try { session?.finishStore('failed', { kind: 'exception', detail: thrownText(e) }) } catch { /* the store itself failed */ }
     throw e
   } finally {
     close()
@@ -111,7 +112,7 @@ ctx.onmessage = (e) => {
   if (msg.type === 'run') {
     ctx.postMessage({ type: 'accepted', runId: msg.runId })
     runOne(msg.runId, msg.input, msg.info, msg.project, msg.config).catch((error) => {
-      const text = String(error)
+      const text = thrownText(error)
       ctx.postMessage({ type: 'error', runId: msg.runId, error: text.includes(QUOTA_MARK) ? 'Browser storage is full: delete older runs (Results › Runs) or record fewer steps, then run again.' : text })
     })
   } else if (msg.type === 'cancel') {

@@ -28,7 +28,7 @@ The **Filter** menu narrows what the viewport shows, in any view (3D, plan or el
 - **Categories**, each with its count: Columns, Beams and Braces (line elements within 10° of vertical, within 10° of level, or between), Walls and Floors (panels by how steep they are; stud walls and fiber walls are walls, diaphragms and joist floors are floors), Springs (zero-length elements and links) and Other.
 - **Element types**: one `eleType` at a time, for finer control.
 - **Stories**: any set of stories, each the elements its plan shows (those whose top lies between the level below and the level).
-- **Section box…**: x, y and z limits, each optional, so one limit alone is a cutting plane. **From selection** fills them from the selected objects.
+- **Section box**: a box in the scene that cuts the view, with arrows to drag. See [Section box](/docs/viewport/section-box).
 
 **Springs** in the ribbon hides or shows the Springs category in one click: each spring draws a glyph, which crowds a model with many hinges. While a filter is on, the view's name in the corner says what it hides, with a **clear** link; **Clear** in the ribbon does the same.
 

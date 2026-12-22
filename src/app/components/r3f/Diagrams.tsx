@@ -10,14 +10,11 @@ import { LABEL_LIMIT } from './utils'
 import { useResultFormat } from '@/app/lib/useResultFormat'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { resultUnit, withUnit } from '@/app/lib/units/resultUnits'
-import { SceneLabels, type SceneLabelStyle } from './SceneLabels'
+import { SceneLabels } from './SceneLabels'
+import { DIAGRAM_LABEL_STYLE, DIAGRAM_LINE_PX } from './diagramStyle'
 import type { DiagramLabel, DisplayBuffers } from './displayBuffers'
 
 // Outline colour and fill opacity: `lib/sceneStyle.ts`.
-const OUTLINE_WIDTH_PX = 1.5
-
-const LABEL_STYLE: SceneLabelStyle = { size: 9, color: '#0f172a', anchor: 'center', box: { fill: 'rgba(255,255,255,0.85)', stroke: 'transparent', padX: 3, height: 14, radius: 2 }, lift: 32 }
-
 
 function DiagramFill({ buffers }: { buffers: DisplayBuffers }) {
   const ref = useRef<Mesh>(null)
@@ -56,7 +53,7 @@ function DiagramLabels({ buffers }: { buffers: DisplayBuffers }) {
     const u = resultUnit(units, type, contour), perLength = units.toDisplay('length', 1), lengthSym = units.active ? `/${units.symbol('length')}` : ''
     return shown.labels.filter((l) => Math.abs(l.value) > 1e-9).map((l) => ({ position: l.position as [number, number, number], text: l.perLength ? withUnit(rf.label(u.toDisplay(l.value) / perLength), u.symbol && u.symbol + lengthSym) : withUnit(rf.label(u.toDisplay(l.value)), u.symbol) }))
   }, [shown, rf, units, type, contour])
-  return <SceneLabels labels={labels} style={LABEL_STYLE} />
+  return <SceneLabels labels={labels} style={DIAGRAM_LABEL_STYLE} />
 }
 
 /** N/V/M/T force diagrams (filled, outlined, optionally labelled) drawn from the buffers ResultsDriver fills. */
@@ -69,7 +66,7 @@ export function DiagramLayer({ buffers }: { buffers: DisplayBuffers }) {
   return (
     <>
       {fill && <DiagramFill buffers={buffers} />}
-      <BufferLines positions={buffers.diagramLines} color={colors.diagramOutline} widthPx={OUTLINE_WIDTH_PX} isActive={() => buffers.diagramActive} getVersion={() => buffers.diagramVersion} getCount={() => buffers.diagramLineSegments} />
+      <BufferLines positions={buffers.diagramLines} color={colors.diagramOutline} widthPx={DIAGRAM_LINE_PX} isActive={() => buffers.diagramActive} getVersion={() => buffers.diagramVersion} getCount={() => buffers.diagramLineSegments} />
       {showValues && <DiagramLabels buffers={buffers} />}
     </>
   )

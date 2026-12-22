@@ -29,3 +29,6 @@ export function runErrorText(e: unknown, nodeTags: readonly number[] = [], stage
     : kind === 'singular' || /singular/i.test(kind) ? ' The stiffness is singular: a node or DOF nothing restrains.' : ''
   return `${words ? words[0].toUpperCase() + words.slice(1) : 'Run failed'}${parts.length ? ` (${parts.join(', ')})` : ''}.${hint}`
 }
+
+/** What was thrown, as text to send on: the engine throws plain objects (sent as JSON, which `runErrorText` reads back), not `Error`s. */
+export const thrownText = (e: unknown): string => (e && typeof e === 'object' && !(e instanceof Error) ? JSON.stringify(e) : String(e))

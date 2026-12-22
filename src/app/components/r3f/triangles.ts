@@ -19,15 +19,20 @@ export function elementTriangles(index: SceneIndex, e: number): number[] {
   return out
 }
 
-/** Triangles of every closed element's polygon, over the shared node rows; `owner[t]` is the index-element row of triangle `t`. */
-export function triangulate(index: SceneIndex): { triangles: number[]; owner: number[] } {
+/** Triangles of every closed element's polygon, over the shared node rows; `owner[t]` is the index-element row of triangle `t`. Area objects
+ * come last, from `triangles[contoured]` on: with results they are floors without shells, which have no contour values of their own (their
+ * corners share the walls'). */
+export function triangulate(index: SceneIndex): { triangles: number[]; owner: number[]; contoured: number } {
   const triangles: number[] = []
   const owner: number[] = []
-  index.elementNodes.forEach((_, e) => {
-    if (!isClosed(index.elementKind[e])) return
+  const add = (areas: boolean) => index.elementNodes.forEach((_, e) => {
+    if (!isClosed(index.elementKind[e]) || (index.elementKind[e] === 'area') !== areas) return
     const t = elementTriangles(index, e)
-    triangles.push(...t)
+    for (const v of t) triangles.push(v)
     for (let k = 0; k < t.length; k += 3) owner.push(e)
   })
-  return { triangles, owner }
+  add(false)
+  const contoured = triangles.length
+  add(true)
+  return { triangles, owner, contoured }
 }

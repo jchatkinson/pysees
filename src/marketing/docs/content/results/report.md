@@ -1,7 +1,7 @@
 ---
 title: Report panel
 description: Saved plots that re-plot against the current run.
-order: 9
+order: 10
 keywords: report saved plots rename
 ---
 

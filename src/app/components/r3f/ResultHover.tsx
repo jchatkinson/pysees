@@ -6,7 +6,11 @@ import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
 import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { useResultFormat } from '@/app/lib/useResultFormat'
-import { hoverTable, useHoverable, useResultHover } from './resultHover'
+import { hoverTable, useHoverable, useResultHover, wallHover } from './resultHover'
+import { useWallPiers } from '@/app/lib/resultsStorage/useWallPiers'
+import { isDiagramType } from '@/app/types/resultsView'
+import { meshOwner } from '@/app/lib/autoMesh'
+import { PIER_VALUES } from '@/app/lib/wallPiers'
 
 const TOOLTIP_STYLE: React.CSSProperties = {
   fontSize: 11, lineHeight: '15px', color: 'var(--popover-foreground)', background: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 3,
@@ -20,6 +24,7 @@ export function ResultHoverTooltip() {
   const runId = useAppStore((s) => s.resultsView.runId)
   const step = useAppStore((s) => s.resultsView.step)
   const model = useResultsModel()
+  const { piers, values } = useWallPiers(useAppStore((s) => isDiagramType(s.resultsView.type)) && hoverable)
   const query = useResultFrame()
   const source = useResultsSource(runId)
   const units = useUnits()
@@ -34,7 +39,10 @@ export function ResultHoverTooltip() {
   }, [source, step, query, key])
   useEffect(() => { if (!hoverable) useResultHover.setState({ hover: null }) }, [hoverable])
   if (!hover || !hoverable || !source || frame?.key !== key) return null
-  const t = hoverTable(model, source.layout, frame.row, hover.id, hover.point, (cat, v) => rf.value(units.toDisplay(cat, v), 0, false), (cat) => (units.active ? units.symbol(cat) : ''))
+  const fmt = (cat: Parameters<typeof units.toDisplay>[0], v: number) => rf.value(units.toDisplay(cat, v), 0, false), unit = (cat: Parameters<typeof units.symbol>[0]) => (units.active ? units.symbol(cat) : '')
+  // With a member force shown, a wall gives its own forces rather than the hovered shell's stresses.
+  const el = piers.length ? model.elements.get(hover.id) : undefined, area = el && meshOwner(el), n = area === undefined ? -1 : piers.findIndex((p) => p.areas.includes(area))
+  const t = n >= 0 ? values && wallHover(piers[n].name, values.subarray(PIER_VALUES * n, PIER_VALUES * (n + 1)), fmt, unit) : hoverTable(model, source.layout, frame.row, hover.id, hover.point, fmt, unit)
   if (!t) return null
   return (
     <Html position={hover.point} style={TOOLTIP_STYLE} zIndexRange={[30, 30]}>

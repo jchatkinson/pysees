@@ -11,6 +11,7 @@ import { isShell } from '@/app/lib/commands/tables'
 import { SHELL_RESULTANTS } from '@/app/lib/carapace/compileInputV1'
 import { shellGaussValues } from '@/app/lib/shellContour'
 import type { ElementEntity } from '@/app/types/model'
+import { PIER_FORCES } from '@/app/lib/wallPiers'
 
 export type Point = [number, number, number]
 /** The element under the pointer while results are shown, and where. */
@@ -80,6 +81,11 @@ export function hoverTable(model: Pick<Model, 'nodes' | 'elements'>, layout: Run
   })
   const dropped = quantities.length - rows.length
   return { title: typeof el.args.label === 'string' ? el.args.label : `${el.eleType} ${id}`, sections: [{ head: ['', 'End i', 'End j', ''], rows, ...(dropped ? { note: rows.length ? `${quantities.filter((q) => !rows.some((r) => r[0] === shownAs(q))).map(shownAs).join(', ')} zero` : 'All end forces zero' } : {}) }] }
+}
+
+/** A wall's integrated forces at its bottom and top (`pierReader`'s 12 values), with a member force shown. */
+export function wallHover(name: string, values: ArrayLike<number>, fmt: (cat: Cat, v: number) => string, unit: (cat: Cat) => string): HoverTable {
+  return { title: `Wall ${name}`, sections: [{ head: ['', 'Bottom', 'Top', ''], rows: PIER_FORCES.map((f, k) => { const cat = k < 3 ? 'force' : 'moment'; return [f, fmt(cat, values[k]), fmt(cat, values[6 + k]), unit(cat)] }) }] }
 }
 
 /**

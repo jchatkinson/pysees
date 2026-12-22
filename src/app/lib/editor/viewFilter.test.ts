@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ElementEntity, NodeEntity } from '@/app/types/model'
-import { EMPTY_VIEW_FILTER, elementCategory, filterSummary, filterView, isFilterActive, parseViewFilter, type ViewFilter } from './viewFilter'
+import { boxAround, boxBounds, cuttingLimits, dragBox, extentOf, EMPTY_VIEW_FILTER, elementCategory, filterSummary, filterView, isFilterActive, parseViewFilter, type ViewFilter } from './viewFilter'
 
 // One bay, two 3 m stories: columns, beams, a brace, a wall panel, a floor panel, a zero-length spring and a free node.
 const levels = [{ id: 7, label: 'L1', height: 3 }, { id: 8, label: 'L2', height: 3 }]
@@ -51,7 +51,27 @@ describe('view filter', () => {
     const below = filterView(f({ box: { min: [null, null, null], max: [null, null, 3] } }), nodes, elements, levels, 3)!
     expect(ids(below)).toEqual([col, beam, brace, wall, floor, spring])
     expect(below.nodes.has(free)).toBe(false)
-    expect(ids(filterView(f({ box: { min: [null, 1, null], max: [null, null, null] } }), nodes, elements, levels, 3))).toEqual([])
+    // An element partly inside stays, to be cut in the view; one that only touches a face doesn't.
+    expect(ids(filterView(f({ box: { min: [null, 1, null], max: [null, null, null] } }), nodes, elements, levels, 3))).toEqual([floor])
+    expect(ids(filterView(f({ box: { min: [null, null, null], max: [2, null, 2] } }), nodes, elements, levels, 3))).toEqual([col, wall, brace].sort((x, y) => x - y))
+    expect(ids(filterView(f({ box: { min: [null, null, 3], max: [null, null, null] } }), nodes, elements, levels, 3))).toEqual([col2, beam, beam2, floor, spring])
+  })
+
+  it('drags the section box by its faces', () => {
+    const model = extentOf(nodes.values())!, all = boxAround(model, model, 3), at = boxBounds(all, model, 3), size = Math.hypot(6, 5, 6)
+    expect(model).toEqual({ min: [0, 0, 0], max: [6, 5, 6] })
+    expect(all.min[0]).toBeCloseTo(-0.03 * size, 9)
+    expect(cuttingLimits(all, model)).toEqual([]) // around everything: nothing is cut
+    const down = dragBox(at, 2, 'max', -3, model)
+    expect(down.max[2]).toBeCloseTo(3 + 0.03 * size, 9)
+    expect(cuttingLimits(down, model)).toEqual([{ axis: 2, side: 'max', at: down.max[2] }])
+    // A face stops short of the one opposite; with both, the box slides at its size.
+    expect(dragBox(at, 2, 'max', -100, model).max[2]).toBeCloseTo(at.min[2] + 0.01 * size, 9)
+    const slid = dragBox(down, 2, 'max', 2, model, true)
+    expect(slid.max[2] - slid.min[2]).toBeCloseTo(down.max[2] - down.min[2], 9)
+    // An open side is drawn around the model, and nothing is bounded along Z in 2D.
+    expect(boxBounds({ min: [null, null, null], max: [null, null, 3] }, model, 3)).toEqual({ min: at.min, max: [at.max[0], at.max[1], 3] })
+    expect(boxAround(model, model, 2).min[2]).toBeNull()
   })
 
   it('summarises itself and reads back what was saved', () => {

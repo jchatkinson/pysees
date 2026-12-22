@@ -1,7 +1,7 @@
 ---
 title: Convergence report
 description: Why steps failed to converge, where in the model, what recovery did and what it cost.
-order: 11
+order: 12
 keywords: convergence diagnostics verdict diverging oscillating stalling slow singular recovery failed attempt hot nodes blame nonlinearity yield hardening flat softening pre-flight warnings massless penalty spring
 ---
 

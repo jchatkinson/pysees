@@ -6,7 +6,10 @@ import { resultUnit, withUnit } from '@/app/lib/units/resultUnits'
 import { SHELL_RESULTANT_LABELS } from '@/app/lib/shellContour'
 import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Triangle, Vector3 } from 'three'
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Triangle, Vector3, type Intersection } from 'three'
+import { isDiagramType } from '@/app/types/resultsView'
+import { hoverHandlers, useHoverable } from './resultHover'
+import { isClipped } from './clip'
 import { useAppStore } from '@/app/store/useAppStore'
 import type { DisplayBuffers } from './displayBuffers'
 import { menuHandler } from './sceneMenu'
@@ -16,6 +19,8 @@ import { elementTriangles, triangulate } from './triangles'
 // Surface colour and opacity, selection colour: `lib/sceneStyle.ts`.
 const CONTOUR_OPACITY = 0.9
 const SELECTED_OPACITY = 0.45
+/** Surfaces fade to this share of their opacity while force diagrams are shown. */
+const BEHIND_DIAGRAMS = 0.3
 
 
 /**
@@ -28,18 +33,22 @@ export function ShellSurfaces({ index, buffers }: { index: SceneIndex; buffers: 
   const seen = useRef(-1)
   const ref = useRef<Mesh>(null)
 
-  const { geometry, owner, position } = useMemo(() => {
-    const { triangles, owner } = triangulate(index)
+  const { geometry, owner, position, contoured } = useMemo(() => {
+    const { triangles, owner, contoured } = triangulate(index)
     const position = new BufferAttribute(new Float32Array(buffers.nodePositions), 3)
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', position)
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(buffers.contourColors), 3))
     geometry.setIndex(triangles)
-    return { geometry, owner, position }
+    // Two materials: the first takes a contour's node colours, the second (area objects) never does.
+    geometry.addGroup(0, contoured, 0)
+    geometry.addGroup(contoured, triangles.length - contoured, 1)
+    return { geometry, owner, position, contoured }
   }, [index, buffers])
   const invalidate = useThree((s) => s.invalidate)
-  const style = useSceneStyle(), surface = style.colors.shell, surfaceOpacity = style.opacities.shell
-  const material = useMemo(() => new MeshBasicMaterial({ transparent: true, side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), [])
+  const style = useSceneStyle(), surface = style.colors.shell, diagram = useAppStore((s) => s.resultsView.runId !== null && isDiagramType(s.resultsView.type))
+  const surfaceOpacity = style.opacities.shell * (diagram ? BEHIND_DIAGRAMS : 1)
+  const materials = useMemo(() => [0, 1].map(() => new MeshBasicMaterial({ transparent: true, side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })), [])
   const selectedMaterial = useMemo(() => new MeshBasicMaterial({ opacity: SELECTED_OPACITY, transparent: true, side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), [])
   // The selected shells are their own mesh over the same vertex data, so they follow the displaced positions too.
   const selectedGeometry = useMemo(() => {
@@ -67,17 +76,19 @@ export function ShellSurfaces({ index, buffers }: { index: SceneIndex; buffers: 
     // A contour paints the surface by node colour, nearly opaque; otherwise it is the plain translucent fill.
     const colors = mesh.geometry.getAttribute('color') as BufferAttribute
     if (buffers.contourActive) { (colors.array as Float32Array).set(buffers.contourColors); colors.needsUpdate = true }
-    const mat = mesh.material as MeshBasicMaterial
+    const [mat, plain] = mesh.material as MeshBasicMaterial[]
     if (mat.vertexColors !== buffers.contourActive) { mat.vertexColors = buffers.contourActive; mat.needsUpdate = true }
     mat.opacity = buffers.contourActive ? CONTOUR_OPACITY : surfaceOpacity
     mat.color.set(buffers.contourActive ? 0xffffff : surface)
+    plain.opacity = surfaceOpacity
+    plain.color.set(surface)
     seen.current = buffers.version
   })
   useEffect(() => { seen.current = -1; invalidate() }, [geometry, surface, surfaceOpacity, invalidate])
   useEffect(() => { selectedMaterial.color.set(style.colors.selection); invalidate() }, [selectedMaterial, style.colors.selection, invalidate])
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => selectedGeometry?.dispose(), [selectedGeometry])
-  useEffect(() => () => { material.dispose(); selectedMaterial.dispose() }, [material, selectedMaterial])
+  useEffect(() => () => { materials.forEach((m) => m.dispose()); selectedMaterial.dispose() }, [materials, selectedMaterial])
 
   // With Values on in a contour, the value under the pointer: interpolated over the hovered triangle from its nodes (as the colouring is).
   const readout = useAppStore((s) => s.resultsView.runId !== null && s.resultsView.type === 'contour' && s.resultsView.showValues)
@@ -86,7 +97,7 @@ export function ShellSurfaces({ index, buffers }: { index: SceneIndex; buffers: 
   const [hover, setHover] = useState<{ point: [number, number, number]; value: number } | null>(null)
   const onMove = (e: ThreeEvent<PointerEvent>) => {
     const idx = geometry.getIndex()?.array
-    if (e.faceIndex == null || !idx || !buffers.contourActive) { setHover(null); return }
+    if (e.faceIndex == null || !idx || !buffers.contourActive || e.faceIndex * 3 >= contoured) { setHover(null); return }
     const n = [idx[e.faceIndex * 3], idx[e.faceIndex * 3 + 1], idx[e.faceIndex * 3 + 2]], v = n.map((i) => buffers.contourValues[i])
     if (v.some(Number.isNaN)) { setHover(null); return }
     const p = buffers.nodePositions, at = (i: number) => new Vector3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])
@@ -95,6 +106,15 @@ export function ShellSurfaces({ index, buffers }: { index: SceneIndex; buffers: 
     setHover({ point: e.point.toArray() as [number, number, number], value: w.x * v[0] + w.y * v[1] + w.z * v[2] })
   }
   const unit = resultUnit(units, 'contour', quantity)
+  // With a member force shown, the wall under the pointer shows its own forces (`ResultHoverTooltip`), through any floor in front of it.
+  const hoverable = useHoverable()
+  const wallHover = hoverable && diagram ? hoverHandlers((e) => {
+    const hits: Intersection[] = []
+    geometry.computeBoundingSphere()
+    Mesh.prototype.raycast.call(e.eventObject as Mesh, new Raycaster(e.ray.origin, e.ray.direction), hits)
+    const h = hits.filter((x) => x.faceIndex != null && x.faceIndex * 3 < contoured && !isClipped(x)).sort((a, b) => a.distance - b.distance)[0]
+    return h ? index.elementIds[owner[h.faceIndex!]] : null
+  }) : {}
 
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.faceIndex == null) return
@@ -105,8 +125,8 @@ export function ShellSurfaces({ index, buffers }: { index: SceneIndex; buffers: 
   if (owner.length === 0) return null
   return (
     <>
-      <mesh ref={ref} geometry={geometry} material={material} onClick={onClick} onContextMenu={menuHandler<MouseEvent>('element', (e) => (e.faceIndex == null ? null : index.elementIds[owner[e.faceIndex]]))} frustumCulled={false} renderOrder={-1}
-        {...(readout ? { onPointerMove: onMove, onPointerOut: () => setHover(null) } : {})} />
+      <mesh ref={ref} geometry={geometry} material={materials} onClick={onClick} onContextMenu={menuHandler<MouseEvent>('element', (e) => (e.faceIndex == null ? null : index.elementIds[owner[e.faceIndex]]))} frustumCulled={false} renderOrder={-1}
+        {...wallHover} {...(readout ? { onPointerMove: onMove, onPointerOut: () => setHover(null) } : {})} />
       {readout && hover && (
         <Html position={hover.point} style={READOUT_STYLE} zIndexRange={[30, 30]}>
           <span style={{ color: 'var(--muted-foreground)' }}>{SHELL_RESULTANT_LABELS[quantity]}</span> {withUnit(rf.label(unit.toDisplay(hover.value)), unit.symbol)}

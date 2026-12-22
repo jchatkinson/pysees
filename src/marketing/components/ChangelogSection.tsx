@@ -17,6 +17,34 @@ type ChangelogItem = {
 
 const CHANGELOG_ITEMS: ChangelogItem[] = [
   {
+    version: 'v0.15.0',
+    date: 'December 22, 2026',
+    title: 'Wall Force Diagrams and a Section Box You Can Drag',
+    subtitle: 'See wall forces in the model, without the mesh in the way, and cut the view with the mouse.',
+    content: (
+      <>
+        <p>Pick P, V2, V3, T, M2 or M3 and every wall now draws that force up its centreline, story by story. Point at a wall to read all six at its bottom and top. Walls and floors fade to thin outlines behind the diagrams, and their mesh is hidden.</p>
+        <p>The section box is now in the scene. Turn it on with <strong>Box</strong> in the View tab and drag the arrow on any face: the model is cut there as you drag. Hold Shift to slide the whole box, for example to move a slice along a building.</p>
+      </>
+    ),
+    new: [
+      'Force diagrams for walls: P, V2, V3, T, M2 and M3 up each wall, with their own size setting',
+      'Point at a wall with a force shown to see its forces at the bottom and top',
+      'A section box with a drag arrow on each face, which can also be fitted to the selection',
+    ],
+    updates: [
+      'The section box cuts objects at its faces instead of hiding every object that isn\'t fully inside',
+      'Walls and floors fade behind force diagrams, without their mesh',
+      'The Analysis mesh button works after a run too, and mesh lines inside walls and floors are thin',
+      'The largest and smallest values shown with a force include the walls',
+    ],
+    bugs: [
+      'Floors for diaphragm and mass only stay visible after a run',
+      'ETABS walls with both a pier and a spandrel label keep their pier name, so the whole pier adds up',
+      'A failed browser run says why, instead of "[object Object]"',
+    ],
+  },
+  {
     version: 'v0.14.0',
     date: 'December 22, 2026',
     title: 'Wall Forces and Lighter Floors',

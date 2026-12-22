@@ -17,7 +17,8 @@ import { useResultFormat } from '@/app/lib/useResultFormat'
 import { modeFrequencyHz, modePeriod, modeTimingText, modeTranslationPeak } from '@/app/lib/modal'
 import { autoModeScale, autoScale, modelMetrics, extentKinds } from '@/app/lib/resultsScale'
 import type { RunExtents } from '@/app/types/resultsStorage'
-import type { ScaleKey } from '@/app/types/resultsView'
+import { isDiagramType, type ScaleKey } from '@/app/types/resultsView'
+import { useWallPiers } from '@/app/lib/resultsStorage/useWallPiers'
 import { contourLevels, CONTOUR_QUANTITIES, rampCss, SHELL_RESULTANT_LABELS, type ContourQuantity } from '@/app/lib/shellContour'
 import { useSceneStyle } from '@/app/lib/useSceneStyle'
 import { StudWallResults } from '@/app/components/StudWallResults'
@@ -79,6 +80,7 @@ export function ResultsDisplaySettings() {
     return () => { live = false }
   }, [source, series, query, extentKey, scaleKey])
   const metrics = useMemo(() => modelMetrics(model), [model])
+  const hasWalls = useWallPiers(isDiagramType(rv.type)).piers.length > 0
   const runExtents = extents?.key === extentKey ? extents.value : null
   const auto = !scaleKey ? 1 : scaleKey === 'mode' ? autoModeScale(stage && mode ? modeTranslationPeak(stage, mode) : 0, metrics) : autoScale(scaleKey, runExtents, metrics, rv.wallResults)
   const manual = scaleKey ? rv.scales[scaleKey] : null
@@ -94,6 +96,10 @@ export function ResultsDisplaySettings() {
         <Check checked={manual === null} disabled={!scaleKey} onChange={(c) => setScale(c ? null : auto)}>Auto</Check>
       </div>
 
+      {isDiagramType(rv.type) && hasWalls && <div className="flex items-center gap-2">
+        <Check checked={rv.wallDiagrams} onChange={(c) => set({ wallDiagrams: c })}>Walls, at size</Check>
+        <NumberField value={rv.wallDiagramSize} disabled={!rv.wallDiagrams} onCommit={(v) => set({ wallDiagramSize: v })} />
+      </div>}
       {rv.showReactions && <Check checked={rv.wallReactions} onChange={(c) => set({ wallReactions: c })}>Each wall's reactions as one (P, V2, V3, T, M2, M3)</Check>}
 
       {rv.type === 'contour' && <>

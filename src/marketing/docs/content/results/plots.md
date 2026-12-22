@@ -1,7 +1,7 @@
 ---
 title: Plots
 description: Chart responses against step, time or each other.
-order: 8
+order: 9
 keywords: plot chart series channel preset base shear pushover hysteresis csv drift
 ---
 

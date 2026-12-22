@@ -29,6 +29,8 @@ every non-internal op.
 
 Views (`viewMode`, `lib/editor/viewSlice.ts` / `viewCamera.ts`): 3D (perspective, with fly mode, or orthographic), a story plan or a grid
 elevation. A plan or elevation filters the model before the scene index is built, so hidden objects are neither drawn nor pickable.
+The section box (`SectionBoxLayer.tsx`, dragged by its face arrows) keeps what it partly holds and `ClipGroup.tsx` cuts it: model layers go inside that
+group, and a new `ShaderMaterial` there needs three's clipping chunks and `clipping: true`.
 Extruded view: `components/r3f/Extruded.tsx`, `lib/editor/memberShape.ts`, `lib/editor/wallFraming.ts` (drawing only).
 
 Drawing and editing (`activeTool`; `components/r3f/ToolLayer.tsx`, `lib/editor/draw.ts`, `snap.ts`): tools emit `ModelWrite`s through
@@ -54,5 +56,6 @@ saved projects.
 Results views: results live in OPFS results stores (`lib/resultsStore`, queried through `lib/resultsStorage`), read per step (`useResultsSource`, `stepFrames`); `useResultFrame` is the one
 place views read a row (step, "This case only" via `useCaseBase`, combination or spectrum). Load combinations and envelopes (`types/combos.ts`,
 `lib/combos.ts`, `CombosDialog`) superpose each static case's change over its stage; includes the NBC 2020 Table 4.1.3.2.-A generator.
-Section cuts (`lib/sectionCuts.ts`, `planCut`, `SectionCutsPanel`, `r3f/SectionCutsLayer.tsx`), member detail (`MemberDetailPanel`,
+Walls' integrated forces (`lib/wallPiers.ts`; diagrams `lib/wallDiagrams.ts`, `r3f/WallDiagrams.tsx`; outlines and mesh lines told apart by `r3f/meshEdges.ts`),
+section cuts (`lib/sectionCuts.ts`, `planCut`, `SectionCutsPanel`, `r3f/SectionCutsLayer.tsx`), member detail (`MemberDetailPanel`,
 `lib/memberDetail.ts`), result hover (`r3f/ResultHover.tsx`) and shell contours (`lib/shellContour.ts`, `ContourLinesLayer`) read through it.
