@@ -1,7 +1,7 @@
 import type { ContourQuantity } from '@/app/lib/shellContour'
 import type { WallResultsMode } from '@/app/lib/studWallPierForces'
 
-/** Force diagrams: in 2D `shear`/`moment` are V and M; in 3D Vy and Mz, with `shearZ`/`momentY` the x–z plane and `torsion` T. */
+/** Force diagrams: in 2D `shear`/`moment` are V and M; in 3D V2 and M3 (local Vy and Mz), with `shearZ`/`momentY` V3 and M2 (Vz and My) and `torsion` T. */
 export const DIAGRAM_TYPES = ['axial', 'shear', 'shearZ', 'torsion', 'moment', 'momentY'] as const
 export type DiagramType = typeof DIAGRAM_TYPES[number]
 /** `contour` colours the shells by a displacement or a stress resultant (`ResultsView.contour`) on the deformed shape. */
@@ -47,6 +47,8 @@ export interface ResultsView {
   showValues: boolean
   /** Arrows and values of the support reactions at the current step (any result type). */
   showReactions: boolean
+  /** A supported wall's reactions as one resultant (P, V2, V3, T, M2, M3) rather than at each mesh node. */
+  wallReactions: boolean
   fillDiagrams: boolean
   /** Shell and area edges on the displaced shape (grey; members stay blue). */
   showEdges: boolean
@@ -78,6 +80,7 @@ export const DEFAULT_RESULTS_VIEW: ResultsView = {
   showUndeformed: true,
   showValues: false,
   showReactions: false,
+  wallReactions: true,
   fillDiagrams: true,
   showEdges: true,
   contourLines: false,

@@ -13,7 +13,7 @@ import { useResultFormat } from '@/app/lib/useResultFormat'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { resultUnit, withUnit } from '@/app/lib/units/resultUnits'
 
-const labels: Partial<Record<ResultType, string>> = { deformed: 'Displacement |u|', axial: 'Axial force (N)', shear: 'Shear force (Vy)', shearZ: 'Shear force (Vz)', torsion: 'Torsion (T)', moment: 'Bending moment (Mz)', momentY: 'Bending moment (My)' }
+const labels: Partial<Record<ResultType, string>> = { deformed: 'Displacement |u|', axial: 'Axial force (P)', shear: 'Shear force (V2)', shearZ: 'Shear force (V3)', torsion: 'Torsion (T)', moment: 'Bending moment (M3)', momentY: 'Bending moment (M2)' }
 
 export function ResultExtremaOverlay() {
   const runId = useAppStore((s) => s.resultsView.runId)
@@ -45,7 +45,7 @@ export function ResultExtremaOverlay() {
   }, [source, index, first, count, type, contour, visible, key, cache, walls, query])
   if (!visible) return null
   const result = loaded?.cache === cache && loaded.key === key ? loaded : null
-  const title = type === 'axial' && walls === 'members' && index.studWalls.length ? 'Member axial force (N)' : type === 'contour' ? SHELL_RESULTANT_LABELS[contour] : model.config?.ndm === 2 && type === 'shear' ? 'Shear force (V)' : model.config?.ndm === 2 && type === 'moment' ? 'Bending moment (M)' : labels[type]
+  const title = type === 'axial' && walls === 'members' && index.studWalls.length ? 'Member axial force (P)' : type === 'contour' ? SHELL_RESULTANT_LABELS[contour] : model.config?.ndm === 2 && type === 'shear' ? 'Shear force (V)' : model.config?.ndm === 2 && type === 'moment' ? 'Bending moment (M)' : labels[type]
   const u = resultUnit(units, type, contour)
   const detail = (r: ResultExtreme) => <><span className="font-medium tabular-nums">{withUnit(fmt(u.toDisplay(r.value)), u.symbol)}</span> · {r.target} #{r.id}{!query.pick && <> · step {r.step - first} · t = {fmt(r.time)}</>}</>
   return (

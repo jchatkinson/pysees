@@ -63,4 +63,13 @@ function move(model: Model): { model: Model; problems: MeshProblem[] } {
   return changed ? { model: { ...model, nodes, masses, fixes, mpConstraints: constraints, nextIds: { ...model.nextIds, node: nextNode } }, problems: [] } : { model, problems: [] }
 }
 
+/** Whether a node carries support reactions: it is restrained, and not a rigid diaphragm's retained node without elements (as `withDiaphragmMass`
+ * makes). That node's restraints only remove its out-of-plane DOFs; on its free DOFs a run reports the load applied there, not a reaction. */
+export function reactionNode(model: Model): (id: number) => boolean {
+  const centres = new Set<number>()
+  for (const c of model.mpConstraints.values()) if (c.kind === 'rigidDiaphragm') centres.add(Number(c.args.rNodeTag))
+  if (centres.size) for (const e of model.elements.values()) for (const n of e.nodes) centres.delete(n)
+  return (id) => !!model.fixes.get(id)?.dofs.length && !centres.has(id)
+}
+
 const nodesOf = (args: Record<string, unknown>) => [Number(args.rNodeTag), Number(args.cNodeTag), ...(Array.isArray(args.cNodeTags) ? args.cNodeTags.map(Number) : [])].filter((x) => Number.isFinite(x))

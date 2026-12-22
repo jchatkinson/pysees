@@ -13,6 +13,8 @@ import { r6, resolveTarget, TARGET_SCHEMA } from '../args'
 import { frameAt, resultsOf } from './results'
 import { wallPierForces } from '@/app/lib/studWallPierForces'
 import { wallLineTakedown } from '@/app/lib/studWallTakedown'
+import { PIER_FORCES, PIER_VALUES, pierReader, wallPiers } from '@/app/lib/wallPiers'
+import { mapSource } from '@/app/lib/resultsStorage/useResultFrame'
 import { readWallMembers } from '@/app/lib/studBuilding'
 
 const PLAN_POINT = { description: 'A plan point: [x, y] (model units or strings with units) or { grid: ["A", "1"], offset?: [dx, dy] }' }
@@ -159,13 +161,17 @@ export const WOOD_TOOLS: AnyTool[] = [
   },
   {
     name: 'wall_forces', readOnly: true,
-    description: 'Stud wall results at a case and step (or a combination), as the Wood frame results show them: each wall\'s whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall\'s line (force at each member position per storey, compression positive; members marks a position whose force includes a jack stud J or cripple C).',
+    description: 'Wall forces at a case and step (or a combination). piers: each area wall\'s integrated P, V2, V3, T, M2, M3 at its bottom and top (the force the part above applies to the part below, P tension positive, about the edge\'s centroid; axis 1 up, 2 along the wall, 3 square to it); walls with the same label on a story act as one, and a response spectrum\'s modes are summed over the wall before they are combined. walls: stud wall results, as the Wood frame results show them: each wall\'s whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall\'s line (force at each member position per storey, compression positive; members marks a position whose force includes a jack stud J or cripple C).',
     input: S.obj({ target: TARGET_SCHEMA, takedown: S.bool('Also the takedown along each wall\'s line'), case: S.str(), step: S.int(), caseOnly: S.bool(), combo: S.str() }),
     run: async (a: Args, h) => {
       const { res } = await resultsOf(h), f = await frameAt(res, a, h.project()), m = res.model
       const sel = a.target ? new Set(resolveTarget({ ...h.project(), model: m }, h.selection().scene, a.target).elements) : null
+      const targeted = a.target ? new Set(resolveTarget(h.project(), h.selection().scene, a.target).elements) : null
       const walls = [...m.elements.values()].filter((e) => isStudWall(e.eleType) && (!sel || sel.has(e.id)))
-      if (!walls.length) fail('No stud walls in the target.')
+      const piers = wallPiers(h.project().model, m).filter((p) => !a.target || p.areas.some((id) => targeted!.has(id)))
+      if (!walls.length && !piers.length) fail('No walls in the target.')
+      const read = piers.length ? (await frameAt({ ...res, ...mapSource(res, pierReader(piers, res.layout)), stageEnds: undefined }, a, h.project())).row.slice(1) : null
+      const ends = (n: number) => Object.fromEntries(['bottom', 'top'].map((side, s) => [side, Object.fromEntries(PIER_FORCES.map((f2, k) => [f2, r6(read![PIER_VALUES * n + 6 * s + k])]))]))
       const p3 = (v: number[]) => v.map(r6)
       const rows = walls.flatMap((e): Record<string, unknown>[] => {
         const col = res.layout.columns.studWall.get(e.id)
@@ -181,7 +187,7 @@ export const WOOD_TOOLS: AnyTool[] = [
           ...(td && td.storeys.length ? { takedown: { storeys: td.storeys.map((st) => st.label), lines: td.lines.map((ln) => ({ x: r6(ln.x), forces: ln.cells.map((c) => (c ? r6(c.force) : null)), ...(ln.cells.some((c) => c?.kinds) ? { members: ln.cells.map((c) => c?.kinds || null) } : {}) })) } } : {}),
         }]
       })
-      return { data: { at: { case: f.c.stageId, step: f.step }, units: unitsOf(m), walls: rows } }
+      return { data: { at: { case: f.c.stageId, step: f.step }, units: unitsOf(m), ...(piers.length ? { piers: piers.map((p, n) => ({ name: p.name, areas: p.areas, z: [r6(p.bottom.z), r6(p.top.z)], ...ends(n) })) } : {}), ...(walls.length ? { walls: rows } : {}) } }
     },
   },
 ]

@@ -6,9 +6,9 @@ import { Label } from '@/app/components/ui/label'
 import { runOp, useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from '@/app/lib/resultsStorage/useResultsSource'
 import { useResultsModel } from '@/app/lib/resultsStorage/useResultsModel'
-import { useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
+import { mapSource, useResultFrame } from '@/app/lib/resultsStorage/useResultFrame'
 import { buildSceneIndex } from './r3f/sceneIndex'
-import { sectionCut, type SectionCut } from '@/app/lib/sectionCuts'
+import { cutReader, cutResults, planCut, type CutResult, type SectionCut } from '@/app/lib/sectionCuts'
 import { useUnits } from '@/app/lib/units/useUnits'
 import { useResultFormat } from '@/app/lib/useResultFormat'
 import { ResultsSection } from './ResultsDisplaySettings'
@@ -28,16 +28,22 @@ export function SectionCutsPanel() {
   const query = useResultFrame()
   const units = useUnits()
   const rf = useResultFormat()
-  const [frame, setFrame] = useState<{ key: string; row: Float64Array } | null>(null)
   const key = `${query.key}|${step}`
-  useEffect(() => {
-    if (!source || !cuts.length) return
-    let live = true
-    query.frame(source, step).then((f) => { if (live && f) setFrame({ key, row: f.row.slice() }) }).catch(() => {})
-    return () => { live = false }
-  }, [source, step, query, key, cuts.length])
   const index = useMemo(() => (cuts.length && runId ? buildSceneIndex(model.nodes, model.elements, model.geomTransfs, ndm) : null), [cuts.length, runId, model, ndm])
-  const results = useMemo(() => (index && source && frame?.key === key ? cuts.map((c) => sectionCut(model, index, source.layout, frame.row, c)) : null), [index, source, frame, key, cuts, model])
+  // Each cut is summed mode by mode and case by case, then combined.
+  const cut = useMemo(() => {
+    if (!index || !source) return null
+    const plans = cuts.map((c) => planCut(model, index, source.layout, c))
+    return { plans, source: mapSource(source, cutReader(plans)) }
+  }, [index, source, cuts, model])
+  const [loaded, setLoaded] = useState<{ key: string; cut: typeof cut; results: (CutResult | null)[] } | null>(null)
+  useEffect(() => {
+    if (!cut) return
+    let live = true
+    query.rowOf(cut.source, step).then((row) => { if (live && row) setLoaded({ key, cut, results: cutResults(cut.plans, row.subarray(1)) }) }).catch(() => {})
+    return () => { live = false }
+  }, [cut, step, query, key])
+  const results = loaded?.key === key && loaded.cut === cut ? loaded.results : null
 
   const [global, setGlobal] = useState(false)
   const setPlotView = useAppStore((s) => s.setPlotView)
@@ -54,7 +60,7 @@ export function SectionCutsPanel() {
   const heads = ndm === 2
     ? (global ? ['Fx', 'Fy', 'Mz'] : ['P', 'V', 'M'])
     : (global ? ['Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz'] : ['P', 'V2', 'V3', 'T', 'M2', 'M3'])
-  const values = (r: NonNullable<ReturnType<typeof sectionCut>>) => {
+  const values = (r: CutResult) => {
     const f = global ? r.force : r.local.force, m = global ? r.moment : r.local.moment
     return ndm === 2 ? [show('force', f[0]), show('force', f[1]), show('moment', m[2])] : [...f.map((v) => show('force', v)), ...m.map((v) => show('moment', v))]
   }

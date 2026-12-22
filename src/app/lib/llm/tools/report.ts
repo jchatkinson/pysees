@@ -2,7 +2,8 @@ import type { ComboSet, LoadCombo, LoadEnvelope, LoadType } from '@/app/types/co
 import type { Channel, CutComponent, ResponseKind, SeriesSpec } from '@/app/types/plotView'
 import { SERIES_COLORS } from '@/app/types/plotView'
 import { caseType, comboCases, nbc2020Combos } from '@/app/lib/combos'
-import { sectionCut, type SectionCut } from '@/app/lib/sectionCuts'
+import { mapSource } from '@/app/lib/resultsStorage/useResultFrame'
+import { cutReader, cutResults, planCut, type SectionCut } from '@/app/lib/sectionCuts'
 import { buildSceneIndex } from '@/app/components/r3f/sceneIndex'
 import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
 import { S, fail, qty, r6, unitsOf } from '../args'
@@ -118,10 +119,13 @@ export const REPORT_TOOLS: AnyTool[] = [
         case 'remove': { const names = new Set<string>(a.names ?? []); h.op('sectionCuts.set', { cuts: cuts.filter((c) => !names.has(c.name)) }); return { data: { cuts: h.project().report.sectionCuts.map(cutRow) } } }
         case 'results': {
           if (!cuts.length) fail('No section cuts: set some first.')
-          const { res } = await resultsOf(h), f = await frameAt(res, a, p)
+          const { res } = await resultsOf(h)
           const ndm = (res.model.config?.ndm ?? 3) as 2 | 3, index = buildSceneIndex(res.model.nodes, res.model.elements, res.model.geomTransfs, ndm)
-          const rows = cuts.filter((c) => !a.names || a.names.includes(c.name)).map((c) => {
-            const r = sectionCut(res.model, index, res.layout, f.row, c)
+          const shown = cuts.filter((c) => !a.names || a.names.includes(c.name)), plans = shown.map((c) => planCut(res.model, index, res.layout, c))
+          // Summed over each cut mode by mode and case by case, then combined.
+          const f = await frameAt({ ...res, ...mapSource(res, cutReader(plans)), stageEnds: undefined }, a, p), results = cutResults(plans, f.row.subarray(1))
+          const rows = shown.map((c, i) => {
+            const r = results[i]
             return r ? { name: c.name, force: r.force.map(r6), moment: r.moment.map(r6), local: { force: r.local.force.map(r6), moment: r.local.moment.map(r6) }, point: r.point.map(r6), crossing: { frames: r.frames, shells: r.shells, walls: r.walls }, ...(Object.keys(r.skipped).length ? { skipped: r.skipped } : {}) } : { name: c.name, error: 'The cut crosses nothing.' }
           })
           return { data: { at: { case: f.c.stageId, step: f.step }, units: unitsOf(m), note: 'local: 1 = normal (P, T), 2 and 3 in the plane (V2, V3, M2, M3). Force the positive side applies to the negative side.', cuts: rows } }

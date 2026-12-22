@@ -5,7 +5,7 @@ import type { GridlineEntity } from '@/app/types/gridlines'
 import { gridCrossing } from '@/app/lib/editor/snap'
 import { gridDash, gridSize, type Dash } from '@/app/lib/gridlines'
 
-const BUBBLE_STYLE: SceneLabelStyle = { size: 10, weight: 600, color: '#0f172a', anchor: 'center', box: { fill: '#ffffff', stroke: '#94a3b8', width: 18, height: 18, radius: 9 } }
+const BUBBLE_STYLE: SceneLabelStyle = { size: 10, weight: 600, color: '#0f172a', anchor: 'center', fixedOrder: true, box: { fill: '#ffffff', stroke: '#94a3b8', width: 18, height: 18, radius: 9 } }
 
 const DEFAULT_2D_TOP = 10
 

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { emptyModel, type Model } from '@/app/types/model'
+import { emptyModel, type LoadAssignment, type Model } from '@/app/types/model'
 import { applyModelWrites } from '@/app/lib/modelWrite'
 import { DrawBatch } from '@/app/lib/editor/draw'
 import { runCarapaceModal } from '@/app/lib/commands/carapaceRunner'
 import type { AnalysisHistory } from '@/app/types/analysisCommands'
 import { withDiaphragmMass } from './diaphragmMass'
 import { withAnalysisModel } from './analysisModel'
+import { callTool } from './llm'
+import { MemoryHost } from './llm/memoryHost'
 
 /** One storey, columns at (0,0), (6,0), (0,4), (6,4), 3 m tall; a rigid diaphragm at the top (retained node 9 at (3,2,3)) with unequal
  * lateral masses on the column tops, as a mass source makes them. */
@@ -51,6 +53,30 @@ describe('rigid diaphragm mass', () => {
   it('leaves a model without diaphragm mass alone', () => {
     const m = applyModelWrites(storey(), [...storey().masses.keys()].map((n) => ({ kind: 'mass' as const, entity: { nodeId: n, values: [0, 0, 5, 0, 0, 0] } })))
     expect(withDiaphragmMass(m).model).toBe(m)
+  })
+})
+
+describe('story loads on a rigid diaphragm', () => {
+  it('balance the reactions once, and "case only" after a spectrum case is that case\'s change', async () => {
+    const h = new MemoryHost()
+    const pattern = (id: number, children: LoadAssignment[]) => ({ kind: 'pattern' as const, entity: { id, patternType: 'Plain' as const, args: { type: 'Plain', patternTag: id, tsTag: 1, fact: 1 }, children } })
+    h.ctx.project = { ...h.ctx.project, model: applyModelWrites(storey(), [
+      { kind: 'timeSeries', entity: { id: 1, tsType: 'Linear', args: { type: 'Linear', tag: 1, factor: 1 } } },
+      { kind: 'timeSeries', entity: { id: 2, tsType: 'Path', args: { type: 'Path', tag: 2, time: [0, 10], values: [1, 1], factor: 1 } } },
+      pattern(1, [...storey().masses.keys()].map((n) => ({ kind: 'load' as const, args: { nodeTag: n, values: [0, 0, -100, 0, 0, 0] } }))),
+      pattern(2, [{ kind: 'diaphragmLoad', args: { nodeTag: 9, fx: 50, fy: 0, mz: 0 } }]),
+    ]) }
+    const gravity = (p: number) => ({ block: 'run-gravity-analysis', params: { patterns: [p], steps: 1, holdLoads: 'Yes' } })
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await callTool(h, name, args), text = r.content.find((c) => c.type === 'text')
+      if (r.isError || !text || !('text' in text)) throw new Error(`${name}: ${JSON.stringify(r.content)}`)
+      return JSON.parse(text.text) as { status: string; sum: Record<string, number> }
+    }
+    await call('set_analysis', { blocks: [{ block: 'whole-model-recorder' }, gravity(1), { block: 'run-response-spectrum', params: { seriesTag: 2, direction: 'X', modes: 3 } }, gravity(2)] })
+    expect((await call('run')).status).toBe('done')
+    const total = (await call('reactions', { case: 'static-load-2' })).sum, own = (await call('reactions', { case: 'static-load-2', caseOnly: true })).sum
+    expect(total.Fx).toBeCloseTo(-50, 3); expect(total.Fz).toBeCloseTo(400, 3)
+    expect(own.Fx).toBeCloseTo(-50, 3); expect(own.Fz).toBeCloseTo(0, 3)
   })
 })
 

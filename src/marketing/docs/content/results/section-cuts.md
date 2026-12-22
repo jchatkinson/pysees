@@ -52,6 +52,8 @@ Under each cut's name, the list shows where it runs and what it crosses: the num
 
 Flexible diaphragms, links, and stud walls cut vertically are not included yet. Joist floors carry nothing across a cut.
 
+For a response spectrum case, or a combination that includes one, each mode is summed across the cut first and the modes are combined after. The result is the net force across the cut, such as a storey shear, and like any combined value it has no sign.
+
 ## Showing and hiding
 
 Cuts are drawn as translucent planes with their names. **Cuts** in the View tab's Reference group shows or hides them. They are always shown while the Section cut tool is active.

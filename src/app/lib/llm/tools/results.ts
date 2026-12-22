@@ -1,4 +1,4 @@
-import type { CaseInfo } from '@/app/lib/resultsStorage/stepFrames'
+import { caseStart, type CaseInfo } from '@/app/lib/resultsStorage/stepFrames'
 import type { RecorderKind } from '@/app/types/resultsStorage'
 import { S, TARGET_SCHEMA, fail, page, r6, resolveTarget, targetNodes, unitsOf } from '../args'
 import type { Host, RunResults, AnyTool } from '../types'
@@ -65,7 +65,7 @@ export async function frameAt(res: RunResults, a: At, p: ProjectState) {
   const c: CaseInfo = a.case ? cases.find((x) => x.stageId === a.case || x.stageId === byName) ?? fail(`No case ${a.case} with steps; cases: ${cases.map((x) => x.stageId).join(', ')}.`) : defaultCase(cases)
   const k = a.step === undefined ? c.count - 1 : a.step < 0 ? c.count + a.step : a.step
   if (k < 0 || k >= c.count) fail(`step: the case has ${c.count} steps (0..${c.count - 1}).`)
-  const base = a.caseOnly && c.first > 0 && c.kind !== 'responseSpectrum' ? c.first - 1 : null
+  const base = a.caseOnly ? caseStart(c) : null
   const f = await res.getSince(c.first + k, base) ?? fail('That step was not stored.')
   return { c, step: k, steps: c.count, row: f.row, pseudoTime: f.pseudoTime, caseOnly: base !== null, combined: false }
 }

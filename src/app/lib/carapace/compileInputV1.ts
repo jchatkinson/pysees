@@ -19,6 +19,7 @@ import { isShell } from '@/app/lib/commands/tables'
 import { studWallMemberLabels, studWallRecorders } from '@/app/lib/studBuilding'
 import { isStudWall, studWallArgs, studWallFrame, studWallLayoutProblems, unanchoredPierEnds, wallBaseNodes } from '@/app/lib/studWalls'
 import { patternUse, withoutPatterns } from '@/app/lib/patternUse'
+import { reactionNode } from '@/app/lib/diaphragmMass'
 import { rowLayout, type RowLayout } from '@/app/lib/resultsStorage/recorderRows'
 
 export interface CompileInputV1Result {
@@ -693,7 +694,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
   nodeBulk('displacement', 'disp', recordedNodeTags, dispLabels)
   if (stages.length && !recordedNodeTags.length) diagnostics.push({ severity: 'warning', message: 'The analysis records no node displacements, so there is no deformed shape or result diagram to show. Add a "Whole Model Recorder" block before the analysis.', commandIndex: -1 })
   // Only supported nodes (an sp/fix constraint) carry a reaction; elsewhere it is just a free DOF's residual.
-  nodeBulk('reaction', 'reaction', recordedReactionTags.filter((tag) => model.fixes.get(tag)?.dofs.length), reactionLabels)
+  nodeBulk('reaction', 'reaction', recordedReactionTags.filter(reactionNode(model)), reactionLabels)
   // Per element table: rows and first columns of the end forces, of the loads (loaded frame elements, right after their end forces) and of shell resultants.
   const groups = new Map<W.ElementKind, Record<'force' | 'load' | 'shell', { rows: number[]; at: number[] }>>()
   const group = (kind: W.ElementKind) => groups.get(kind) ?? groups.set(kind, { force: { rows: [], at: [] }, load: { rows: [], at: [] }, shell: { rows: [], at: [] } }).get(kind)!

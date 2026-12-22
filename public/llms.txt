@@ -84,7 +84,7 @@ loads adds to a Plain pattern (make one with define: ops.timeSeries('Linear', 1)
 DOF (forces then moments, global axes); nodes at one point are loaded once. member: global: [wx, wy, wz] in global axes (gravity in 3D is
 [0, 0, -w], in 2D [0, -w]), turned into each member's local components; or wy, wz, wx along its local axes (draw_members returns them).
 pressure: on area objects, force per area; positive pushes down on a horizontal area, along +normal otherwise. A pattern no analysis
-block lists is applied in the first static block (as in OpenSees), with a warning: list every pattern in a block, or delete it.
+block lists is not applied (check says so), unless a static block has an empty patterns list: that one takes every unlisted pattern.
 describe_model's nodalLoadTotal counts nodal loads only; after a static run, reactions give the whole applied load.
 
 ## Guide: areas
@@ -102,7 +102,7 @@ and self-weight carried to the walls and members at its level, one way along spa
 Light-frame wood (Carapace only; the OpenSees export approximates it): draw_walls (stud walls along plan lines, each under a level, with
 a wall type: lumber, stud spacing, sheathing Ga, hold-downs), edit_wall (openings), draw_floors (joist floors bearing on the walls and
 beams under them), floor_load (force per area on a joist floor, downward positive), assign
-flexibleDiaphragm (ga, chordEa) or rigidDiaphragm on a floor's nodes. After a run, wall_forces gives each wall's pier forces (P, V, M),
+flexibleDiaphragm (ga, chordEa) or rigidDiaphragm on a floor's nodes. After a run, wall_forces gives each wall's pier forces (P, V, M; P, V2, V3, T, M2, M3 for area walls),
 segment shear flow and chord forces, and with takedown: true the gravity takedown along its line. apply_template studBuilding or
 rowhouse shows a complete building.
 
@@ -158,7 +158,7 @@ dimension; update crops, fades or hides it. screenshot view plan frames the draw
 - `edit_wall`: A stud wall's openings: add a window or door (left edge x0 from the wall's start, width, head height, sill for a window; header lumber), move one (index with new x0/width/head/sill), or remove one (index). Studs go at the new edges and every member stiffness comes from the framing again. get on the wall element shows its layout.
 - `draw_floors`: Joist floors (Carapace-only) through plan outlines at a level: joists at a direction and spacing bear on the walls and beams under their ends. A floor type: like an existing floor or the default (2x10 S-P-F at 16 in, simple spans, 19 mm subfloor) with any of these changed. Loads go on with floor_load.
 - `floor_load`: An area load (force per area, downward positive as the floor card shows it) on joist floors in a pattern; 0 removes it. Other patterns' loads on the floor are kept.
-- `wall_forces`: Stud wall results at a case and step (or a combination), as the Wood frame results show them: each wall's whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall's line (force at each member position per storey, compression positive; members marks a position whose force includes a jack stud J or cripple C).
+- `wall_forces`: Wall forces at a case and step (or a combination). piers: each area wall's integrated P, V2, V3, T, M2, M3 at its bottom and top (the force the part above applies to the part below, P tension positive, about the edge's centroid; axis 1 up, 2 along the wall, 3 square to it); walls with the same label on a story act as one, and a response spectrum's modes are summed over the wall before they are combined. walls: stud wall results, as the Wood frame results show them: each wall's whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall's line (force at each member position per storey, compression positive; members marks a position whose force includes a jack stud J or cripple C).
 - `ground_motion`: A ground motion record as a Path time series, for run-earthquake-analysis: from file (a path on the user's computer, read by the MCP server: PEER .AT2, two columns time and value, or a list of values with dt) or values. Values in g (default) are converted to the model's acceleration units; scale multiplies them.
 - `analysis`: The analysis sequence: its blocks in order (with parameters, disabled ones marked) and the cases (stage ids) they produce, which results tools take as case.
 - `set_analysis`: Replace the analysis sequence with blocks [{ block, params }] in order; missing parameters take their defaults. Blocks: whole-model-recorder, run-gravity-analysis, run-pushover-analysis, run-earthquake-analysis, run-eigen-analysis, run-response-spectrum, reset-model, install-sheathing, install-staged, wipe-analysis. Start with whole-model-recorder. analysis_blocks lists each block's parameters.

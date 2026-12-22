@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '@/app/store/useAppStore'
 import { useResultsSource } from './useResultsSource'
 import { useModalResults } from './useModalResults'
-import type { CaseInfo } from './stepFrames'
+import { caseStart, type CaseInfo } from './stepFrames'
 
 /** The run's cases in stage order: every stage with steps, plus every modal stage (a modal case has `first` -1 and `count` 0). Null while loading. */
 export function useCases(runId: string | null): CaseInfo[] | null {
@@ -32,11 +32,11 @@ export interface CurrentCase {
   series: CaseInfo | null
 }
 
-/** The step results are measured from: with `caseOnly`, the last step before the selected case (null for the first case, or when off). */
+/** The step results are measured from: with `caseOnly`, the selected case's initial state (null for the first case, or when off). */
 export function useCaseBase(): number | null {
   const caseOnly = useAppStore((s) => s.resultsView.caseOnly)
   const { series } = useCurrentCase()
-  return caseOnly && series && series.first > 0 && series.kind !== 'responseSpectrum' ? series.first - 1 : null
+  return caseOnly && series ? caseStart(series) : null
 }
 
 export function useCurrentCase(): CurrentCase {

@@ -94,6 +94,8 @@ export function ResultsDisplaySettings() {
         <Check checked={manual === null} disabled={!scaleKey} onChange={(c) => setScale(c ? null : auto)}>Auto</Check>
       </div>
 
+      {rv.showReactions && <Check checked={rv.wallReactions} onChange={(c) => set({ wallReactions: c })}>Each wall's reactions as one (P, V2, V3, T, M2, M3)</Check>}
+
       {rv.type === 'contour' && <>
         <Select items={CONTOUR_QUANTITIES.map((r) => ({ value: r, label: SHELL_RESULTANT_LABELS[r] }))} value={rv.contour} onValueChange={(v) => set({ contour: v as ContourQuantity })}>
           <SelectTrigger className="h-7 w-full text-xs"><SelectValue /></SelectTrigger>

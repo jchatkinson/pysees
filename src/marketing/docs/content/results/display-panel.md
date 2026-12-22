@@ -22,6 +22,12 @@ The panel contains:
 | Fill diagrams | Fills force diagrams |
 | Show values | Labels diagram values |
 
-Diagram types apply to non-modal cases. In 3D, shear is shown as Vy and Vz, and moment as Mz and My, in the beam's [local axes](/docs/getting-started/concepts-glossary).
+Diagram types apply to non-modal cases. In 3D the member forces are P, V2, V3, T, M2 and M3, in the beam's [local axes](/docs/getting-started/concepts-glossary): 1 along the member, 2 and 3 its local y and z.
+
+## Walls
+
+**Walls** in the Results tab lists each wall's integrated forces, one P, V2, V3, T, M2 and M3 per wall, at the bottom or top of a story. Each is the force the part above applies to the part below (P tension positive), about the centroid of the wall's edge. Axis 1 is up, 2 along the wall and 3 square to it. Walls with the same label on a story act as one, such as the panels of a core or an imported ETABS pier. Click a row to select the wall.
+
+**Reactions** draws a supported wall's reactions as the same single resultant. Clear **Each wall's reactions as one** in the display settings to see them at each mesh node.
 
 Playback controls are described in [Step playback](/docs/results/playback).

@@ -18,6 +18,9 @@ export interface SceneLabelStyle {
   box?: { fill: string; stroke: string; padX?: number; width?: number; height?: number; radius?: number }
   /** CSS px of depth (as seen on screen) the label is pulled toward the camera, so a label just inside a member or in a floor's plane still shows. */
   lift?: number
+  /** Labels of the layer that overlap keep their list order (the later on top) instead of the nearer covering: ones almost equally far away would
+   * alternate as the camera moves. The model still hides those behind it. */
+  fixedOrder?: boolean
 }
 
 /**
@@ -187,7 +190,7 @@ function buildLabels(labels: SceneLabel[], style: SceneLabelStyle, dpr: number, 
   geometry.instanceCount = center.length / 3
   const viewport = new Vector2(1, 1)
   const material = new ShaderMaterial({
-    vertexShader: VERT, fragmentShader: FRAG, transparent: true, premultipliedAlpha: true,
+    vertexShader: VERT, fragmentShader: FRAG, transparent: true, premultipliedAlpha: true, depthWrite: !style.fixedOrder,
     uniforms: { map: { value: atlas.texture }, viewport: { value: viewport }, lift: { value: (style.lift ?? 8) * dpr }, fill: { value: rgba(box?.fill ?? 'transparent') }, stroke: { value: rgba(box?.stroke ?? 'transparent') }, strokeW: { value: Math.max(1, Math.round(dpr * 0.75)) } },
   })
   const mesh = new Mesh(geometry, material)

@@ -48,7 +48,7 @@ function StationChart({ x, s, at, onCursor, fmt }: { x: Float64Array; s: DetailS
 }
 
 /**
- * N, V, M (T, Vz, My in 3D) and deflection along one beam-column at the shown step or combination, with a cursor dragged along the
+ * P, V, M (V2, V3, T, M2, M3 in 3D) and deflection along one beam-column at the shown step or combination, with a cursor dragged along the
  * member (or typed as a distance) and each quantity's max and min. Opened from the ribbon or the viewport's context menu.
  */
 export function MemberDetailPanel() {
@@ -77,7 +77,7 @@ export function MemberDetailPanel() {
   const at = cursor.id === id && detail ? Math.min(cursor.x, detail.length) : (detail?.length ?? 0) / 2
   const show = (cat: DetailSeries['cat'], v: number) => rf.value(units.toDisplay(cat, v), 0, false)
   const sym = (cat: DetailSeries['cat']) => (units.active ? units.symbol(cat) : '')
-  // A quantity that is round-off over the whole member (Vz under gravity on a level beam) is left out.
+  // A quantity that is round-off over the whole member (V3 under gravity on a level beam) is left out.
   const peak = (cat: string) => Math.max(0, ...(detail?.series ?? []).filter((s) => s.cat === cat).flatMap((s) => Array.from(s.values, Math.abs)))
   const shown = (detail?.series ?? []).filter((s) => Math.max(...Array.from(s.values, Math.abs)) > 1e-9 * peak(s.cat))
   const title = typeof element.args.label === 'string' ? element.args.label : `${element.eleType} ${id}`

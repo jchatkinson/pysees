@@ -38,6 +38,9 @@ export interface HoverTable { title: string; sections: { head: string[]; rows: s
 
 /** End-force label to its quantity: `Ni` → N, `Vyi` → Vy, `Fxj` → Fx; null when it isn't an i/j end value. */
 const quantityOf = (label: string) => (/^[A-Z][a-z]?[ij]$/.test(label) ? label.slice(0, -1) : null)
+/** How the views name an end-force quantity: local x, y and z are axes 1, 2 and 3. */
+const SHOWN: Record<string, string> = { N: 'P', Vy: 'V2', Vz: 'V3', My: 'M2', Mz: 'M3' }
+const shownAs = (q: string) => SHOWN[q] ?? q
 const isMoment = (q: string) => /^[MT]/.test(q)
 
 /**
@@ -73,10 +76,10 @@ export function hoverTable(model: Pick<Model, 'nodes' | 'elements'>, layout: Run
   const rows = quantities.flatMap((q) => {
     const cat = isMoment(q) ? 'moment' : 'force', [a, b] = [value(`${q}i`), value(`${q}j`)]
     const zero = (v: number) => !Number.isFinite(v) || Math.abs(v) <= tol[cat]
-    return zero(a) && zero(b) ? [] : [[q, zero(a) ? '0' : fmt(cat, a), zero(b) ? '0' : fmt(cat, b), unit(cat)]]
+    return zero(a) && zero(b) ? [] : [[shownAs(q), zero(a) ? '0' : fmt(cat, a), zero(b) ? '0' : fmt(cat, b), unit(cat)]]
   })
   const dropped = quantities.length - rows.length
-  return { title: typeof el.args.label === 'string' ? el.args.label : `${el.eleType} ${id}`, sections: [{ head: ['', 'End i', 'End j', ''], rows, ...(dropped ? { note: rows.length ? `${quantities.filter((q) => !rows.some((r) => r[0] === q)).join(', ')} zero` : 'All end forces zero' } : {}) }] }
+  return { title: typeof el.args.label === 'string' ? el.args.label : `${el.eleType} ${id}`, sections: [{ head: ['', 'End i', 'End j', ''], rows, ...(dropped ? { note: rows.length ? `${quantities.filter((q) => !rows.some((r) => r[0] === shownAs(q))).map(shownAs).join(', ')} zero` : 'All end forces zero' } : {}) }] }
 }
 
 /**

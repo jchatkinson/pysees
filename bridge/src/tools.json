@@ -1944,7 +1944,7 @@
  },
  {
   "name": "wall_forces",
-  "description": "Stud wall results at a case and step (or a combination), as the Wood frame results show them: each wall's whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall's line (force at each member position per storey, compression positive; members marks a position whose force includes a jack stud J or cripple C).",
+  "description": "Wall forces at a case and step (or a combination). piers: each area wall's integrated P, V2, V3, T, M2, M3 at its bottom and top (the force the part above applies to the part below, P tension positive, about the edge's centroid; axis 1 up, 2 along the wall, 3 square to it); walls with the same label on a story act as one, and a response spectrum's modes are summed over the wall before they are combined. walls: stud wall results, as the Wood frame results show them: each wall's whole-wall pier forces at the base and top of the framing (P tension positive, V, M about the centroid), each segment between openings (width, shear flow q, base moment, chord or hold-down forces M/jd, tension positive), and with takedown: true the gravity takedown along the wall's line (force at each member position per storey, compression positive; members marks a position whose force includes a jack stud J or cripple C).",
   "inputSchema": {
    "type": "object",
    "properties": {

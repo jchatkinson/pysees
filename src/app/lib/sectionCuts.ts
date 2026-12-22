@@ -116,7 +116,21 @@ export interface CutResult {
 }
 
 /** A cut made ready for many rows: what it crosses is fixed by the geometry, so `evaluate` only reads `columns` (row indices) of a row. */
-export interface CutPlan { columns: number[]; evaluate: (row: Float64Array) => CutResult }
+export interface CutPlan { columns: number[]; crossing: Pick<CutResult, 'point' | 'frames' | 'shells' | 'walls' | 'skipped'>; evaluate: (row: Float64Array) => CutResult }
+
+const CUT_VALUES = 12
+/** Reads the cuts' forces from a result row as flat values, linear in the row: a response spectrum's modes and a combination's cases go
+ * through it before they are combined (`mapSource`), since a combined row is unsigned and can't be summed over a cut, nor its global forces
+ * turned to local axes. `cutResults` names the values again. */
+export const cutReader = (plans: (CutPlan | null)[]) => (row: Float64Array): Float64Array => {
+  const out = new Float64Array(CUT_VALUES * plans.length)
+  plans.forEach((p, i) => { if (p) { const r = p.evaluate(row); out.set([...r.force, ...r.moment, ...r.local.force, ...r.local.moment], CUT_VALUES * i) } })
+  return out
+}
+export const cutResults = (plans: (CutPlan | null)[], values: Float64Array): (CutResult | null)[] => plans.map((p, i) => {
+  const v = (k: number) => Array.from(values.subarray(CUT_VALUES * i + 3 * k, CUT_VALUES * i + 3 * k + 3)) as V3
+  return p && { force: v(0), moment: v(1), local: { force: v(2), moment: v(3) }, ...p.crossing }
+})
 
 /** One crossing's contribution at a row: a force and a moment (about `at`) on the negative side. */
 type Part = (row: Float64Array) => { f: V3; m: V3 }
@@ -289,12 +303,14 @@ export function planCut(model: Pick<Model, 'elements'>, index: SceneIndex, layou
 
   const point: V3 = parts.length ? parts.reduce<V3>((s, p) => add(s, p.at, 1 / parts.length), [0, 0, 0]) : plane.point
   const toLocal = (v: V3): V3 => [dot(v, plane.axes[0]), dot(v, plane.axes[1]), dot(v, plane.axes[2])]
+  const crossing = { point, frames, shells, walls, skipped }
   return {
     columns: [...columns].sort((a, b) => a - b),
+    crossing,
     evaluate: (row) => {
       let force: V3 = [0, 0, 0], moment: V3 = [0, 0, 0]
       for (const { at, part } of parts) { const { f, m } = part(row); force = add(force, f); moment = add(add(moment, m), cross(sub(at, point), f)) }
-      return { force, moment, local: { force: toLocal(force), moment: toLocal(moment) }, point, frames, shells, walls, skipped }
+      return { force, moment, local: { force: toLocal(force), moment: toLocal(moment) }, ...crossing }
     },
   }
 }

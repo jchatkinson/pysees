@@ -12,6 +12,13 @@ import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
 /** What combining needs from a run's results (a `StepFrameSource`, or a test's stand-in). */
 export type ComboSource = Pick<StepFrameSource, 'cases' | 'getSince' | 'descriptive'> & Partial<Pick<StepFrameSource, 'stageEnds'>>
 
+/** `source` with each row put through `g`, a linear function of its values (forces summed over a wall): cases, a spectrum's modes and
+ * combinations of it then combine the results of `g`, where the combined rows are unsigned and can't be summed. Keep one per source: rows are cached on it. */
+export const mapSource = (source: ComboSource, g: (row: Float64Array) => Float64Array): ComboSource => ({
+  cases: () => source.cases(), descriptive: () => [],
+  getSince: async (step, base) => { const f = await source.getSince(step, base); return f && { ...f, row: Float64Array.from([f.row[0], ...g(f.row)]) } },
+})
+
 // Each case's change over its stage, and each combination's row, computed once per source.
 const caches = new WeakMap<ComboSource, Map<string, Promise<Float64Array | null>>>()
 function cached(source: ComboSource, key: string, make: () => Promise<Float64Array | null>): Promise<Float64Array | null> {
@@ -100,6 +107,8 @@ export interface ResultFrameQuery {
   pick: ComboPick | null
   /** The shown step's row (or its change over the case), or the combination's. May be a view into the block cache: slice it to hold it. */
   frame: (source: StepFrameSource, step: number) => Promise<StepFrame | null>
+  /** The same row of a mapped source (`mapSource`). */
+  rowOf: (source: ComboSource, step: number) => Promise<Float64Array | null>
   /** Autoscale extents: the case's steps, or the combination's rows (both sides of an envelope); a case's only for `kinds` when given. */
   extents: (source: StepFrameSource, range?: { first: number; last: number }, kinds?: RecorderKind[]) => Promise<RunExtents>
 }
@@ -139,6 +148,7 @@ export function useResultFrame(): ResultFrameQuery {
       return {
         key: `${runId}|combo|${def}|${spec}`, pick,
         frame: async (source) => { const row = await pickRow(source, pick, spectra); return row ? { step: -1, pseudoTime: 0, row } : null },
+        rowOf: (source) => pickRow(source, pick, spectra),
         // Both sides of a two-sided combination, so its scale holds when switching side.
         extents: async (source) => rowExtents(source.layout, pick.kind === 'spectrum' ? await pickRows(source, pick, spectra)
           : [...await pickRows(source, { ...pick, side: 'max' } as ComboPick, spectra), ...await pickRows(source, { ...pick, side: 'min' } as ComboPick, spectra)]),
@@ -147,6 +157,7 @@ export function useResultFrame(): ResultFrameQuery {
     return {
       key: `${runId}|${base}`, pick: null,
       frame: (source, step) => source.getSince(step, base),
+      rowOf: async (source, step) => (await source.getSince(step, base))?.row ?? null,
       extents: (source, range, kinds) => source.extents(range, kinds),
     }
   }, [runId, comboKey, comboSet, base, spectra])

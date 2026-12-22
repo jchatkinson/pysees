@@ -11,6 +11,7 @@ import { columnFilterFn } from '@/app/components/ui/column-filter'
 import { modeFrequencyHz, modePeriod } from '@/app/lib/modal'
 import { getRunLayout, queryJointDisplacements, queryModal } from '@/app/lib/resultsStorage/resultsStorageClient'
 import { ResultsDisplaySettings, ResultsStudWalls } from '@/app/components/ResultsDisplaySettings'
+import { WallForces } from '@/app/components/WallForces'
 import { SectionCutsPanel } from '@/app/components/SectionCutsPanel'
 import { ConvergencePanel } from '@/app/components/ConvergencePanel'
 import type { RecorderKind } from '@/app/types/resultsStorage'
@@ -218,6 +219,7 @@ export function ResultsPanel() {
       {/* Display settings and the stud-wall tables scroll on their own above the result tables. */}
       <div className="max-h-[55%] shrink-0 overflow-y-auto border-b">
         <ResultsDisplaySettings />
+        <WallForces />
         <ResultsStudWalls />
         <SectionCutsPanel />
         <ConvergencePanel />

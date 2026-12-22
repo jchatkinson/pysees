@@ -1,9 +1,10 @@
 import type { LucideIcon } from 'lucide-react'
 import {
   Paintbrush, Undo2, Redo2, SquareDashedMousePointer, SquareDashed, Grid3x3, Ruler, ZoomIn, ZoomOut, Maximize2, CircleDot, Minus, Anchor, ArrowDown, ArrowDownToLine, Hash, Tag, Tags,
-  Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Rotate3d, Activity, RotateCw, Waves, Palette,
-  ChartLine, Sigma, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
+  Grid2x2, Layers, Rows3, Box, LayoutGrid, Building2, Square, ChevronUp, ChevronDown, Ghost, CircleOff, Spline, MoveHorizontal, Rotate3d, Waves, Palette,
+  ChartLine, Trash2, Layers3, Cuboid, SquareStack, Focus, Eye, Command, Move, Copy, FlipHorizontal2, Scissors, Merge, ArrowDownToDot, ArrowDownWideNarrow, MousePointer2, PenLine, GripHorizontal, Columns2, BrickWall, FileImage, Image, Plane, Columns3, Barcode, Frame, PaintBucket, Play, Eraser, ListPlus, ChartSpline, FlipVertical2, History, ScanLine, Grid2x2Plus,
   Crop, FunnelX, Orbit, Repeat, Keyboard, Pentagon, FilePlus, FolderOpen, Save, FileInput, FileOutput, FileCode, FileJson, FolderClock, Cpu, SlidersHorizontal, SquareSplitHorizontal, Sheet, Weight } from 'lucide-react'
+import { forceIcon } from './forceIcon'
 import { useAppStore, type AppStore } from '@/app/store/useAppStore'
 import { stepView, validViewMode } from '@/app/lib/editor/viewCamera'
 import type { ViewMode } from '@/app/lib/editor/viewSlice'
@@ -241,12 +242,12 @@ const COMMAND_TABLE = {
   clearResults: { id: 'clearResults', label: 'Clear', icon: Eraser, tip: 'Delete the stored results', hotkey: ['shift+f5'], enabled: (s) => hasRun(s) || s.carapaceRun.status !== 'idle', run: (s) => s.clearResults() },
   resultNone: resultType('none', 'None', CircleOff, 'Show no results', '0'),
   resultDeformed: resultType('deformed', 'Deformed', Spline, 'Deformed shape', '1'),
-  resultAxial: resultType('axial', 'N', MoveHorizontal, 'Axial force', '2'),
-  resultShear: resultType('shear', 'V', Activity, 'Shear force (Vy in 3D)', '3'),
-  resultShearZ: resultType('shearZ', 'Vz', Activity, 'Shear force Vz', '5', { visible: only3d }),
-  resultMoment: resultType('moment', 'M', Sigma, 'Bending moment (Mz in 3D)', '4'),
-  resultMomentY: resultType('momentY', 'My', Sigma, 'Bending moment My', '6', { visible: only3d }),
-  resultTorsion: resultType('torsion', 'T', RotateCw, 'Torsion', '7', { visible: only3d }),
+  resultAxial: resultType('axial', 'Axial P', forceIcon('P'), 'Axial force P (tension positive)', '2'),
+  resultShear: resultType('shear', 'Shear V2', forceIcon('V', '2'), 'Shear force V2, along local axis 2 (y)', '3'),
+  resultShearZ: resultType('shearZ', 'Shear V3', forceIcon('V', '3'), 'Shear force V3, along local axis 3 (z)', '5', { visible: only3d }),
+  resultTorsion: resultType('torsion', 'Torsion T', forceIcon('T'), 'Torsion T', '7', { visible: only3d }),
+  resultMomentY: resultType('momentY', 'Moment M2', forceIcon('M', '2'), 'Bending moment M2, about local axis 2 (y)', '6', { visible: only3d }),
+  resultMoment: resultType('moment', 'Moment M3', forceIcon('M', '3'), 'Bending moment M3, about local axis 3 (z)', '4'),
   resultContour: resultType('contour', 'Contour', Palette, 'Shell displacements and stress resultants', '8', { visible: (s) => only3d(s) && [...s.model.elements.values()].some((e) => isShell(e.eleType) || e.eleType === 'area') }),
   resultMode: resultType('mode', 'Modes', Waves, 'Mode shapes (modal case)', '9'),
   resultReactions: { id: 'resultReactions', label: 'Reactions', icon: Anchor, tip: 'Support reactions at the current step', hotkey: ['r'], isActive: (s) => s.resultsView.showReactions, enabled: (s) => hasRun(s), run: (s) => s.setResultsView({ showReactions: !s.resultsView.showReactions }) },
@@ -254,9 +255,9 @@ const COMMAND_TABLE = {
   resultEdges: { id: 'resultEdges', label: 'Edges', icon: Grid3x3, tip: 'Shell and area edges on the displaced shape (contours read better without them)', isActive: (s) => s.resultsView.showEdges, enabled: hasRun, run: (s) => s.setResultsView({ showEdges: !s.resultsView.showEdges }) },
   resultUndeformed: { id: 'resultUndeformed', label: 'Undeformed', icon: Frame, tip: 'Undeformed wireframe under the deformed shape', hotkey: ['u'], isActive: (s) => s.resultsView.showUndeformed, enabled: hasRun, run: (s) => s.setResultsView({ showUndeformed: !s.resultsView.showUndeformed }) },
   resultFill: { id: 'resultFill', label: 'Fill', icon: PaintBucket, tip: 'Fill force diagrams', hotkey: ['alt+f'], isActive: (s) => s.resultsView.fillDiagrams, enabled: hasRun, run: (s) => s.setResultsView({ fillDiagrams: !s.resultsView.fillDiagrams }) },
-  wallWhole: wallResults('wall', 'Overall', Square, 'Wood frame overall: each stud wall as one pier (P, V, M at its centroid); each joist floor per unit width along its centreline (My, Vz) and its load per length on each support (N)'),
-  wallSegments: wallResults('piers', 'Segments', Columns3, 'Wood frame segments: each full-height wall segment between openings as a pier; one per-width floor diagram per distinct joist framing (shorter joists at openings get their own); floor loads per length on each support (N)'),
-  wallMembers: wallResults('members', 'Members', Barcode, 'Wood frame members: stud, post, jack and cripple forces in N, headers in Vz and My; every joist in Vz and My, and each joist bearing\'s reaction in N'),
+  wallWhole: wallResults('wall', 'Overall', Square, 'Wood frame overall: each stud wall as one pier (P, V, M at its centroid); each joist floor per unit width along its centreline (M2, V3) and its load per length on each support (P)'),
+  wallSegments: wallResults('piers', 'Segments', Columns3, 'Wood frame segments: each full-height wall segment between openings as a pier; one per-width floor diagram per distinct joist framing (shorter joists at openings get their own); floor loads per length on each support (P)'),
+  wallMembers: wallResults('members', 'Members', Barcode, 'Wood frame members: stud, post, jack and cripple forces in P, headers in V3 and M2; every joist in V3 and M2, and each joist bearing\'s reaction in P'),
   memberDetail: {
     id: 'memberDetail', label: 'Member', icon: ChartSpline, tip: 'N, V, M and deflection along the selected beam-column, with a station cursor', hotkey: ['alt+m'], isActive: (s) => s.memberDetailId !== null,
     enabled: (s) => s.memberDetailId !== null || (hasRun(s) && s.selectedElementIds.length === 1),
@@ -319,7 +320,7 @@ export const RIBBON_TABS: RibbonTabDef[] = [
     { label: 'View', commands: ['view3d', 'viewPlan', 'viewElevation', 'showExtruded'], grid: true, custom: 'stories' },
     { label: 'Analysis', commands: ['runAnalysis', 'runNative', 'runOptions', 'runs', 'clearResults'] },
     { label: 'Case', custom: 'case' },
-    { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultMoment', 'resultMomentY', 'resultTorsion', 'resultContour', 'resultMode'] },
+    { label: 'Show', commands: ['resultNone', 'resultDeformed', 'resultAxial', 'resultShear', 'resultShearZ', 'resultTorsion', 'resultMomentY', 'resultMoment', 'resultContour', 'resultMode'] },
     { label: 'Wood frame', commands: ['wallWhole', 'wallSegments', 'wallMembers'] },
     { label: 'Step', custom: 'playback' },
     { label: 'Display', commands: ['resultReactions', 'resultValues', 'resultUndeformed', 'resultEdges', 'resultFill', 'memberDetail', 'toolSectionCut', 'resultPlot'] },

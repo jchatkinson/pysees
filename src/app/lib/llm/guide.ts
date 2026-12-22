@@ -56,7 +56,7 @@ and self-weight carried to the walls and members at its level, one way along spa
   wood: `Light-frame wood (Carapace only; the OpenSees export approximates it): draw_walls (stud walls along plan lines, each under a level, with
 a wall type: lumber, stud spacing, sheathing Ga, hold-downs), edit_wall (openings), draw_floors (joist floors bearing on the walls and
 beams under them), floor_load (force per area on a joist floor, downward positive), assign
-flexibleDiaphragm (ga, chordEa) or rigidDiaphragm on a floor's nodes. After a run, wall_forces gives each wall's pier forces (P, V, M),
+flexibleDiaphragm (ga, chordEa) or rigidDiaphragm on a floor's nodes. After a run, wall_forces gives each wall's pier forces (P, V, M; P, V2, V3, T, M2, M3 for area walls),
 segment shear flow and chord forces, and with takedown: true the gravity takedown along its line. apply_template studBuilding or
 rowhouse shows a complete building.`,
   combos: `combos defines load combinations over static cases (factors by case id) and envelopes over combinations; results tools then

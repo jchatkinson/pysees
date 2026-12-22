@@ -63,7 +63,7 @@ export function memberDetailOf(index: SceneIndex, layout: RunLayout, row: Float6
 }
 
 /**
- * N, V, M (and in 3D Vz, My, T) along a two-node beam-column from its recorded end forces and member load, as the force diagrams draw
+ * P, V, M (in 3D P, V2, V3, T, M2, M3, axes 2 and 3 being local y and z) along a two-node beam-column from its recorded end forces and member load, as the force diagrams draw
  * them (same signs: tension, sagging positive), and its deflection in local y (and z): the Hermite cubic of the end displacements and
  * rotations plus, for an elastic member with a uniform load, the fixed-end bulge w x²(L − x)² / 24EI, which together are the exact
  * small-displacement shape. A fiber member gets the cubic alone. Null for anything else (trusses, shells, walls, elements without a force recorder).
@@ -93,13 +93,13 @@ export function memberDetail(index: SceneIndex, layout: RunLayout, row: Float64A
 
   const wx = f('wx'), wy = f('wy'), wz = f('wz')
   const fx = f('Ni'), vy = f(ndm3 ? 'Vyi' : 'Vi'), mz = f(ndm3 ? 'Mzi' : 'Mi')
-  add('N', 'N', 'force', (s) => sectionForces(fx, vy, mz, { wx, wy }, s).n)
-  add('V', ndm3 ? 'Vy' : 'V', 'force', (s) => sectionForces(fx, vy, mz, { wx, wy }, s).v)
-  add('M', ndm3 ? 'Mz' : 'M', 'moment', (s) => sectionForces(fx, vy, mz, { wx, wy }, s).m)
+  add('N', 'P', 'force', (s) => sectionForces(fx, vy, mz, { wx, wy }, s).n)
+  add('V', ndm3 ? 'V2' : 'V', 'force', (s) => sectionForces(fx, vy, mz, { wx, wy }, s).v)
+  add('M', ndm3 ? 'M3' : 'M', 'moment', (s) => sectionForces(fx, vy, mz, { wx, wy }, s).m)
   if (ndm3) {
     const vz = f('Vzi'), my = -f('Myi')
-    add('Vz', 'Vz', 'force', (s) => sectionForces(fx, vz, my, { wx, wy: wz }, s).v)
-    add('My', 'My', 'moment', (s) => sectionForces(fx, vz, my, { wx, wy: wz }, s).m)
+    add('Vz', 'V3', 'force', (s) => sectionForces(fx, vz, my, { wx, wy: wz }, s).v)
+    add('My', 'M2', 'moment', (s) => sectionForces(fx, vz, my, { wx, wy: wz }, s).m)
     const t = -f('Ti')
     add('T', 'T', 'moment', () => t)
   }

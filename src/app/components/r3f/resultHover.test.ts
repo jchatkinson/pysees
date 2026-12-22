@@ -11,7 +11,7 @@ describe('result hover tooltip', () => {
     const model = { nodes: new Map(), elements: new Map([[8, { id: 8, eleType: 'ElasticBeamColumn', nodes: [1, 2], args: {} }]]) } as unknown as Model
     const t = hoverTable(model, layout, Float64Array.from([0, ...values]), 8, [0, 0, 0], (_, v) => String(v / 1000), (cat) => (cat === 'moment' ? 'kN·m' : 'kN'))!
     expect(t.title).toBe('ElasticBeamColumn 8')
-    expect(t.sections[0].rows).toEqual([['Vz', '8', '-8', 'kN'], ['My', '0', '-12000', 'kN·m']])
-    expect(t.sections[0].note).toBe('N, Vy, T, Mz zero')
+    expect(t.sections[0].rows).toEqual([['V3', '8', '-8', 'kN'], ['M2', '0', '-12000', 'kN·m']])
+    expect(t.sections[0].note).toBe('P, V2, T, M3 zero')
   })
 })

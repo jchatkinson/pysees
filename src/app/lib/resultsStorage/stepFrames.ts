@@ -24,6 +24,10 @@ export interface CaseInfo {
   count: number
 }
 
+/** The step a case's own change ("This case only") is measured from: its initial state, stored as its first step (as `caseChange` for
+ * combinations). Not the step before it, which may be a response spectrum's mode. null for the first case and for a response spectrum. */
+export const caseStart = (c: CaseInfo): number | null => (c.first > 0 && c.kind !== 'responseSpectrum' ? c.first : null)
+
 /** Stages with steps belong on the timeline (a response spectrum stage's steps are its modes); modal results are stored separately. */
 export function timelineCases(stage: Uint16Array, metadata: StageMetadata[]): CaseInfo[] {
   const out: CaseInfo[] = []

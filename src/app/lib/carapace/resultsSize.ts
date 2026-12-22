@@ -5,6 +5,7 @@ import { compileAnalysisSequence } from '@/app/lib/compileAnalysisSequence'
 import { isShell } from '@/app/lib/commands/tables'
 import { eleLoadKind } from '@/app/lib/shells'
 import { patternUse, withoutPatterns } from '@/app/lib/patternUse'
+import { reactionNode } from '@/app/lib/diaphragmMass'
 import { compileInputV1, SHELL_RESULTANTS } from './compileInputV1'
 import { stagePlan, type StagePlan } from './runProgress'
 
@@ -31,7 +32,7 @@ export function resultsSize(authored: Model, history: AnalysisHistory): { plan: 
     if (Number(a.wx) || Number(a.wy) || (ndm === 3 && Number(a.wz))) for (const tag of a.eleTags ?? []) loaded.add(tag)
   }
   let width = ndf * (targets.disp.size + targets.vel.size + targets.accel.size)
-  for (const tag of targets.reaction) if (model.fixes.get(tag)?.dofs.length) width += ndf
+  width += ndf * [...targets.reaction].filter(reactionNode(model)).length
   for (const tag of targets.force) {
     const type = model.elements.get(tag)?.eleType
     if (!type || type === 'diaphragm') continue
