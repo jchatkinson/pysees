@@ -9,10 +9,19 @@ jobs:
         with: { node-version: 26, cache: npm }
       - run: npm ci
       - run: npm run lint
-      # Marketing/SEO tests only: the OpenSees comparison tests need the Python venv.
       - run: npx vitest run src/marketing
       # Typechecks, builds the app, SSR-builds and prerenders every marketing page (fails if a page has no <h1>).
       - run: npm run build
+  # The Studio's tests. Comparisons with OpenSees skip themselves: they need the Python venv, which CI doesn't have.
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 26, cache: npm }
+      - run: npm ci
+      # The runners are slower than a desktop: the default 5 s per test is too tight.
+      - run: npx vitest run src/app --testTimeout=20000
   # pysees-mcp on every platform it is released for (spawning, paths, sockets differ on Windows).
   bridge:
     strategy:

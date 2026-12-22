@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { opensesAvailable } from '@/app/lib/commands/opensesRunner'
 import { serializeProject } from '@/app/lib/project/serialize'
 import { captureProject } from '@/app/lib/project/types'
 import { DEFAULT_PLOT_VIEW } from '@/app/types/plotView'
@@ -41,7 +42,7 @@ function table(mesh: number, r: number[][], coords: number[][]) {
 }
 
 describe('transfer slab (ETABS comparison)', () => {
-  it('agrees with OpenSees, balances the load and writes the reactions', () => {
+  it.skipIf(!opensesAvailable)('agrees with OpenSees, balances the load and writes the reactions', () => {
     const sections: Record<string, string[]> = {}
     for (const h of [36, 12]) for (const variant of ['point', 'footprint'] as const) for (const mesh of [12, 6]) {
       const { built, run, heads, carapace, opensees, joints } = solve(mesh, variant === 'footprint', h)
