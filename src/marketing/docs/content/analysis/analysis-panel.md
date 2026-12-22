@@ -16,7 +16,7 @@ Use the add box in the Command panel while the Analysis tab is active. It offers
 ## Working with the list
 
 - **Drag** rows to reorder them.
-- **Disable** a command with its toggle; it behaves as if removed but stays in the list and the saved project.
+- **Disable** a command with its toggle; it behaves as if removed, and load patterns only it uses are not applied, but it stays in the list and the saved project. **Enable all** and **Disable all** at the top of the panel do it for every command.
 - **Expand** a row to see the OpenSees `ops.` calls it generates.
 - Rows are grouped by category and collapsible.
 

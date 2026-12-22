@@ -20,7 +20,6 @@ export function CompanionPairing() {
   useEffect(() => {
     startCompanionClient()
     const mirror = (s: ReturnType<typeof useCompanion.getState>, p?: ReturnType<typeof useCompanion.getState>) => {
-      useAppStore.setState({ nativeReady: s.status === 'paired' && !engineMismatch(s.info) })
       // A pairing refused or lost while its popover is closed (a link to the other channel's companion): the status line says so too.
       if (s.error && s.error !== p?.error && s.status === 'off') useAppStore.setState({ status: s.error })
     }

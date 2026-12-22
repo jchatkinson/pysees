@@ -44,7 +44,7 @@ OpenSeesPy, the clearest full dump.`,
 DOF (forces then moments, global axes); nodes at one point are loaded once. member: global: [wx, wy, wz] in global axes (gravity in 3D is
 [0, 0, -w], in 2D [0, -w]), turned into each member's local components; or wy, wz, wx along its local axes (draw_members returns them).
 pressure: on area objects, force per area; positive pushes down on a horizontal area, along +normal otherwise. A pattern no analysis
-block lists is applied in the first static block (as in OpenSees), with a warning: list every pattern in a block, or delete it.
+block lists is not applied (check says so), unless a static block has an empty patterns list: that one takes every unlisted pattern.
 describe_model's nodalLoadTotal counts nodal loads only; after a static run, reactions give the whole applied load.`,
   areas: `draw_areas makes area objects (slabs, walls) that are meshed into shells each time the model runs: give an outline, an
 ElasticMembranePlateSection id and meshSize. Only the outline's corners are model nodes, so assign support on an area fixes just those:

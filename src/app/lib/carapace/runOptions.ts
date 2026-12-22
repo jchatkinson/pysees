@@ -1,5 +1,5 @@
 import type { CarapaceInputV1 } from '@/app/types/carapaceInputV1'
-import { stagePlan } from './runProgress'
+import type { StagePlan } from './runProgress'
 
 /** How a run is made (Results › Options), saved with the project's display settings. */
 export interface RunOptions {
@@ -30,16 +30,16 @@ export function parseRunOptions(raw: unknown): RunOptions {
 
 /** The store's recording interval per stage (`StoreConfig.recordEvery`, `run --record-every`). */
 export function recordEvery(input: CarapaceInputV1, o: RunOptions): number[] {
-  return input.sequence.stages.map((s) => (s.kind === 'transient' ? Math.max(1, o.transientEvery) : 1))
+  return input.sequence.stages.map((s) => every(s.kind, o))
 }
+const every = (kind: string, o: RunOptions) => (kind === 'transient' ? Math.max(1, o.transientEvery) : 1)
 
-/** About how big the results will be: frames and tiles each hold every kept value, plus summaries and the step table. */
-export function storeEstimate(input: CarapaceInputV1, columns: number, o: RunOptions): { samples: number; bytes: number } {
-  const every = recordEvery(input, o)
-  const samples = stagePlan(input).reduce((a, s, i) => a + (s.steps > 0 ? Math.ceil(s.steps / every[i]) + 2 : 0), 0)
-  const engineSteps = stagePlan(input).reduce((a, s) => a + s.steps + 1, 0)
+/** About how big the results of a run with these stages and `columns` values per step will be: frames and tiles each hold every kept value, plus summaries and the step table. */
+export function storeEstimate(plan: StagePlan[], columns: number, o: RunOptions): { samples: number; bytes: number } {
+  const samples = plan.reduce((a, s) => a + (s.steps > 0 ? Math.ceil(s.steps / every(s.kind, o)) + 2 : 0), 0)
+  const engineSteps = plan.reduce((a, s) => a + s.steps + 1, 0)
   const value = o.precision === 'f64' ? 8 : 4
-  return { samples, bytes: 2 * columns * samples * value + input.sequence.stages.length * 6 * 8 * columns + engineSteps * 32 }
+  return { samples, bytes: 2 * columns * samples * value + plan.length * 6 * 8 * columns + engineSteps * 32 }
 }
 
 export function formatBytes(n: number): string {

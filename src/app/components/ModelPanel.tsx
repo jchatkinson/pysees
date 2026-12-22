@@ -80,33 +80,35 @@ export function ModelPanel() {
 
   const groups = useMemo(() => rowsFor(model), [model])
   const [limits, setLimits] = useState<Record<string, number>>({})
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
-  const toggle = (label: string) => setCollapsed((prev) => {
-    const next = new Set(prev)
-    if (next.has(label)) next.delete(label); else next.add(label)
-    return next
-  })
+  // Which groups are open: in the store, so it survives switching panels and a newly loaded project starts collapsed.
+  const openGroups = useAppStore((s) => s.openModelGroups)
+  const setOpenGroups = (labels: string[]) => useAppStore.setState({ openModelGroups: labels })
+  const toggle = (label: string) => setOpenGroups(openGroups.includes(label) ? openGroups.filter((l) => l !== label) : [...openGroups, label])
 
-  // A selection made elsewhere (the scene) should be visible here: open its group (adjusted during render, as React recommends for state derived from a prop) and scroll to it.
+  // A selection made elsewhere (the scene) should be visible here: open its group, show enough of its rows (adjusted during render, as React recommends for state derived from a prop) and scroll to it.
   const listRef = useRef<HTMLDivElement>(null)
-  const [seenSelection, setSeenSelection] = useState(selectedModelEntity)
+  const [seenSelection, setSeenSelection] = useState<typeof selectedModelEntity>(null)
   if (seenSelection !== selectedModelEntity) {
     setSeenSelection(selectedModelEntity)
     const group = selectedModelEntity && groups.find((g) => g.rows.some((r) => r.kind === selectedModelEntity.kind && r.id === selectedModelEntity.id))
     const label = group?.label
-    if (label && collapsed.has(label)) setCollapsed((prev) => { const next = new Set(prev); next.delete(label); return next })
     // Render far enough down the group to reach the selected row.
     const at = group ? group.rows.findIndex((r) => r.kind === selectedModelEntity!.kind && r.id === selectedModelEntity!.id) : -1
     if (label && at >= (limits[label] ?? ROW_PAGE)) setLimits((prev) => ({ ...prev, [label]: Math.ceil((at + 1) / ROW_PAGE) * ROW_PAGE }))
   }
+  const groupsRef = useRef(groups)
+  useEffect(() => { groupsRef.current = groups }, [groups])
   useEffect(() => {
     if (!selectedModelEntity) return
+    // Only when the selection changes: the user can still close the group of what is selected.
+    const label = groupsRef.current.find((g) => g.rows.some((r) => r.kind === selectedModelEntity.kind && r.id === selectedModelEntity.id))?.label
+    if (label) useAppStore.setState((s) => (s.openModelGroups.includes(label) ? s : { openModelGroups: [...s.openModelGroups, label] }))
     const row = `${selectedModelEntity.kind}-${selectedModelEntity.id}`
     requestAnimationFrame(() => listRef.current?.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: 'nearest' }))
   }, [selectedModelEntity])
 
-  const collapseAll = () => setCollapsed(new Set(groups.map((g) => g.label)))
-  const expandAll = () => setCollapsed(new Set())
+  const collapseAll = () => setOpenGroups([])
+  const expandAll = () => setOpenGroups(groups.map((g) => g.label))
 
   return (
     <div className="flex flex-col h-full">
@@ -132,7 +134,7 @@ export function ModelPanel() {
               <p className="text-[10px] text-muted-foreground text-center py-6">No model entities yet.</p>
             )}
             {groups.map((group) => {
-              const isCollapsed = collapsed.has(group.label)
+              const isCollapsed = !openGroups.includes(group.label)
               return (
                 <div key={group.label} className="mt-3 first:mt-0">
                   <button

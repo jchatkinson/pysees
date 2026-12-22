@@ -203,11 +203,20 @@ export function AnalysisPanel() {
     <div className="flex flex-col h-full">
       <div className="px-2 py-1 flex items-center gap-2 border-b shrink-0">
         <span className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Analysis</span>
+        <div className="ml-auto flex items-center">
+        {([[false, 'Enable all', Eye], [true, 'Disable all', EyeOff]] as const).map(([disabled, label, Icon]) => (
+          <Tooltip key={label}>
+            <TooltipTrigger render={
+              <Button variant="ghost" size="icon" className="size-6" disabled={commands.every((c) => !!c.disabled === disabled)} onClick={() => runOp('analysis.toggleAll', { disabled })} aria-label={label}><Icon className="size-3.5" /></Button>
+            } />
+            <TooltipContent>{label}</TooltipContent>
+          </Tooltip>
+        ))}
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
-                variant="ghost" size="icon" className="size-6 ml-auto"
+                variant="ghost" size="icon" className="size-6"
                 disabled={commands.length === 0 && !busy}
                 onClick={() => { if (busy) { cancelCarapaceRun() } else { setDiagnosticsOpen(true); askRunNotifications(); void runCarapace() } }}
                 aria-label={busy ? 'Cancel Carapace run' : 'Run in Carapace'}
@@ -218,6 +227,7 @@ export function AnalysisPanel() {
           />
           <TooltipContent>{busy ? 'Cancel run' : 'Run in Carapace'}</TooltipContent>
         </Tooltip>
+        </div>
       </div>
       <div className="flex-1 min-h-0 overflow-hidden">
         <ScrollArea className="h-full">

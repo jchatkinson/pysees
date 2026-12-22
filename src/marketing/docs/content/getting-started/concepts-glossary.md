@@ -38,7 +38,7 @@ The model is stored in one consistent system of length, force and time units, ch
 
 - **Stage / case:** one step of the analysis sequence, such as a static load ramp or an earthquake. Results are organised by case.
 - **Pseudo-time:** the load factor in a static analysis, which runs from 0 to 1 across the steps.
-- **Load pattern claiming:** each analysis block names the load patterns it applies. An empty list means every pattern no other stage claims.
+- **Load pattern claiming:** each analysis block names the load patterns it applies, and applies no others. An empty list means every pattern no other analysis lists.
 - **Hold loads:** keeps the loads from a stage constant for the stages that follow (OpenSees `loadConst`).
 - **Reset vs. wipe:** *Reset* restores the model to its initial state. *Wipe analysis* only affects the exported script and has no effect on a Carapace run.
 - **Relative acceleration:** in an earthquake analysis, results are relative to the moving ground, not absolute.

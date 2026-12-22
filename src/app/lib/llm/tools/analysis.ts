@@ -6,6 +6,7 @@ import { carapaceWasmSync } from '@/app/lib/carapace/wasm'
 import { runErrorText } from '@/app/lib/carapace/runError'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
+import { patternUse } from '@/app/lib/patternUse'
 import { exportScript } from '@/app/lib/exportScript'
 import { argDefaults, missingArgs } from '../schemaDoc'
 import { S, fail, unitsOf } from '../args'
@@ -59,11 +60,11 @@ export function lint(model: Model, h: Host): string[] {
   else if (!model.fixes.size && !withAnalysisModel(model).model.fixes.size) out.push('No supports: the structure is a mechanism.')
   const { analysis } = h.project(), blocks = analysis.commands.slice(0, analysis.cursor + 1).filter((c): c is Extract<AnalysisCommand, { type: 'ANALYSIS_BLOCK' }> => c.type === 'ANALYSIS_BLOCK' && !c.disabled)
   if (!blocks.some((b) => b.blockId === 'whole-model-recorder')) out.push('No whole-model-recorder block: the run will store no results.')
-  const listed = new Set(blocks.flatMap((b) => (Array.isArray(b.params.patterns) ? (b.params.patterns as number[]) : [])))
-  const plain = [...model.patterns.values()].filter((p) => p.patternType === 'Plain' && p.children.length)
-  const gravityAll = blocks.some((b) => (b.blockId === 'run-gravity-analysis' || b.blockId === 'run-pushover-analysis') && !(b.params.patterns as number[] | undefined)?.length)
-  const unused = plain.filter((p) => !listed.has(p.id))
-  if (unused.length && !gravityAll) out.push(`Pattern(s) ${unused.map((p) => p.id).join(', ')} are listed by no analysis block: OpenSees and Carapace apply them in the first static stage, if there is one.`)
+  const { leftOut } = patternUse(model, analysis.commands.slice(0, analysis.cursor + 1))
+  for (const why of ['unlisted', 'disabled'] as const) {
+    const ids = [...leftOut].filter(([id, w]) => w === why && model.patterns.get(id)!.children.length).map(([id]) => id)
+    if (ids.length) out.push(`Pattern(s) ${ids.join(', ')} are not applied: ${why === 'disabled' ? 'only disabled analysis blocks list them' : 'no analysis block lists them'}.`)
+  }
   if (blocks.some((b) => b.blockId === 'run-eigen-analysis' || b.blockId === 'run-earthquake-analysis' || b.blockId === 'run-response-spectrum') && !model.masses.size && !model.massSource)
     out.push('A modal or dynamic block runs but the model has no nodal masses or mass source (element mass, if any, is the only mass).')
   return out

@@ -8,6 +8,7 @@ import { DEFAULT_RESULTS_VIEW } from '@/app/types/resultsView'
 import { DEFAULT_PLOT_VIEW } from '@/app/types/plotView'
 import { executeOp, OPS, type OpId, type ParamsOf } from './registry'
 import { initProject } from './project'
+import type { AnalysisCommand } from '@/app/types/analysisCommands'
 import type { OpContext, ProjectState } from './types'
 import { COMMANDS } from '@/app/components/ribbon/commands'
 import { wallOutline } from '@/app/lib/areas'
@@ -161,6 +162,20 @@ describe('layout, analysis and report operations', () => {
     expect(ctx.project.analysis.cursor).toBe(1)
     ctx = run(ctx, 'analysis.delete', { index: 0 })
     expect(ctx.project.analysis.cursor).toBe(0)
+  })
+
+  it('analysis.toggleAll enables or disables every command, and changes nothing when they already are', () => {
+    const cmd = (n: number, disabled?: true) => ({ type: 'ANALYSIS_BLOCK', id: `c${n}`, disabled }) as unknown as AnalysisCommand
+    let ctx = run(ctxOf(frame()), 'analysis.set', { commands: [cmd(1), cmd(2, true), cmd(3)] })
+    const states = () => ctx.project.analysis.commands.map((c) => !!c.disabled)
+    ctx = run(ctx, 'analysis.toggleAll', { disabled: true })
+    expect(states()).toEqual([true, true, true])
+    const before = ctx.project.analysis
+    ctx = run(ctx, 'analysis.toggleAll', { disabled: true })
+    expect(ctx.project.analysis).toBe(before)
+    ctx = run(ctx, 'analysis.toggleAll', { disabled: false })
+    expect(states()).toEqual([false, false, false])
+    expect(ctx.project.analysis.cursor).toBe(2)
   })
 
   it('analysis.set replaces the sequence with the cursor on its last command', () => {

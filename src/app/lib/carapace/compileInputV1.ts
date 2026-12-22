@@ -18,6 +18,7 @@ import { isFloorAreaLoad, isJoistFloor } from '@/app/lib/floors'
 import { isShell } from '@/app/lib/commands/tables'
 import { studWallMemberLabels, studWallRecorders } from '@/app/lib/studBuilding'
 import { isStudWall, studWallArgs, studWallFrame, studWallLayoutProblems, unanchoredPierEnds, wallBaseNodes } from '@/app/lib/studWalls'
+import { patternUse, withoutPatterns } from '@/app/lib/patternUse'
 import { rowLayout, type RowLayout } from '@/app/lib/resultsStorage/recorderRows'
 
 export interface CompileInputV1Result {
@@ -457,6 +458,13 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
   }
 
   // --- load patterns + nodal loads ---
+  // A static analysis that lists its patterns applies only those; one that only disabled analyses list is off with them.
+  const { leftOut } = patternUse(model, analysisHistory.commands.slice(0, analysisHistory.cursor + 1))
+  for (const [id, why] of leftOut) {
+    const p = model.patterns.get(id)!
+    if (why === 'unlisted' && p.children.length) diagnostics.push({ severity: 'warning', message: `Pattern ${id}${p.name ? ` (${p.name})` : ''} is not applied: no analysis lists it. Add it to an analysis to use it.`, commandIndex: -1 })
+  }
+  model = withoutPatterns(model, leftOut)
   const patternIds = [...model.patterns.keys()].filter((id) => model.patterns.get(id)!.patternType === 'Plain').sort((a, b) => a - b)
   for (const pattern of model.patterns.values()) {
     if (pattern.patternType !== 'Plain' && pattern.patternType !== 'UniformExcitation') diagnostics.push({ severity: 'error', message: `Pattern ${pattern.id}: ${pattern.patternType} is not supported by Carapace`, commandIndex: -1 })
@@ -474,7 +482,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
 
   // Which wire stage ramps each pattern. `wireOfStatic[k]` is the wire stage index of the k-th static stage
   // (wire stages are the static, modal and reset ones compileStage emits, in order). A stage's explicit `patterns` claim wins; a pattern no stage claims falls back
-  // to the stage whose displacement-control node/DOF it loads (its reference-load role), else stage 0.
+  // to the stage whose displacement-control node/DOF it loads (its reference-load role), else the first static stage that lists none.
   const staticStages = sequence.stages.filter((st): st is Extract<AnalysisStage, { kind: 'static' }> => st.kind === 'static')
   const wireOfStatic: number[] = []
   let wireCount = 0
@@ -482,7 +490,6 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
     if (st.kind === 'static') wireOfStatic.push(wireCount)
     wireCount++
   }
-  const firstStaticWire = wireOfStatic[0] ?? 0
   const claimedStage = new Map<number, number>()
   staticStages.forEach((stage, stageIdx) => {
     for (const tag of stage.patterns ?? []) if (!claimedStage.has(tag)) claimedStage.set(tag, wireOfStatic[stageIdx])
@@ -496,18 +503,10 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
   for (const tag of claimedStage.keys()) {
     if (!model.patterns.has(tag)) diagnostics.push({ severity: 'warning', message: `Analysis stage references load pattern ${tag}, which does not exist in the model`, commandIndex: -1 })
   }
-  // A pattern no stage lists ramps with the first static stage (OpenSees applies every pattern that exists when an analysis runs). Where
-  // that stage lists its own patterns, the extra one is almost always a leftover (a deleted pushover's load): say so.
-  const first = staticStages[0]
-  if (first?.patterns?.length) {
-    const dcTags = new Set([...dcStageByNodeDof.keys()].map((k) => Number(k.split(':')[0])))
-    for (const id of patternIds) {
-      const p = model.patterns.get(id)!
-      if (claimedStage.has(id) || !p.children.some((c) => c.kind !== 'sp')) continue
-      if (p.children.every((c) => c.kind === 'load' && dcTags.has(Number((c.args as { nodeTag: number }).nodeTag)))) continue
-      diagnostics.push({ severity: 'warning', message: `Pattern ${id}${p.name ? ` (${p.name})` : ''} is listed by no analysis block, so it is applied in the first static stage, ${first.id}, with patterns ${first.patterns.join(', ')} (OpenSees applies every pattern that exists). List it in a block, or delete it.`, commandIndex: -1 })
-    }
-  }
+  // The patterns no stage lists ramp with the first static stage that lists none (`patternUse`; where every one lists its own, they were
+  // left out above).
+  const restIdx = staticStages.findIndex((st) => !st.patterns?.length)
+  const restWire = wireOfStatic[restIdx] ?? wireOfStatic[0] ?? 0
 
   const nodalLoads: W.NodalLoadTable = { pattern: [], node: [], dof: [], value: [], stage: [] }
   for (const id of patternIds) {
@@ -521,7 +520,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
         const nIdx = resolveNode(a.nodeTag, `Load in pattern ${id}`)
         a.values.forEach((v, dof) => {
           if (!v || dof >= ndf) return
-          const stage = claimedStage.get(id) ?? dcStageByNodeDof.get(`${a.nodeTag}:${dof}`) ?? firstStaticWire
+          const stage = claimedStage.get(id) ?? dcStageByNodeDof.get(`${a.nodeTag}:${dof}`) ?? restWire
           nodalLoads.pattern.push(pIdx)
           nodalLoads.node.push(nIdx)
           nodalLoads.dof.push(dof)
@@ -546,7 +545,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
       const a = child.args as { nodeTag: number; values: number[] }
       return a.values.flatMap((v, dof) => (v && dof < ndf && dcStageByNodeDof.has(`${a.nodeTag}:${dof}`) ? [dcStageByNodeDof.get(`${a.nodeTag}:${dof}`)!] : []))
     })[0]
-    const stage = claimedStage.get(id) ?? nodalStage ?? firstStaticWire
+    const stage = claimedStage.get(id) ?? nodalStage ?? restWire
     for (const child of pattern.children) {
       if (child.kind !== 'eleLoad') continue
       const a = child.args as { eleTags?: number[]; wx?: number; wy?: number; wz?: number; pressure?: number; bx?: number; by?: number; bz?: number }
@@ -618,7 +617,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
       if (ref?.kind !== 'joistFloor') continue // the floor's own problem is already reported
       const pressure = (child.args.loads as { w: number }[]).reduce((sum, l) => sum + l.w, 0)
       elementLoads.pattern.push(patternIndex.get(id)!); elementLoads.elementKind.push('joistFloor'); elementLoads.elementIndex.push(ref.index)
-      elementLoads.load.push({ kind: 'floorPressure', pressure }); elementLoads.stage.push(claimedStage.get(id) ?? firstStaticWire)
+      elementLoads.load.push({ kind: 'floorPressure', pressure }); elementLoads.stage.push(claimedStage.get(id) ?? restWire)
     }
   }
   // Carapace replaces a nodal load given twice for one pattern, node and DOF (OpenSees adds them): sum the rows first.
@@ -639,7 +638,7 @@ export function compileInputV1(model: Model, analysisHistory: AnalysisHistory, o
   // --- sequence ---
   const stages: W.StageSpec[] = []
   sequence.stages.forEach((stage) => {
-    const wireStage = compileStage(stage, stages.filter((st) => st.kind === 'static').length, patternIndex, claimedStage, resolveNode, diagnostics, model)
+    const wireStage = compileStage(stage, stages.filter((st) => st.kind === 'static').length, patternIndex, claimedStage, restIdx, resolveNode, diagnostics, model)
     if (wireStage) stages.push(wireStage)
   })
   // Every recorded node always captures its full displacement vector — no per-recorder DOF
@@ -1330,6 +1329,7 @@ function compileStage(
   stageIdx: number,
   patternIndex: Map<number, number>,
   claimedStage: Map<number, number>,
+  restIdx: number,
   resolveNode: (id: number, context: string) => number,
   diagnostics: CompileDiagnostic[],
   model: Model,
@@ -1385,10 +1385,10 @@ function compileStage(
   const convergence: W.ConvergenceSpec | undefined = stage.convergence
     ? { kind: stage.convergence.testType === 'NormDispIncr' ? 'normDispIncr' : stage.convergence.testType === 'EnergyIncr' ? 'energyIncr' : 'normUnbalance', tol: stage.convergence.tol, maxIter: stage.convergence.maxIter }
     : undefined
-  // Hold what this stage ramped: its claimed patterns, plus (for the first stage, when it is load-controlled)
+  // Hold what this stage ramped: its claimed patterns, plus (for the first stage that lists none, when it is load-controlled)
   // any pattern nothing claims, since those ramp there. A displacement-control stage's reference load is
   // never frozen unless asked, as freezing it would zero the sensitivity the integrator drives against.
-  const unclaimed = stageIdx === 0 && stage.integrator.kind === 'load-control'
+  const unclaimed = stageIdx === restIdx && stage.integrator.kind === 'load-control'
     ? [...patternIndex.keys()].filter((tag) => !claimedStage.has(tag))
     : []
   // The exported script calls `loadConst` only after a load-controlled stage that holds its loads, so a pushover holds nothing by default:

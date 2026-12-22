@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compileInputV1 } from '@/app/lib/carapace/compileInputV1'
 import { TEMPLATE_FIXTURES } from '@/app/lib/commands/testkit'
+import { stagePlan } from './runProgress'
 import { DEFAULT_RUN_OPTIONS, parseRunOptions, recordEvery, storeEstimate, withRunOptions } from './runOptions'
 
 describe('run options', () => {
@@ -35,9 +36,9 @@ describe('run options', () => {
   })
 
   it('estimates about twice the kept values, halved by f32 and by a recording interval', () => {
-    const full = storeEstimate(input, c.rowLayout.width, { ...DEFAULT_RUN_OPTIONS, precision: 'f64' })
-    const f32 = storeEstimate(input, c.rowLayout.width, DEFAULT_RUN_OPTIONS)
-    const thin = storeEstimate(input, c.rowLayout.width, { ...DEFAULT_RUN_OPTIONS, transientEvery: 10 })
+    const full = storeEstimate(stagePlan(input), c.rowLayout.width, { ...DEFAULT_RUN_OPTIONS, precision: 'f64' })
+    const f32 = storeEstimate(stagePlan(input), c.rowLayout.width, DEFAULT_RUN_OPTIONS)
+    const thin = storeEstimate(stagePlan(input), c.rowLayout.width, { ...DEFAULT_RUN_OPTIONS, transientEvery: 10 })
     expect(f32.bytes).toBeLessThan(full.bytes * 0.6)
     expect(thin.samples).toBeLessThan(f32.samples / 4)
     // This fixture's real store (f32, every step) is ~2.8 MB for 2114 samples of 158 columns.

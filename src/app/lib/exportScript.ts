@@ -5,6 +5,7 @@ import { withLumpedBeamMass } from '@/app/lib/beamMass'
 import { withAnalysisModel } from '@/app/lib/analysisModel'
 import { withJoistElements } from '@/app/lib/joistElements'
 import { blockPatternTags, resolveAnalysisCommand } from '@/app/lib/analysisBlocks'
+import { patternUse } from '@/app/lib/patternUse'
 import { encodeModel, encodeOps, encodePattern } from '@/app/lib/commands/encode'
 import { directive } from '@/app/lib/project/annotations'
 import { printScript, type ScriptLanguage } from '@/app/lib/commands/print'
@@ -14,19 +15,24 @@ import type { Call } from '@/app/lib/commands/tokens'
  * declared just before that stage instead of up front, because OpenSees ramps every pattern that exists when a stage
  * runs: the push pattern must not exist yet while gravity ramps (and `loadConst` must already have frozen gravity). A disabled
  * command is as good as removed: it neither runs nor claims load patterns. */
-function claimingCommand(analysisHistory: AnalysisHistory): Map<number, number> {
+function claimingCommand(analysisHistory: AnalysisHistory, model: Model): Map<number, number> {
   const claimed = new Map<number, number>()
   analysisHistory.commands.forEach((cmd, i) => {
     if (cmd.disabled || cmd.type !== 'ANALYSIS_BLOCK' || cmd.blockId === 'run-earthquake-analysis') return
     for (const tag of blockPatternTags(cmd.params)) if (!claimed.has(tag)) claimed.set(tag, i)
   })
+  // Patterns no analysis lists go to the first static one that lists none: declared there when another analysis runs before it.
+  const { leftOut, takesRest } = patternUse(model, analysisHistory.commands)
+  if (takesRest !== null && analysisHistory.commands.slice(0, takesRest).some((c) => !c.disabled && c.type === 'ANALYSIS_BLOCK' && blockPatternTags(c.params).length)) {
+    for (const p of model.patterns.values()) if (p.patternType === 'Plain' && !claimed.has(p.id) && !leftOut.has(p.id)) claimed.set(p.id, takesRest)
+  }
   return claimed
 }
 
 /** With `annotate`, each command is wrapped in `# @pysees analysis begin {command} … end`; the authored command is what opening restores and the lowered calls between are skipped. A disabled command keeps an empty block. Patterns it claims stay outside, as ordinary model commands. */
 function encodeAnalysis(analysisHistory: AnalysisHistory, model: Model, ctx: SchemaContext, annotate: boolean, authored: Model): Call[] {
   const calls: Call[] = []
-  const claimed = claimingCommand(analysisHistory)
+  const claimed = claimingCommand(analysisHistory, model)
   analysisHistory.commands.forEach((cmd, i) => {
     const enabled = !cmd.disabled
     // Declare the patterns this stage claims first, so the stage's own commands (e.g. DisplacementControl) can see them.
@@ -64,10 +70,18 @@ export function scriptCalls(model: Model, analysisHistory: AnalysisHistory, anno
   const joists = withJoistElements(model)
   model = joists.model
   const ctx: SchemaContext = { ndm: model.config?.ndm ?? 3, ndf: model.config?.ndf ?? 6 }
-  const deferred = new Set(claimingCommand(analysisHistory).keys())
+  const deferred = new Set(claimingCommand(analysisHistory, model).keys())
+  // Patterns the analyses leave out are not declared (OpenSees would apply them); a project keeps their definition in the annotation alone.
+  const leftOut = [...patternUse(model, analysisHistory.commands).leftOut].sort((a, b) => a[0] - b[0])
+  for (const [id] of leftOut) deferred.add(id)
   if (earthquake) for (const p of model.patterns.values()) if (p.patternType === 'UniformExcitation') deferred.add(p.id)
   const notes: Call[] = joists.problems.map((p) => ({ fn: '#', args: [`${p.severity === 'error' ? 'ERROR' : 'WARNING'}: ${p.message}`] }))
-  return [{ fn: 'wipe', args: [] }, ...notes, ...encodeModel(model, deferred, annotate ? { authored } : undefined), ...encodeAnalysis(analysisHistory, model, ctx, annotate, authored)]
+  const leftOutCalls = leftOut.flatMap(([id, why]): Call[] => {
+    const p = authored.patterns.get(id) ?? model.patterns.get(id)!
+    const note: Call = { fn: '#', args: [`Load pattern ${id}${p.name ? ` (${p.name})` : ''} is left out: ${why === 'disabled' ? 'only disabled analyses use it' : 'no analysis lists it'}.`] }
+    return annotate ? [directive('generated', { kind: 'leftOutPattern', writes: [{ kind: 'pattern', entity: p }] }, 'begin'), note, directive('generated', undefined, 'end')] : [note]
+  })
+  return [{ fn: 'wipe', args: [] }, ...notes, ...encodeModel(model, deferred, annotate ? { authored } : undefined), ...leftOutCalls, ...encodeAnalysis(analysisHistory, model, ctx, annotate, authored)]
 }
 
 /** Renders the full Model + Analysis state as an executable OpenSeesPy (default) or OpenSees Tcl script. Saved projects (`lib/project`) add annotations to the same output. */

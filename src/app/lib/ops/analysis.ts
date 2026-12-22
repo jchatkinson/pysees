@@ -49,6 +49,15 @@ export const analysisToggle = op<{ index: number }>({
   },
 })
 
+/** Enable or disable every command; no change (so results are kept) when they already are. */
+export const analysisToggleAll = op<{ disabled: boolean }>({
+  id: 'analysis.toggleAll', label: 'Enable / disable all analysis commands', history: 'none', internal: true,
+  apply: ({ project: { analysis: h } }, { disabled }) => {
+    if (h.commands.every((c) => !!c.disabled === disabled)) return {}
+    return { project: { analysis: { ...h, commands: h.commands.map((c) => (!!c.disabled === disabled ? c : { ...c, disabled: disabled || undefined })) } } }
+  },
+})
+
 export const analysisMove = op<{ from: number; to: number }>({
   id: 'analysis.move', label: 'Move analysis command', history: 'none', internal: true,
   apply: ({ project: { analysis: h }, selection }, { from, to: toIndex }) => {

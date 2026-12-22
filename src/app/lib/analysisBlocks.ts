@@ -95,7 +95,7 @@ function earthquakeRecovery(params: Record<string, unknown>): { attempts: { kind
 
 const PATTERNS_FIELD: ArgDef = {
   kind: 'idlist', name: 'patterns', label: 'Load Patterns', defaultValue: [],
-  description: 'Pattern tags this stage ramps. Leave empty to apply every pattern no other analysis stage claims.',
+  description: 'Pattern tags this stage ramps. Leave empty to apply every pattern no other analysis lists.',
 }
 
 /** A case's name in the results and combinations. PySees only: neither the run nor the export uses it. */

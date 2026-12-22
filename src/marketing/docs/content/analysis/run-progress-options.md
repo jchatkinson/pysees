@@ -43,9 +43,9 @@ The status bar keeps the last run: how it ended, how long it took and how many w
 | **Precision** | `f32` (default) stores results in single precision, half the size of `f64`. Time, extremes and case changes are kept in full precision either way |
 | **Keep every n-th step** | Keeps only every n-th step of time-history stages, plus each stage's first and last step. Other stages keep every step. [Extremes](/docs/results/extrema) and envelopes still see every step, so peaks are not missed; only playback and plots are coarser |
 | **Convergence diagnostics** | **Normal** (default) records why failed attempts failed and what recovery cost, at no measurable cost. **High** also names the nodes and elements behind each failure and records each element's nonlinearity at every step; runs take about 10% longer. See [Results › Convergence](/docs/results/convergence) |
-| **Native threads** | The number of threads a [native run](/docs/analysis/native-runs) uses; 0 uses every core |
+| **Threads** | The number of threads a [native run](/docs/analysis/native-runs) uses; 0 uses every core |
 | **Label** | A name for a native run, shown in Results › Runs |
 
-The dialog estimates how big the results will be and compares it with the free browser storage and, when the companion is paired, with the free space on its disk. A browser run that will not fit is marked; keep fewer steps or run it natively.
+The dialog estimates how big the results will be and compares it with the free browser storage and, when the companion is paired, with the free space on its disk. It doesn't check the model for errors: starting the run does, and lists them. A run that will not fit is marked; keep fewer steps or run it natively.
 
 **Run in the browser** and **Run natively** start a run from the dialog.

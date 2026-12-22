@@ -232,7 +232,7 @@ const COMMAND_TABLE = {
   combos: { id: 'combos', label: 'Combos', icon: ListPlus, tip: 'Load combinations and envelopes of the static cases', hotkey: ['alt+c'], enabled: hasModel, run: (s) => s.setCombosDialogOpen(true) },
   runNative: {
     id: 'runNative', label: 'Run natively', icon: Cpu,
-    tip: 'Run on this computer with native Carapace (all cores, no browser memory limit) through the pysees-mcp companion: start it (node bridge/src/main.ts) and open the pairing link it prints. The run goes on if the tab closes.',
+    tip: 'Run on this computer with native Carapace (all cores, no browser memory limit) through the PySees companion: click Native in the status bar to connect it. The run goes on if the tab closes.',
     enabled: (s) => s.nativeReady && s.analysisHistory.commands.length > 0 && s.carapaceRun.status !== 'running' && s.carapaceRun.status !== 'compiling',
     run: (s) => { askRunNotifications(); void s.runNative() },
   },

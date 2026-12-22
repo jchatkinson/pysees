@@ -173,6 +173,8 @@ export interface AppStore {
     inputMaterial: { matType: string; values: Record<string, unknown> } | null
   }
   activePanel: 'model' | 'analysis' | 'report'
+  /** Labels of the Model panel's open groups; a new or loaded project starts with all collapsed. */
+  openModelGroups: string[]
   setActivePanel: (panel: 'model' | 'analysis' | 'report') => void
   activeRightPanel: 'command' | 'results'
   setActiveRightPanel: (panel: 'command' | 'results') => void
@@ -425,6 +427,8 @@ export const projectState = (s: AppStore): ProjectState => ({
   report: { comboSet: s.comboSet, sectionCuts: s.sectionCuts, savedPlots: s.savedPlots, nextSavedPlotId: s.nextSavedPlotId },
 })
 
+const nativeReadyNow = () => { const c = useCompanion.getState(); return c.status === 'paired' && !engineMismatch(c.info) }
+
 export const opContext = (s: AppStore): OpContext => ({
   project: projectState(s), view: s.viewMode, viewFilter: s.viewFilter,
   selection: { scene: { nodes: s.selectedNodeIds, elements: s.selectedElementIds }, entity: s.selectedModelEntity, analysis: { index: s.selectedAnalysisIndex, insertAt: s.analysisInsertionIndex }, previous: s.previousSelection },
@@ -448,7 +452,7 @@ function applyOpResult(s: AppStore, label: string, history: HistoryPolicy, r: Op
       } : {}),
       resultsView: d ? { ...DEFAULT_RESULTS_VIEW, ...keepKeys<ResultsView>(d.resultsView, RESULTS_PREF_KEYS) } : DEFAULT_RESULTS_VIEW,
       plotView: d ? { ...DEFAULT_PLOT_VIEW, ...keepKeys<PlotView>(d.plotView, PLOT_PREF_KEYS) } : DEFAULT_PLOT_VIEW,
-      selectedModelEntity: null, selectedAnalysisIndex: null, analysisInsertionIndex: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null,
+      openModelGroups: [], selectedModelEntity: null, selectedAnalysisIndex: null, analysisInsertionIndex: null, selectedNodeIds: [], selectedElementIds: [], viewMode: { kind: '3d' }, isolated: null,
       // A new project (import, open, template) is framed: the camera still looks at the old one.
       viewportAction: { kind: 'fit', token: (s.viewportAction?.token ?? 0) + 1 },
       viewFilter: d?.viewFilter ?? EMPTY_VIEW_FILTER,
@@ -551,6 +555,7 @@ export const useAppStore = create<AppStore>((set, get) => {
   results: null,
   materialPreview: { running: false, jobId: null, points: [], error: null, panelOpen: false, protocol: [...DEFAULT_STRAIN_PROTOCOL], inputMaterial: null },
   activePanel: 'model',
+  openModelGroups: [],
   setActivePanel: (panel) => set({ activePanel: panel }),
   activeRightPanel: 'command',
   setActiveRightPanel: (panel) => set({ activeRightPanel: panel }),
@@ -610,7 +615,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     }
   },
 
-  nativeReady: false,
+  nativeReady: nativeReadyNow(),
   detachNativeRun: () => detachNative?.(),
   runNative: async (options = {}) => {
     const mismatch = engineMismatch(useCompanion.getState().info)
@@ -1020,3 +1025,6 @@ useAppStore.subscribe((s, prev) => {
     resultsView: { ...s.resultsView, runId: null, caseStage: null, step: 0, stepFrac: 0, playing: false },
   })
 })
+
+// Mirrored here, not in a component, so a store re-created by a hot reload still knows its companion.
+useCompanion.subscribe(() => { const nativeReady = nativeReadyNow(); if (useAppStore.getState().nativeReady !== nativeReady) useAppStore.setState({ nativeReady }) })

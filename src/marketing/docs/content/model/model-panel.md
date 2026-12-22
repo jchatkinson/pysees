@@ -5,7 +5,7 @@ order: 14
 keywords: model panel groups entities list
 ---
 
-The Model panel lists entities in collapsible groups with counts. **Expand all** and **Collapse all** are in the header, along with undo and redo. Clicking a row selects the entity and opens its form. Selecting something in the viewport opens its group and scrolls to the row.
+The Model panel lists entities in collapsible groups with counts. A model loads with every group collapsed; selecting an object in the viewport opens its group. **Expand all** and **Collapse all** are in the header, along with undo and redo. Clicking a row selects the entity and opens its form. Selecting something in the viewport opens its group and scrolls to the row.
 
 | Group | Holds |
 |---|---|
