@@ -249,9 +249,9 @@ export const BUILD_TOOLS: AnyTool[] = [
   },
   {
     name: 'draw_areas',
-    description: 'Area objects (3D: slabs, walls, plates) through outlines, meshed into shells when the model runs. section: an ElasticMembranePlateSection id (define one first); meshSize in model length units. Openings: an outline inside an area.',
-    input: S.obj({ areas: S.arr(S.obj({ points: S.arr(POINT_SCHEMA), section: S.int('Section id'), meshSize: S.qty('mesh size'), shell: S.str('quad (default) or tri', ['quad', 'tri']), openings: S.arr(S.arr(POINT_SCHEMA)) }, ['points', 'section', 'meshSize'])) }, ['areas']),
-    run: (a: { areas: { points: unknown[]; section: number; meshSize: unknown; shell?: 'quad' | 'tri'; openings?: unknown[][] }[] }, h) => {
+    description: 'Area objects (3D: slabs, walls, plates) through outlines, meshed into shells when the model runs. section: an ElasticMembranePlateSection id (define one first); meshSize in model length units. Openings: an outline inside an area. diaphragmOnly: a level floor with no shells, a rigid diaphragm over the walls and members it rests on, its mass and self-weight from the section and its loads carried to those walls and members one way along spanAngle, or with twoWay each bit of floor to the nearest one (meshSize is then the length the members are divided to); use it instead of meshing a floor that only ties the building together.',
+    input: S.obj({ areas: S.arr(S.obj({ points: S.arr(POINT_SCHEMA), section: S.int('Section id'), meshSize: S.qty('mesh size'), shell: S.str('quad (default) or tri', ['quad', 'tri']), openings: S.arr(S.arr(POINT_SCHEMA)), diaphragmOnly: S.bool('no shells: rigid diaphragm, mass and loads to its supports only (level areas)'), twoWay: S.bool('diaphragmOnly: two-way load distribution (default one way along spanAngle)'), spanAngle: S.num('diaphragmOnly: span direction, degrees from global X (default 0)'), diaphragm: S.str('diaphragmOnly: diaphragm name; floors of one name at one level share it (default D1)') }, ['points', 'section', 'meshSize'])) }, ['areas']),
+    run: (a: { areas: { points: unknown[]; section: number; meshSize: unknown; shell?: 'quad' | 'tri'; openings?: unknown[][]; diaphragmOnly?: boolean; twoWay?: boolean; spanAngle?: number; diaphragm?: string }[] }, h) => {
       const created: number[] = []
       for (const [i, ar] of a.areas.entries()) {
         const pts = ar.points.map((q, k) => point(h.project(), q, `areas[${i}].points[${k}]`))
@@ -261,6 +261,10 @@ export const BUILD_TOOLS: AnyTool[] = [
         const id = r.output?.[0]
         if (id === undefined) continue
         created.push(id)
+        if (ar.diaphragmOnly) {
+          const rd = h.op('area.update', { id, args: { diaphragmOnly: true, twoWay: ar.twoWay || undefined, spanAngle: (!ar.twoWay && ar.spanAngle) || undefined, diaphragm: ar.diaphragm || undefined } })
+          if (rd.diagnostics?.some((d) => d.severity === 'error')) return { error: `areas[${i}]: ${rd.diagnostics!.map((d) => d.message).join(' ')}` }
+        }
         for (const [k, o] of (ar.openings ?? []).entries()) {
           const ro = h.op('area.opening', { id, points: o.map((q, j) => point(h.project(), q, `areas[${i}].openings[${k}][${j}]`)) })
           if (ro.diagnostics?.some((d) => d.severity === 'error')) return { error: `areas[${i}].openings[${k}]: ${ro.diagnostics!.map((d) => d.message).join(' ')}` }

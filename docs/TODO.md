@@ -2,6 +2,10 @@
 
 ## Results
 - [x] Results tab: Run (F5, cancels while running) and Clear in an Analysis group.
+- [ ] Memory pre-check for browser runs: estimate the run's memory before it starts (mesh size, solver factors, modes kept, copies per stage) against WebAssembly's 4 GB limit, and when the model is too big steer the user to a native run (Results › Run natively, or installing the companion) instead of failing part-way. Found with an ETABS import of 40k mesh nodes and ten response spectrum cases, which stopped with only `RuntimeError: unreachable`; that error should also read as out of memory.
+
+## Docs
+- [ ] Response spectrum analysis page (`src/marketing/docs/content/analysis/`): how to set up and read a spectrum case, and why the spectrum is stored as a time series (a Path series whose "time" axis is the period and whose values are Sa, as OpenSees' `responseSpectrumAnalysis` takes it), what `scale` multiplies (Sa in g × g), and CQC / SRSS results having no sign.
 
 ## Joist floors
 - [x] Angled joists / skewed walls: a wall or beam that crosses the joists at any angle (not within 5° of them) now bears each strip where its centre line crosses it (now Carapace's `JoistFloor`; test T15, trapezoid room). The rowhouse roof at 45° carries every strip.

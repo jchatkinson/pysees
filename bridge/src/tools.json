@@ -698,7 +698,7 @@
  },
  {
   "name": "draw_areas",
-  "description": "Area objects (3D: slabs, walls, plates) through outlines, meshed into shells when the model runs. section: an ElasticMembranePlateSection id (define one first); meshSize in model length units. Openings: an outline inside an area.",
+  "description": "Area objects (3D: slabs, walls, plates) through outlines, meshed into shells when the model runs. section: an ElasticMembranePlateSection id (define one first); meshSize in model length units. Openings: an outline inside an area. diaphragmOnly: a level floor with no shells, a rigid diaphragm over the walls and members it rests on, its mass and self-weight from the section and its loads carried to those walls and members one way along spanAngle, or with twoWay each bit of floor to the nearest one (meshSize is then the length the members are divided to); use it instead of meshing a floor that only ties the building together.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -842,6 +842,22 @@
           ]
          }
         }
+       },
+       "diaphragmOnly": {
+        "type": "boolean",
+        "description": "no shells: rigid diaphragm, mass and loads to its supports only (level areas)"
+       },
+       "twoWay": {
+        "type": "boolean",
+        "description": "diaphragmOnly: two-way load distribution (default one way along spanAngle)"
+       },
+       "spanAngle": {
+        "type": "number",
+        "description": "diaphragmOnly: span direction, degrees from global X (default 0)"
+       },
+       "diaphragm": {
+        "type": "string",
+        "description": "diaphragmOnly: diaphragm name; floors of one name at one level share it (default D1)"
        }
       },
       "required": [

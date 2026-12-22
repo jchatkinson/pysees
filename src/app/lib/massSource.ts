@@ -15,7 +15,8 @@ export interface MassFromLoads { byNode: Map<number, number>; byPattern: Map<num
  * The nodal masses a mass source makes from its patterns' loads (`MassSource`): the downward (−Y in 2D, −Z in 3D) component of each load,
  * × the pattern's factor, over g. Nodal loads go to their node; a member's uniform load (`eleLoad -beamUniform`, its local components
  * turned global by the member's axes) over its deformable length, half to each end; shell pressure by the shell's tributary areas, as
- * the export expands it. Shell self-weight is left out: a shell's density already gives it that mass. Floor and wall loads are not
+ * the export expands it. Shell self-weight is left out: a shell's density already gives it that mass (warned when the source excludes the shells' mass, which
+ * loses it). Floor and wall loads are not
  * counted (warned). A node whose loads net upward gets no mass (warned).
  */
 export function massFromLoads(model: Model, source: MassSource): MassFromLoads {
@@ -41,9 +42,11 @@ export function massFromLoads(model: Model, source: MassSource): MassFromLoads {
       }
       if (c.kind === 'lineLoad' || c.kind === 'diaphragmLoad') { for (const [n, ...v] of resolvedNodal(c)) if (v[up]) add(n, -v[up]); continue }
       if (c.kind !== 'eleLoad') { if (c.kind === 'floorLoad') skipped.add('floor loads'); continue }
-      const kind = eleLoadKind(c.args), tags = Array.isArray(c.args.eleTags) ? c.args.eleTags.map(Number) : []
+      const kind = eleLoadKind(c.args)
+      if (kind === 'pressure') for (const [n, ...v] of resolvedNodal(c)) if (v[up]) add(n, -v[up]) // on "diaphragm and mass only" floors
+      const tags = Array.isArray(c.args.eleTags) ? c.args.eleTags.map(Number) : []
       if (kind === 'wall') { skipped.add('stud-wall loads'); continue }
-      if (kind === 'selfWeight') { skipped.add('shell self-weight (the shells\' density already gives that mass)'); continue }
+      if (kind === 'selfWeight') { if (source.exclude?.includes('shells')) skipped.add('shell self-weight loads (shell mass is switched off in the mass source)'); continue }
       for (const t of tags) {
         const e = model.elements.get(t)
         if (!e) continue

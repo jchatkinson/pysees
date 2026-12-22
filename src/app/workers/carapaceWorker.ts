@@ -90,7 +90,10 @@ async function runOne(runId: string, input: CarapaceInputV1, info: PyseesRunInfo
     // Modes of every modal stage that finished are kept even if a later stage failed or the run was cancelled.
     session.finishStore(status, error ?? undefined)
     ctx.postMessage({ type: 'progress', runId, record: { ...(session.progress() as ProgressRecord), done: status === 'complete' } })
-    const modalStageCount = (session.modalResults() as { stages: unknown[] }).stages.length
+    // Counted from the sequence: `modalResults()` would copy every mode shape out of the engine. The last stage of a run that stopped
+    // early didn't finish.
+    const finished = new Set(status === 'complete' ? stagesRun : stagesRun.slice(0, -1))
+    const modalStageCount = input.sequence.stages.filter((s) => (s.kind === 'modal' || s.kind === 'responseSpectrum') && finished.has(s.id)).length
     if (status === 'cancelled') { ctx.postMessage({ type: 'cancelled', runId }); return }
     const result: CarapaceRunResult = { stagesRun, finalStageId: session.currentStageId(), error, sampleCount: recordedSamples, modalStageCount }
     ctx.postMessage({ type: 'complete', runId, result })

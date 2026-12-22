@@ -49,9 +49,9 @@ Geometry is by **plan point and story**:
 | frame modifiers (`AMOD`… on the section, `PROPMOD*` on the assign) | multiplied into A, I22, I33, J; mass / weight modifiers into the unit weight |
 | `LINE` beams, columns, braces | `ElasticBeamColumn` members, auto-meshed where areas meet them (as drawn members are) |
 | `ANG` | member local axes (`vecxz` from the angle, ETABS' default axes) |
-| `RELEASE` `M2I M3J …` | `releasey` / `releasez` codes; `TI`/`TJ` (torsion), shear and axial releases skipped (warning; a member released for torsion at both ends is unstable in torsion, so one end is kept) |
-| `CARDINALPT`, `OFFSETX/Y/Z…` | rigid end offsets (`-jntOffset`) moving the member's axis |
-| wall / slab shell properties (`ShellThin`, `ShellThick`, `Membrane`) | `ElasticMembranePlateSection` (E, ν, h, ρ); `Membrane` keeps bending at a small fraction with a note, see one-way floors |
+| `RELEASE` `M2I M3J …` | `releasey` / `releasez` codes; `TI`/`TJ` (torsion, at either end): `J` × 1e-6, since such a member carries no torsion; shear and axial releases skipped (warning) |
+| `CARDINALPT`, `OFFSETX/Y/Z…` | rigid end offsets (`-jntOffset`) moving the member's axis, only with `TRANSFORMSTIFF "Yes"`: without it (ETABS' default) they place the drawn section and leave the stiffness node to node, so they are not imported |
+| wall / slab shell properties (`ShellThin`, `ShellThick`, `Membrane`) | `ElasticMembranePlateSection` (E, ν, h, ρ); `Membrane` keeps bending and transverse shear at 1e-6 with a note, see one-way floors, and its floors are meshed `free` |
 | deck properties | slab of the equivalent concrete thickness (slab depth + half the rib depth) with a warning |
 | area modifiers `PROPMODF11` … `PROPMODV23`, `MMOD`, `WMOD` | shell `modifiers` (`f11` … `v23`); mass/weight modifiers on ρ |
 | `PANEL` / `FLOOR` / `AREA` objects | `area` objects (auto-meshed at the `AUTOMESHOPTIONS`/`AUTORECTMESH` wall and floor sizes); an `OPENING` area becomes an opening of the floor it lies in |
@@ -60,7 +60,7 @@ Geometry is by **plan point and story**:
 | load patterns | named Plain patterns; `SELFWEIGHT f` → shell and member self-weight at f·g |
 | `POINTLOAD` (`FORCE`) | nodal loads; ground displacement skipped |
 | `LINELOAD` `UNIFF`/`TRAPF` (`GRAVITY`, global, local) | member uniform / partial loads |
-| `AREALOAD` `UNIFF`, `UNIFLOADSET` | shell pressure; on a one-way floor, **tributary loads** (new, below) |
+| `AREALOAD` `UNIFF`, `UNIFLOADSET` | shell pressure; on a one-way floor, **tributary loads** (new, below); on a two-way membrane floor with a rigid diaphragm, to the nearest walls and beams |
 | `SEISMIC`/`WIND` user loads at a diaphragm | **story loads** at the floor diaphragm's centre of mass (new, below); with `XLOC YLOC`, at that point; code-generated (auto) lateral loads skipped with a warning naming the pattern |
 | `MASSSOURCE` | mass source: from loads (patterns × factors), lateral only, elements included or not |
 | `Linear Static` case | a static load block per case (patterns × factors), named after the case, its loads held; the results and combinations take each case's own change (the model is linear) |
@@ -109,8 +109,12 @@ on the segment (wall mesh nodes along the wall's edge, member piece ends), share
 ride on the child (`args.nodal`), which the compiler, the export (per-node `load` commands, generated) and the mass source read. A
 member between two nodes loses its fixed-end moments this way; members are split at the floor mesh nodes, so the error is small.
 
-The floor itself is imported as a slab with its area loads removed: bending at `1e-3` of its stiffness (an ETABS membrane floor has
-none; a little keeps the mesh stable out of plane) and its membrane stiffness as given. Loads that find no support along a strip are
+The floor itself is imported as a slab with its area loads removed: bending and transverse shear at `1e-6` of their stiffness (an ETABS
+membrane floor has none; a little keeps the mesh stable out of plane) and its membrane stiffness as given. On a rigid diaphragm a membrane floor needs no shells at all: it is imported as "diaphragm and mass only"
+(`args.diaphragmOnly`, `lib/diaphragmFloors.ts`), its pressures kept on the area and shared out when the model runs, one way as above or, without
+`ONEWAYLOADDIST`, each bit of floor to the nearest wall or beam (`twoWayLineLoads`; ETABS' own two-way rule for membranes isn't verified). Any other membrane
+floor is meshed `free`: the
+grid method runs a line from every wall corner across the whole floor, thousands of slivers for shells that only tie nodes in plane. Loads that find no support along a strip are
 reported (count and total).
 
 ## Diagnostics
@@ -123,7 +127,7 @@ unsupported section shapes, releases, auto lateral loads, eccentricities, P-Delt
 
 - `src/app/lib/etabs/parse.ts`: tokenizer and record reader → `E2kModel` (typed tables per section, line numbers).
 - `src/app/lib/etabs/build.ts`: `E2kModel` → project parts (`writes`, levels, gridlines, analysis commands, mass source, combo set).
-- `src/app/lib/etabs/tributary.ts`: one-way load distribution.
+- `src/app/lib/etabs/tributary.ts`: one-way and two-way load distribution.
 - `src/app/lib/floorDiaphragms.ts` (`withFloorDiaphragms`, `withDiaphragmLoads`) and `src/app/lib/lineLoads.ts` (`withLineLoads`) in the
   analysis model; `lineLoad` / `diaphragmLoad` children in the compiler, the export, the mass source and the assignment list.
 - `ImportResult` gains `gridlines`, `levels`, `massSource`, `comboSet`; `project.init` takes them; `ImportScriptDialog` accepts `.e2k`.
@@ -135,11 +139,11 @@ unsupported section shapes, releases, auto lateral loads, eccentricities, P-Delt
 - point `dz`, and line/area stories-below counts on `BRACE` and sloped objects;
 - default local axes of members (ANG = 0) and floors (axis 1, the one-way span);
 - the cardinal point numbering (1–11) as offsets from the centroid;
-- a sample model's base reactions, periods and story shears against ETABS' own results.
+- a sample model's base reactions and story shears against ETABS' own results (periods: see Findings).
 
 ## Open
 
-- The items to verify above, and the period difference below.
+- The items to verify above.
 - Not imported (each with a warning): absolute and range combinations, accidental eccentricity, code spectra, auto lateral loads, P-Delta.
 - Localized meshing in Carapace for large buildings.
 
@@ -150,9 +154,14 @@ unsupported section shapes, releases, auto lateral loads, eccentricities, P-Delt
 - **Seismic weight**: on a mid-rise shear-wall sample with one-way floors, the imported mass source's weight is within 0.5% of ETABS'. All
   the floor load reaches a wall or beam with the span along local axis 1; along axis 2 most of it would be lost, which supports the
   axis-1 assumption.
-- **Periods**: on that sample Carapace's periods are shorter than a reference spreadsheet's (about 0.72× the first mode). The wall
-  stiffness modifiers are applied, and mesh refinement (in-plane locking of the bilinear membrane) explains only a few percent. Open:
-  compare against ETABS' modal table for the same `.e2k`, and the effect of ETABS lumping the walls' mass at the stories.
+- **Periods**: that sample first came out too stiff (first mode 0.495 s against 0.686 s in ETABS). Its walls stop 8 in short of each
+  other, and the floor tied them across the gap as if they were one flanged wall: the membrane slab had kept its full transverse shear (only
+  bending was reduced), and pinned beams kept the torsion ETABS releases and a cardinal point offset ETABS leaves out of the stiffness.
+  With those three fixed: 0.671 s (Y and torsion 0.264 / 0.243 s against 0.247 s for the pair). The rest is wall mesh size: with 24 in
+  instead of ETABS' 48 in the first mode is 0.681 s (`ShellMITC4`'s bilinear membrane is stiffer in plane than ETABS' at one size). The
+  reference values are from a report on the ETABS model, not from a run made for this comparison.
+- **Large runs**: the same sample's ten spectrum cases ran the browser out of memory (40k mesh nodes). Its floors as "diaphragm
+  and mass only" bring 41k elements to under 4k with the same periods, and Carapace now reuses the modes between cases.
 - **Mesh size**: the auto mesh (Carapace `meshAreas`) runs every corner's mesh line across its whole plane, so real buildings grow large
   (one sample: about 750 authored nodes became 204k mesh nodes, 73 s). Not an importer problem; Carapace needs localized meshing (merging
   lines closer than a fraction of the mesh size, or meshing each area on its own boundary points) for ETABS-sized models.

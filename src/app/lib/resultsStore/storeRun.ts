@@ -4,6 +4,7 @@
 // scan the run. Used by the results worker; pure (no DOM, no OPFS), so tests run it in Node.
 import type { JointDisplacementRow, ModalStageResult, RecorderKind, RecorderMetadata, ResultBlock, RunExtents, RunMetadata, StageMetadata } from '@/app/types/resultsStorage'
 import { recorderTagOf } from '@/app/lib/resultsStorage/recorderRows'
+import { withSharedShapes } from '@/app/lib/modal'
 import { StoreReader, type ByteSource, type StageSummary } from './reader'
 
 /** What PySees writes next to a store (`pysees.json`): its run metadata and how its row is laid out. */
@@ -222,7 +223,7 @@ export class StoreRun {
 
   async modal(): Promise<{ nodeTags: number[]; stages: ModalStageResult[] }> {
     const modal = (await this.reader.modal()) as { stages: ModalStageResult[] } | null
-    return { nodeTags: this.info.run.nodeTags ?? [], stages: modal?.stages ?? [] }
+    return { nodeTags: this.info.run.nodeTags ?? [], stages: withSharedShapes(modal?.stages ?? []) }
   }
 
   /** One row per (recorder of `kind`, recorded sample): the results data table. Scales with recorders × samples. */

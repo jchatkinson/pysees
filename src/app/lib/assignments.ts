@@ -109,8 +109,8 @@ export function assignmentsOf(model: Model, target: Target): AssignmentRow[] {
     || (c.kind === 'lineLoad' && lineLoadOn(c.args, e, model.nodes)) || (c.kind === 'diaphragmLoad' && !!floorDiaphragmOf(e.args) && e.nodes.includes(Number(c.args.nodeTag))), elementLoadParts)
   const diaphragm = floorDiaphragmOf(e.args)
   if (diaphragm) {
-    const args = Object.fromEntries(Object.entries(e.args).filter(([k]) => k !== 'diaphragm' && k !== 'diaphragmNodes'))
-    rows.push({ kind: 'constraint', label: 'Rigid diaphragm', parts: [diaphragm], remove: { id: 'entity.write', params: { writes: [{ kind: 'element', entity: { ...e, args } }], label: 'Remove floor diaphragm' } } })
+    const args = Object.fromEntries(Object.entries(e.args).filter(([k]) => !['diaphragm', 'diaphragmNodes', 'diaphragmOnly', 'twoWay', 'spanAngle'].includes(k)))
+    rows.push({ kind: 'constraint', label: 'Rigid diaphragm', parts: [diaphragm, ...(e.args.diaphragmOnly === true ? ['· no shells'] : [])], remove: { id: 'entity.write', params: { writes: [{ kind: 'element', entity: { ...e, args } }], label: 'Remove floor diaphragm' } } })
   }
   const soil = soilOf(e)
   if (soil) {

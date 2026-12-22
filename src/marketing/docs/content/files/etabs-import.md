@@ -31,7 +31,7 @@ Wall areas are labelled with their pier and spandrel names.
 
 ## How floors carry load
 
-- **Two-way floors** keep their area loads as pressure on the slab.
+- **Two-way floors** keep their area loads as pressure on the slab. A membrane floor on a rigid diaphragm has no slab: each part of it loads the nearest wall or beam.
 - **One-way floors** (one-way load distribution in ETABS) send each area load along the span to the nearest wall or beam on either side, as line loads. If part of a floor finds no support along the span, the preview gives the share of load lost.
 - **Semi-rigid diaphragms** get no constraint: the floor's own stiffness carries the load.
 
@@ -39,7 +39,10 @@ Select a floor, wall or beam to see its diaphragm and loads under **Assignments*
 
 ## Approximations
 
-- Membrane floors keep 1/1000 of their bending stiffness, so the mesh stays stable.
+- Membrane floors on a rigid diaphragm become "diaphragm and mass only" areas: no shells, and their loads and self-weight go to the walls and beams, along the span or to the nearest one.
+- Other membrane floors keep a millionth of their bending and transverse shear stiffness, so the mesh stays stable.
+- Members released for torsion at either end keep a millionth of their torsional stiffness.
+- Cardinal points and joint offsets of frames count only where ETABS transforms the frame's stiffness for them.
 - Decks become a slab of the concrete above the deck plus half the rib depth.
 - Curved edges are imported straight.
 - Ritz modal cases become eigen analyses.
@@ -52,10 +55,10 @@ Select a floor, wall or beam to see its diaphragm and loads under **Assignments*
 - Accidental eccentricity, and spectrum cases loaded in more than one direction.
 - P-Delta, nonlinear, staged construction and time-history cases.
 - Absolute Add and Range Add combinations.
-- Point springs, rigid end zones, edge releases, torsion, axial and shear releases, and cylindrical grids.
+- Point springs, rigid end zones, edge releases, axial and shear releases, and cylindrical grids.
 
 ## Check the model
 
-Some ETABS conventions are still being verified, among them default local axes, cardinal points and the span direction of one-way floors. In one comparison the first period came out shorter than the reference value, and the cause isn't known yet. Compare total weight, base reactions and periods with ETABS before you rely on the results.
+Some ETABS conventions are still being verified, among them default local axes, cardinal points and the span direction of one-way floors. At the same mesh size PySees' walls are a little stiffer in plane than ETABS', so periods can come out a few percent shorter; a smaller mesh size on the walls closes most of the gap. Compare total weight, base reactions and periods with ETABS before you rely on the results.
 
 A large building can mesh to hundreds of thousands of nodes. For those, use a larger mesh size on the areas or [run natively](/docs/analysis/native-runs).

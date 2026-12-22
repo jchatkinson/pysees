@@ -15,6 +15,15 @@ export function modeTimingText(mode: Mode, digits = 4): string {
   return `T = ${sig(modePeriod(mode.frequency), digits)} s (f = ${sig(modeFrequencyHz(mode.frequency), digits)} Hz)`
 }
 
+/** Carapace reports the shapes of modes several stages share (a spectrum case per direction) once: a stage with `shapesFrom` takes them
+ * from the stage with that `stageIndex`. Fills them in, sharing the arrays. */
+export function withSharedShapes(stages: (ModalStageResult & { shapesFrom?: number })[]): ModalStageResult[] {
+  return stages.map((s) => {
+    const from = s.shapesFrom === undefined ? undefined : stages.find((x) => x.stageIndex === s.shapesFrom)
+    return from ? { ...s, modes: s.modes.map((m, i) => ({ ...m, shape: from.modes[i]?.shape ?? m.shape })) } : s
+  })
+}
+
 /** Tag -> row of the node-major shape. */
 export function nodeRows(nodeTags: number[]): Map<number, number> {
   return new Map(nodeTags.map((tag, row) => [tag, row]))

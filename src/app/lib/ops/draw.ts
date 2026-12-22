@@ -1,14 +1,14 @@
 import type { LoadAssignment, Model } from '@/app/types/model'
 import type { LevelEntity } from '@/app/types/levels'
 import type { WallLayoutSpec } from '@/app/carapace/wasm/carapace_wasm'
-import { DrawBatch, storyMap, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
+import { mergeTolerance, DrawBatch, storyMap, transfTypeFor, type P3 } from '@/app/lib/editor/draw'
 import { templateKey, templateOf, type DrawTemplate } from '@/app/lib/editor/properties'
 import { meshQuad } from '@/app/lib/editor/snap'
 import { drawStudWall, rebuildStudWall, studWallLayoutProblems, studWallFrame, type StudWallTemplate } from '@/app/lib/studWalls'
 import { isFloorAreaLoad, type FloorAreaLoadArgs, type JoistFloorArgs } from '@/app/lib/floors'
 import type { WallFraming } from '@/app/lib/lumber'
 import { op } from './edit'
-import { areaArgs, areaLoops, isArea, openingProblem, type AreaArgs, type AreaTemplate } from '@/app/lib/areas'
+import { areaArgs, areaLoops, isArea, levelPolygon, openingProblem, type AreaArgs, type AreaTemplate } from '@/app/lib/areas'
 import { error, plural, type EntityRef, type OpResult } from './types'
 
 /** Draw on plan level `from` and repeat on each of `to` (the "all stories" option), points mapped level to level by `storyMap`. */
@@ -126,7 +126,7 @@ export const drawArea = op<{ template: AreaTemplate; points: P3[]; story?: Story
 
 const areaOk = (m: Model, id: number) => (isArea(m.elements.get(id)?.eleType ?? '') ? [] : [error(`No area ${id}.`, 'id')])
 
-/** An area's properties: section, mesh size and angle, shell type, label (its outline and openings stay), and with `pressures` its
+/** An area's properties: section, mesh size and angle, shell type, "diaphragm and mass only" with its span, label (its outline and openings stay), and with `pressures` its
  * pressure per pattern (a `Shell pressure` load on the area alone; a pattern left out, or 0, has none). */
 export const areaUpdate = op<{ id: number; args: Partial<Omit<AreaArgs, 'openings'>>; pressures?: Record<number, number | undefined> }>({
   id: 'area.update', label: 'Edit area', tip: "An area object's section and mesh", history: 'snapshot', internal: true,
@@ -134,7 +134,8 @@ export const areaUpdate = op<{ id: number; args: Partial<Omit<AreaArgs, 'opening
     const errs = areaOk(c.project.model, p.id)
     if (errs.length) return errs
     const next = { ...areaArgs(c.project.model.elements.get(p.id)!.args), ...p.args }
-    return [...(next.meshSize > 0 ? [] : [error('Give a mesh size.', 'args')]), ...plateOk(c.project.model, next.secTag)]
+    return [...(next.meshSize > 0 ? [] : [error('Give a mesh size.', 'args')]), ...plateOk(c.project.model, next.secTag),
+      ...(next.diaphragmOnly && !levelPolygon(c.project.model, c.project.model.elements.get(p.id)!, mergeTolerance(c.project.model) * 10) ? [error('Only a level area can be "diaphragm and mass only".', 'args')] : [])]
   },
   apply: ({ project: { model } }, p) => {
     const e = model.elements.get(p.id)!

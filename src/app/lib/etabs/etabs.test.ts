@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { tokenize, parseE2k, isE2k } from '@/app/lib/etabs/parse'
 import { frameAxes } from '@/app/lib/etabs/build'
 import { importE2k } from '@/app/lib/etabs'
-import { tributaryLineLoads, lineLoadIntegral } from '@/app/lib/etabs/tributary'
+import { tributaryLineLoads, twoWayLineLoads, lineLoadIntegral } from '@/app/lib/etabs/tributary'
 import { initProject } from '@/app/lib/ops/project'
 import { canImport, initParamsOf, readImportFiles } from '@/app/lib/project/open'
 import { executeOp } from '@/app/lib/ops/registry'
@@ -28,7 +28,7 @@ import type { Model } from '@/app/types/model'
  * static and response spectrum cases, a linear combination and an envelope. `oneWay` makes the floor one-way: walls on lines A and B
  * (along Y) instead, which the span (X) reaches.
  */
-function fixture(opts: { oneWay?: boolean } = {}) {
+function fixture(opts: { oneWay?: boolean; membrane?: boolean; transform?: boolean; semiRigid?: boolean } = {}) {
   const walls = opts.oneWay ? [['W1', '1', '4'], ['W2', '2', '3']] : [['W1', '1', '2'], ['W2', '4', '3']]
   return `$ File fixture.e2k saved 2026-12-21
 $ PROGRAM INFORMATION
@@ -47,7 +47,7 @@ $ GRIDS
   GRID "G1"  LABEL "1"  DIR "Y"  COORD 0 VISIBLE "Yes"  BUBBLELOC "Start"
   GRID "G1"  LABEL "2"  DIR "Y"  COORD 240 VISIBLE "Yes"  BUBBLELOC "Start"
 $ DIAPHRAGM NAMES
-  DIAPHRAGM "D1"    TYPE RIGID
+  DIAPHRAGM "D1"    TYPE ${opts.semiRigid ? 'SEMIRIGID' : 'RIGID'}
 $ MATERIAL PROPERTIES
   MATERIAL  "C30"    TYPE "Concrete"    WEIGHTPERVOLUME 8.68e-05
   MATERIAL  "C30"    SYMTYPE "Isotropic"  E 4000  U 0.2  A 5.5E-06
@@ -55,7 +55,7 @@ $ MATERIAL PROPERTIES
 $ FRAME SECTIONS
   FRAMESECTION  "B12x24"  MATERIAL "C30"  SHAPE "Concrete Rectangular"  D 24 B 12
 $ SLAB PROPERTIES
-  SHELLPROP  "Slab8"  PROPTYPE  "Slab"  MATERIAL "C30"  MODELINGTYPE "ShellThin"  SLABTYPE "Slab"  SLABTHICKNESS 8${opts.oneWay ? ' ONEWAYLOADDIST "Yes"' : ''}
+  SHELLPROP  "Slab8"  PROPTYPE  "Slab"  MATERIAL "C30"  MODELINGTYPE "${opts.membrane ? 'Membrane' : 'ShellThin'}"  SLABTYPE "Slab"  SLABTHICKNESS 8${opts.oneWay ? ' ONEWAYLOADDIST "Yes"' : ''}
 $ WALL PROPERTIES
   SHELLPROP  "Wall ""10"""  PROPTYPE  "Wall"  MATERIAL "C30"  MODELINGTYPE "ShellThin"  WALLTHICKNESS 10
 $ POINT COORDINATES
@@ -71,7 +71,7 @@ ${walls.map(([n, a, b]) => `  AREA "${n}"  PANEL  4  "${a}"  "${b}"  "${b}"  "${
 $ POINT ASSIGNS
 ${['1', '2', '3', '4'].map((p) => `  POINTASSIGN  "${p}"  "Base"  RESTRAINT "UX UY UZ RX RY RZ"`).join('\n')}
 $ LINE ASSIGNS
-${['Story2', 'Story1'].map((s) => `  LINEASSIGN  "B1"  "${s}"  SECTION "B12x24"  RELEASE "TI M3I M3J"CARDINALPT 8  MAXSTASPC 24 AUTOMESH "YES"`).join('\n')}
+${['Story2', 'Story1'].map((s) => `  LINEASSIGN  "B1"  "${s}"  SECTION "B12x24"  RELEASE "TI M3I M3J"CARDINALPT 8  ${opts.transform ? 'TRANSFORMSTIFF "Yes"  ' : ''}MAXSTASPC 24 AUTOMESH "YES"`).join('\n')}
 $ AREA ASSIGNS
 ${['Story2', 'Story1'].flatMap((s) => [
   ...walls.map(([n]) => `  AREAASSIGN  "${n}"  "${s}"  SECTION "Wall ""10"""  PROPMODF11 0.5 PROPMODF22 0.5 PIER  "P${n}"  OBJMESHTYPE "AUTOMESH"  ADDRESTRAINT "Yes"`),
@@ -178,14 +178,30 @@ describe('e2k import', () => {
     // Walls on the base: the bottom edge is supported along its length; the shell modifiers ride on the section.
     expect(walls.filter((w) => Math.min(...zOf(m, w.nodes)) === 0).every((w) => (w.args.edgeSupports as unknown[])?.length === 1)).toBe(true)
     expect(m.sections.get(Number(walls[0].args.secTag))?.args).toMatchObject({ eMod: 4000, nu: 0.2, h: 10, modifiers: { f11: 0.5, f22: 0.5 } })
-    // The beam: pinned about local 3 (its strong axis, OpenSees z), its axis 12 in below the floor (cardinal point 8, top centre).
+    // The beam: pinned about local 3 (its strong axis, OpenSees z), node to node (its cardinal point only places the drawn section), and
+    // released for torsion at one end, so it carries none.
     const beams = [...m.elements.values()].filter((e) => e.eleType === 'ElasticBeamColumn')
     expect(beams).toHaveLength(2)
     expect(beams[0].args).toMatchObject({ A: 288, Iz: (12 * 24 ** 3) / 12, Iy: (24 * 12 ** 3) / 12, releasez: 3 })
     expect(beams[0].args.releasey).toBeUndefined()
-    expect(m.geomTransfs.get(Number(beams[0].args.transfTag))?.args).toMatchObject({ dI: [0, 0, -12], dJ: [0, 0, -12] })
-    expect(r.diagnostics.some((d) => /releases other than moments \(TI\)/.test(d.message))).toBe(true)
+    expect(m.geomTransfs.get(Number(beams[0].args.transfTag))?.args).not.toHaveProperty('dI')
+    expect(Number(beams[0].args.J)).toBeLessThan(0.1)
+    expect(r.diagnostics.some((d) => /releases other than moments/.test(d.message))).toBe(false)
     expect([...m.fixes.values()]).toHaveLength(4)
+  })
+
+  it('offsets a member by its cardinal point only when ETABS transforms its stiffness for it', () => {
+    const { p } = project(fixture({ transform: true }))
+    const beam = [...p.model.elements.values()].find((e) => e.eleType === 'ElasticBeamColumn')!
+    // Cardinal point 8 (top centre): the axis 12 in below the floor.
+    expect(p.model.geomTransfs.get(Number(beam.args.transfTag))?.args).toMatchObject({ dI: [0, 0, -12], dJ: [0, 0, -12] })
+  })
+
+  it('gives a membrane floor no stiffness out of plane, transverse shear included, and a free mesh', () => {
+    const { p } = project(fixture({ membrane: true, semiRigid: true }))
+    const floor = [...p.model.elements.values()].find((e) => e.args.label === 'F1')!
+    expect(floor.args.meshMethod).toBe('free')
+    expect(p.model.sections.get(Number(floor.args.secTag))?.args.modifiers).toEqual({ m11: 1e-6, m22: 1e-6, m12: 1e-6, v13: 1e-6, v23: 1e-6 })
   })
 
   it('imports loads, the mass source, the cases and the combinations', () => {
@@ -251,6 +267,36 @@ describe('e2k import', () => {
     expect(exportScript(p.model, p.analysis, 'py')).toMatch(/ops\.load\(/)
   })
 
+  it('imports a one-way membrane floor on a rigid diaphragm as "diaphragm and mass only", its load and self-weight still carried', () => {
+    const { r, p } = project(fixture({ membrane: true, oneWay: true })), { p: slab } = project(fixture({ oneWay: true }))
+    const floors = [...p.model.elements.values()].filter((e) => e.args.diaphragm)
+    expect(floors).toHaveLength(2)
+    expect(floors.every((e) => e.args.diaphragmOnly === true)).toBe(true)
+    expect(r.diagnostics.some((d) => /diaphragm and mass only/.test(d.message))).toBe(true)
+    const a = withAnalysisModel(p.model), b = withAnalysisModel(slab.model).model
+    expect(a.problems.filter((x) => x.severity === 'error')).toEqual([])
+    const live = [...a.model.patterns.values()].find((x) => x.name === 'Live')!.children.flatMap((c) => c.args.nodal as number[][])
+    close(live.reduce((s, q) => s + q[3], 0), -0.0005 * 240 * 240 * 2, 1e-9)
+    // Each story's mass is the meshed floor's.
+    const mass = (m: Model) => [...m.masses.values()].reduce((s, x) => s + x.values[0], 0)
+    close(mass(a.model), mass(b), 1e-6)
+    expect(a.model.elements.size).toBeLessThan(b.elements.size)
+  })
+
+  it('imports a two-way membrane floor on a rigid diaphragm with its loads going to the nearest walls and beams', () => {
+    const { p } = project(fixture({ membrane: true }))
+    const floors = [...p.model.elements.values()].filter((e) => e.args.diaphragm)
+    expect(floors.map((e) => [e.args.diaphragmOnly, e.args.twoWay])).toEqual([[true, true], [true, true]])
+    const a = withAnalysisModel(p.model)
+    expect(a.problems.filter((x) => x.severity === 'error')).toEqual([])
+    const live = [...a.model.patterns.values()].find((x) => x.name === 'Live')!.children.flatMap((c) => c.args.nodal as number[][])
+    close(live.reduce((s, q) => s + q[3], 0), -0.0005 * 240 * 240 * 2, 1e-9)
+    // Walls on y = 0 and 240, a beam on x = 240: the beam's 45° triangle is a quarter of each floor.
+    const beam = live.filter((q) => { const c = a.model.nodes.get(q[0])!.coords; return c[0] === 240 && c[1] > 0 && c[1] < 240 }).reduce((s, q) => s + q[3], 0)
+    expect(beam / (-0.0005 * 240 * 240 * 2)).toBeGreaterThan(0.2)
+    expect(beam / (-0.0005 * 240 * 240 * 2)).toBeLessThanOrEqual(0.25)
+  })
+
   it('keeps line and story loads through save and open', () => {
     const { p } = project(fixture({ oneWay: true }))
     const doc = captureProject({
@@ -277,8 +323,8 @@ describe('File › Import with an .e2k', () => {
     return { ...empty.project, ...r.project } as typeof empty.project
   }
 
-  it.each([['two-way', false], ['one-way', true]])('reads the file, builds the project and runs it in equilibrium (%s floors)', async (_, oneWay) => {
-    const p = await importFile(fixture({ oneWay }))
+  it.each([['two-way', false, false], ['one-way', true, false], ['one-way membrane', true, true]])('reads the file, builds the project and runs it in equilibrium (%s floors)', async (_, oneWay, membrane) => {
+    const p = await importFile(fixture({ oneWay, membrane }))
     const run = runCarapace(p.model, p.analysis)
     expect(run.error).toBeNull()
     const base = new Set([...withAnalysisModel(p.model).model.nodes.values()].filter((n) => n.coords[2] === 0).map((n) => n.id))
@@ -353,6 +399,47 @@ describe('one-way distribution', () => {
     const w: [number, number][] = [[0, 2], [4, 2], [4, 1], [6, 1]]
     close(lineLoadIntegral(w, -Infinity, Infinity), 10)
     close(lineLoadIntegral(w, 0, 4, (s) => s / 4), 4)
+  })
+})
+
+describe('two-way distribution', () => {
+  type P3 = [number, number, number]
+  const seg = (x0: number, y0: number, x1: number, y1: number): { a: P3; b: P3 } => ({ a: [x0, y0, 0], b: [x1, y1, 0] })
+  const box = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as [number, number][]
+  const sides = [seg(0, 0, 10, 0), seg(10, 0, 10, 4), seg(0, 4, 10, 4), seg(0, 0, 0, 4)]
+  const sum = (w: [number, number][] | undefined) => (w ? lineLoadIntegral(w, -Infinity, Infinity) : 0)
+  const on = (r: ReturnType<typeof twoWayLineLoads>, g: { a: P3; b: P3 }) => r.segments.find((s) => s.a === g.a && s.b === g.b)?.w
+
+  it('gives a rectangular bay its triangles and trapezoids', () => {
+    const r = twoWayLineLoads({ outline: box(0, 0, 10, 4), openings: [], z: 0 }, sides, 0)
+    expect(r.lost).toBe(0)
+    close(r.total, 40); close(r.segments.reduce((s, x) => s + sum(x.w), 0), 40)
+    // Short side: a triangle of height 2 (area 4). Long side: a trapezoid of height 2 (area 20 − 4 = 16).
+    expect([sum(on(r, sides[0])), sum(on(r, sides[1])), sum(on(r, sides[2])), sum(on(r, sides[3]))]).toEqual([16, 4, 16, 4].map((v) => expect.closeTo(v, 6)))
+    const between = (w: [number, number][], a: number, b: number) => lineLoadIntegral(w, a, b) / (b - a)
+    expect(between(on(r, sides[0])!, 4, 6)).toBeCloseTo(2, 2)
+    expect(between(on(r, sides[0])!, 0, 1)).toBeCloseTo(0.5, 1)
+    expect(between(on(r, sides[1])!, 1.5, 2.5)).toBeCloseTo(1.75, 1)
+  })
+
+  it('takes an opening out, and goes round it to a support that can be reached', () => {
+    // An opening across most of the floor just above the lower beam: the strip above it can't reach that beam straight down.
+    const hole = box(1, 0.5, 9, 1), r = twoWayLineLoads({ outline: box(0, 0, 10, 4), openings: [hole], z: 0 }, [sides[0], sides[2]], 0)
+    close(r.total, 36); expect(r.lost).toBe(0)
+    close(r.segments.reduce((s, x) => s + sum(x.w), 0), 36)
+    expect(lineLoadIntegral(on(r, sides[0])!, 3, 7) / 4).toBeCloseTo(0.5, 6) // only the strip below the opening
+    expect(lineLoadIntegral(on(r, sides[2])!, 3, 7) / 4).toBeCloseTo(3, 6)
+  })
+
+  it('counts supports only where they lie on the floor, skew ones too, and one of two at one place', () => {
+    const outside = seg(-5, 5, 15, 5), long = seg(-5, 0, 15, 0), r = twoWayLineLoads({ outline: box(0, 0, 10, 4), openings: [], z: 0 }, [outside, long, seg(0, 0, 10, 0)], 0)
+    expect(r.segments).toHaveLength(1)
+    close(sum(on(r, long)), 40)
+    expect(lineLoadIntegral(on(r, long)!, -Infinity, 5)).toBe(0) // nothing before the floor starts, 5 along it
+    const skew = twoWayLineLoads({ outline: box(0, 0, 4, 4), openings: [], z: 0 }, [seg(0, 0, 4, 4)], 0)
+    close(sum(skew.segments[0].w), 16)
+    close(lineLoadIntegral(skew.segments[0].w, 0, Math.SQRT2 * 2), 8, 1e-2)
+    expect(twoWayLineLoads({ outline: box(0, 0, 4, 4), openings: [], z: 0 }, [outside], 0).lost).toBeCloseTo(16, 9)
   })
 })
 

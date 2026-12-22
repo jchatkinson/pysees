@@ -58,7 +58,7 @@ describe('mass source', () => {
     expect(massFromLoads(m, src([[1, 1]])).total).toBeCloseTo(1.2 * 5 / 10)
   })
 
-  it('takes shell pressure by tributary area and leaves shell self-weight and floor loads out, with warnings', () => {
+  it('takes shell pressure by tributary area and leaves shell self-weight out, with a warning only when the shells\' own mass is excluded', () => {
     const b = new DrawBatch({ ...emptyModel(), config: { ndm: 3, ndf: 6 } })
     const xyz: [number, number, number][] = [[0, 0, 3], [2, 0, 3], [2, 3, 3], [0, 3, 3]]
     let m = applyModelWrites(b.model, [
@@ -71,7 +71,8 @@ describe('mass source', () => {
     const r = massFromLoads(m, src([[1, 1]]))
     expect(r.total).toBeCloseTo(3 * 6 / 10)
     expect([...r.byNode.values()].every((v) => Math.abs(v - 0.45) < 1e-12)).toBe(true)
-    expect(r.problems.map((x) => x.message)).toEqual([expect.stringMatching(/shell self-weight/)])
+    expect(r.problems).toEqual([]) // the section's rho gives that mass
+    expect(massFromLoads(m, { ...src([[1, 1]]), exclude: ['shells'] }).problems.map((x) => x.message)).toEqual([expect.stringMatching(/shell self-weight loads/)])
   })
 
   it('warns about an upward net load and a missing pattern, and rejects a bad g', () => {

@@ -1,7 +1,8 @@
 import type { ElementEntity, LoadAssignment, Model, NodeEntity, PatternEntity } from '@/app/types/model'
 import { mergeTolerance } from '@/app/lib/editor/draw'
 import { isShell } from '@/app/lib/commands/tables'
-import { AREA_ONLY_KEYS, areaArgs, areaLoops, areaPolygon, isArea, triElementOf, v3 } from '@/app/lib/areas'
+import { AREA_ONLY_KEYS, areaArgs, areaLoops, areaPolygon, isArea, isDiaphragmOnly, triElementOf, v3 } from '@/app/lib/areas'
+import { floorMemberLengths } from '@/app/lib/diaphragmFloors'
 import { pieceArgs } from '@/app/lib/memberEnds'
 import { carapaceWasmSync } from '@/app/lib/carapace/wasm'
 import type { AreaMeshInput, Problem } from '@/app/carapace/wasm/carapace_wasm.js'
@@ -63,8 +64,9 @@ export function withAutoMesh(model: Model): AutoMesh {
 function autoMesh(model: Model): AutoMesh {
   const all = [...model.elements.values()], ndm = model.config?.ndm ?? 3
   const has = (e: ElementEntity) => e.nodes.every((n) => model.nodes.has(n))
-  const areaEls = all.filter((e) => isArea(e.eleType)).sort((a, b) => a.id - b.id)
-  if (!areaEls.length && !all.some((e) => isMember(e) && frameMesh(e))) return { model, problems: [], pieces: new Map() }
+  const plain = all.filter(isDiaphragmOnly), byFloor = plain.length ? floorMemberLengths(model) : new Map<number, number>()
+  const areaEls = all.filter((e) => isArea(e.eleType) && !isDiaphragmOnly(e)).sort((a, b) => a.id - b.id)
+  if (!areaEls.length && !plain.length && !all.some((e) => isMember(e) && frameMesh(e))) return { model, problems: [], pieces: new Map() }
   const nodeIds = [...model.nodes.keys()], nodeIdx = new Map(nodeIds.map((id, i) => [id, i]))
   const members = all.filter((e) => isMember(e) && has(e)).sort((a, b) => a.id - b.id)
   const shells = all.filter((e) => isShell(e.eleType) && has(e))
@@ -81,7 +83,7 @@ function autoMesh(model: Model): AutoMesh {
   }
   const input: AreaMeshInput = {
     points: nodeIds.map((id) => v3(model.nodes.get(id)!.coords)),
-    members: members.map((e) => { const m = frameMesh(e); return { i: nodeIdx.get(e.nodes[0])!, j: nodeIdx.get(e.nodes[1])!, split: m ? { atIntersections: !!m.atIntersections, maxLength: Number(m.maxLength) || 0 } : undefined } }),
+    members: members.map((e) => { const m = frameMesh(e), l = byFloor.get(e.id); return { i: nodeIdx.get(e.nodes[0])!, j: nodeIdx.get(e.nodes[1])!, split: m || l ? { atIntersections: !!m?.atIntersections, maxLength: l ?? (Number(m?.maxLength) || 0) } : undefined } }),
     areas: passed.map((e) => {
       const a = areaArgs(e.args), [outline, ...openings] = areaLoops(e).map((l) => l.map((n) => nodeIdx.get(n)!))
       return { outline, openings, size: Number(a.meshSize) || 0, shape: a.shellType ?? 'quad', angle: a.meshAngle ?? 0, method: a.meshMethod ?? 'grid' }
@@ -128,7 +130,8 @@ function autoMesh(model: Model): AutoMesh {
     areaPieces.set(e.id, divide(e, s.chain, meshOwner(e)))
   }
   // An area that could not be meshed is left out of the analysis model (its error stops a run).
-  for (const e of areaEls) if (!areaPieces.has(e.id)) elements.delete(e.id)
+  // A "diaphragm and mass only" floor has no shells (`withDiaphragmFloors`).
+  for (const e of [...areaEls, ...plain]) if (!areaPieces.has(e.id)) elements.delete(e.id)
 
   const problems: MeshProblem[] = ndm === 3 ? [] : areaEls.length ? [{ severity: 'error', message: 'Area objects need a 3D model.' }] : []
   const later: MeshProblem[] = []

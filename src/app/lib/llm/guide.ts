@@ -50,7 +50,9 @@ describe_model's nodalLoadTotal counts nodal loads only; after a static run, rea
 ElasticMembranePlateSection id and meshSize. Only the outline's corners are model nodes, so assign support on an area fixes just those:
 for a wall base or a slab edge use assign edgeSupport with from–to along the edge (every mesh node on it is fixed when the model runs).
 Members meeting an area are split where they cross its mesh. Shell results are resultants per unit length in the shells' local axes
-(Nx, Ny, Nxy, Mx, My, Mxy, Qx, Qy); member_forces on an area gives the largest of each over its mesh; screenshot result contour draws them.`,
+(Nx, Ny, Nxy, Mx, My, Mxy, Qx, Qy); member_forces on an area gives the largest of each over its mesh; screenshot result contour draws them.
+A floor that only ties the building together needs no shells: draw_areas with diaphragmOnly makes it a rigid diaphragm with mass, its pressure
+and self-weight carried to the walls and members at its level, one way along spanAngle or with twoWay each bit to the nearest (far fewer elements, no slab results).`,
   wood: `Light-frame wood (Carapace only; the OpenSees export approximates it): draw_walls (stud walls along plan lines, each under a level, with
 a wall type: lumber, stud spacing, sheathing Ga, hold-downs), edit_wall (openings), draw_floors (joist floors bearing on the walls and
 beams under them), floor_load (force per area on a joist floor, downward positive), assign

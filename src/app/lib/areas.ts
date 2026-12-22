@@ -19,7 +19,11 @@ export const triElementOf = (a: { triElement?: TriElement }): TriElement => a.tr
 /** `edgeSupports`: outline edge k (outline node k to the next) fixed in `dofs` (1-based) at every mesh node along it, applied when the area
  * is meshed (the corners alone are model nodes). */
 export interface EdgeSupport { edge: number; dofs: number[] }
-export interface AreaArgs { secTag: number; meshSize: number; shellType?: 'quad' | 'tri'; meshAngle?: number; meshMethod?: MeshMethod; triElement?: TriElement; openings?: number[]; label?: string; edgeSupports?: EdgeSupport[] }
+/** `diaphragmOnly`: a level floor with no shells (ETABS' "for diaphragm and mass only"): a rigid diaphragm over what it rests on, its loads
+ * carried to the walls and members one way along `spanAngle` (degrees from global X in plan), or with `twoWay` each bit to the nearest one
+ * (`lib/diaphragmFloors.ts`); `meshSize` is then
+ * the length those members are divided to. `diaphragm` names the rigid diaphragm; floors of one name at one level share it. */
+export interface AreaArgs { secTag: number; meshSize: number; shellType?: 'quad' | 'tri'; meshAngle?: number; meshMethod?: MeshMethod; triElement?: TriElement; openings?: number[]; label?: string; edgeSupports?: EdgeSupport[]; diaphragmOnly?: boolean; twoWay?: boolean; spanAngle?: number; diaphragm?: string }
 
 /** What the area tool draws. */
 export interface AreaTemplate { secTag: number; meshSize: number; shellType: 'quad' | 'tri' }
@@ -28,9 +32,10 @@ export type V3 = [number, number, number]
 export type P2 = [number, number]
 
 export const isArea = (eleType: string) => eleType === 'area'
+export const isDiaphragmOnly = (e: Pick<ElementEntity, 'eleType' | 'args'>) => isArea(e.eleType) && e.args.diaphragmOnly === true
 export const areaArgs = (args: Record<string, unknown>) => args as unknown as AreaArgs
 /** The keys an `area` keeps for itself; the rest of its args (a spring property, ...) go to every shell meshed from it. */
-export const AREA_ONLY_KEYS = ['meshSize', 'shellType', 'meshAngle', 'meshMethod', 'triElement', 'openings', 'label', 'edgeSupports'] as const
+export const AREA_ONLY_KEYS = ['meshSize', 'shellType', 'meshAngle', 'meshMethod', 'triElement', 'openings', 'label', 'edgeSupports', 'diaphragmOnly', 'twoWay', 'spanAngle'] as const
 
 export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 export const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -92,6 +97,17 @@ export function areaPolygon(model: Pick<Model, 'nodes'>, e: ElementEntity): { ou
   const [outline, ...holes] = areaLoops(e).map((l) => l.map(at))
   if (outline.length < 3 || outline.some((c) => !c) || holes.some((h) => h.some((c) => !c))) return null
   return { outline: outline.map((c) => v3(c!)), openings: holes.map((loop) => loop.map((c) => v3(c!))) }
+}
+
+/** A level area in plan, with its elevation and which way its outline's normal points (1 up, -1 down). */
+export interface LevelPolygon { outline: P2[]; openings: P2[][]; z: number; normal: 1 | -1 }
+
+/** A level area's plan polygon, or null when it isn't level, has no area or misses a node. */
+export function levelPolygon(model: Pick<Model, 'nodes'>, e: ElementEntity, tol: number): LevelPolygon | null {
+  const p = areaPolygon(model, e)
+  if (!p || p.outline.some((c) => Math.abs(c[2] - p.outline[0][2]) > tol)) return null
+  const n = newell(p.outline)[2], flat = (l: V3[]) => l.map((c): P2 => [c[0], c[1]])
+  return n ? { outline: flat(p.outline), openings: p.openings.map(flat), z: p.outline[0][2], normal: n > 0 ? 1 : -1 } : null
 }
 
 /** The polygon's area (outline less openings). */

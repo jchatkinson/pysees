@@ -1,6 +1,6 @@
 import type { ElementEntity, Model, PatternEntity } from '@/app/types/model'
 import { isShell } from '@/app/lib/commands/tables'
-import { canonicalNormal, cross, dot, isArea, len, newell, sub, unit, v3, type AreaArgs } from '@/app/lib/areas'
+import { canonicalNormal, cross, dot, isArea, isDiaphragmOnly, len, newell, sub, unit, v3, type AreaArgs } from '@/app/lib/areas'
 import { withAutoMesh, frameMesh } from '@/app/lib/autoMesh'
 import { mergeTolerance } from '@/app/lib/editor/draw'
 
@@ -80,7 +80,7 @@ export function mergeIntoArea(model: Model, ids: number[]): { model: Model; id: 
 
 /** Areas turned into the shells they mesh into (hand-meshed from now on), members they split split for good. Other areas stay areas. */
 export function explodeAreas(model: Model, ids: number[]): { model: Model; elements: number[] } {
-  const chosen = new Set(ids.filter((id) => isArea(model.elements.get(id)?.eleType ?? '')))
+  const chosen = new Set(ids.filter((id) => { const e = model.elements.get(id); return !!e && isArea(e.eleType) && !isDiaphragmOnly(e) }))
   if (!chosen.size) return { model, elements: [] }
   // Mesh only the chosen areas, with the members' own auto mesh off (put back on their pieces afterwards).
   const others = [...model.elements.values()].filter((e) => (isArea(e.eleType) && !chosen.has(e.id)) || frameMesh(e))

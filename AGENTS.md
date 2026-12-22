@@ -71,7 +71,8 @@ AnalysisHistory      ─┼─► compileInputV1 ─► Carapace wasm worker ─
   (`lib/autoMesh.ts`, `lib/areas.ts`, geometry in Carapace's `meshAreas`; pieces carry `meshOf`, picking selects the object via `objectOf`;
   `docs/auto-mesh-plan.md`), soil springs (`lib/soilSprings.ts`, `docs/soil-springs-plan.md`), the mass source (`lib/massSource.ts`,
   `massSource.set`), joist-floor support lines (`lib/joistFloors.ts`), floor diaphragms over a floor area's mesh
-  (`args.diaphragm`, `lib/floorDiaphragms.ts`) and the nodal loads of `lineLoad` / `diaphragmLoad` pattern children (`lib/lineLoads.ts`). `meshAreas` is called synchronously: the studio opens only once the
+  (`args.diaphragm`, `lib/floorDiaphragms.ts`), floors without shells (`args.diaphragmOnly`, `lib/diaphragmFloors.ts`: rigid diaphragm, mass and
+  one- or two-way loads to the walls and members) and the nodal loads of `lineLoad` / `diaphragmLoad` pattern children (`lib/lineLoads.ts`). `meshAreas` is called synchronously: the studio opens only once the
   wasm is loaded, and `src/test/setupCarapace.ts` loads it for every test file. Saved projects keep only what was authored: derived nodes,
   elements, materials, masses and sections go in `generated` blocks.
 

@@ -6,26 +6,27 @@ type V3 = [number, number, number]
 const cache = new WeakMap<Model, { model: Model; problems: MeshProblem[] }>()
 const loadCache = new WeakMap<Model, { model: Model; problems: MeshProblem[] }>()
 
-/** The diaphragm name of a floor area (`args.diaphragm`, set by the ETABS import), or undefined. */
-export const floorDiaphragmOf = (args: Record<string, unknown>) => (typeof args.diaphragm === 'string' && args.diaphragm ? args.diaphragm : undefined)
+/** The diaphragm name of a floor area (`args.diaphragm`; a "diaphragm and mass only" floor without one is in D1), or undefined. */
+export const floorDiaphragmOf = (args: Record<string, unknown>) => (typeof args.diaphragm === 'string' && args.diaphragm ? args.diaphragm : args.diaphragmOnly === true ? 'D1' : undefined)
 
 /**
  * Floor diaphragms: a floor area with `args.diaphragm` (a name) holds every node of its mesh, and the nodes in its `args.diaphragmNodes`,
  * in one rigid diaphragm with the other floors of that name at its elevation, as ETABS constrains every joint of a diaphragm's floor.
  * `authored` is the model as drawn (its areas), `meshed` the analysis model so far (their mesh pieces, `args.meshOf`). Each diaphragm's
+ * nodes are its mesh's, or `held` for a floor without shells (`withDiaphragmFloors`). The
  * retained node is a new node at the centroid of its nodes with its out-of-plane DOFs fixed; `withDiaphragmMass` later moves it to the
  * centre of mass. Nodes restrained in plane or already in another constraint are left out. Cached per meshed model.
  */
-export function withFloorDiaphragms(authored: Model, meshed: Model): { model: Model; problems: MeshProblem[] } {
+export function withFloorDiaphragms(authored: Model, meshed: Model, held: Map<number, number[]> = new Map()): { model: Model; problems: MeshProblem[] } {
   const hit = cache.get(meshed)
   if (hit) return hit
-  const out = build(authored, meshed)
+  const out = build(authored, meshed, held)
   cache.set(meshed, out)
   return out
 }
 
-function build(authored: Model, meshed: Model): { model: Model; problems: MeshProblem[] } {
-  const floors = [...authored.elements.values()].filter((e) => e.eleType === 'area' && floorDiaphragmOf(e.args))
+function build(authored: Model, meshed: Model, held: Map<number, number[]>): { model: Model; problems: MeshProblem[] } {
+  const floors = [...authored.elements.values()].filter((e) => e.eleType === 'area' && floorDiaphragmOf(e.args) && (e.args.diaphragmOnly !== true || held.has(e.id)))
   if (!floors.length || meshed.config?.ndm !== 3) return { model: meshed, problems: [] }
   const problems: MeshProblem[] = []
   const pieces = new Map<number, number[]>()
@@ -46,7 +47,7 @@ function build(authored: Model, meshed: Model): { model: Model; problems: MeshPr
     const tol = 1e-6 * Math.max(1, Math.abs(zf))
     const key = `${floorDiaphragmOf(f.args)}@${zf.toPrecision(9)}`
     const g = groups.get(key) ?? { name: floorDiaphragmOf(f.args)!, z: zf, nodes: new Set<number>() }
-    for (const n of [...(pieces.get(f.id) ?? f.nodes), ...((f.args.diaphragmNodes as number[] | undefined) ?? [])]) if (Math.abs(z(n) - zf) <= tol) g.nodes.add(n)
+    for (const n of [...(held.get(f.id) ?? pieces.get(f.id) ?? f.nodes), ...((f.args.diaphragmNodes as number[] | undefined) ?? [])]) if (Math.abs(z(n) - zf) <= tol) g.nodes.add(n)
     groups.set(key, g)
   }
   const nodes = new Map(meshed.nodes), fixes = new Map(meshed.fixes), mpConstraints = new Map(meshed.mpConstraints)

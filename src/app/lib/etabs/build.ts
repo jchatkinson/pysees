@@ -35,6 +35,9 @@ export interface E2kBuildOptions {
 type V3 = [number, number, number]
 type V2 = [number, number]
 
+/** What is left of a stiffness ETABS leaves out (a membrane's out of plane, a member's torsion past a release), so no DOF is without any. */
+const RESIDUAL = 1e-6
+
 const FORCES: Record<string, ForceUnit> = { LB: 'lbf', LBF: 'lbf', KIP: 'kip', KIPS: 'kip', N: 'N', KN: 'kN', MN: 'MN' }
 const LENGTHS: Record<string, LengthUnit> = { IN: 'in', INCH: 'in', FT: 'ft', FEET: 'ft', M: 'm', MM: 'mm', CM: 'cm' }
 /** Standard gravity and one inch in each length unit. */
@@ -251,9 +254,9 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
     const mods: ShellModifiers = {}
     for (const k of ['F11', 'F22', 'F12', 'M11', 'M22', 'M12', 'V13', 'V23'] as const) if (pm[k] !== undefined && pm[k] !== 1) mods[k.toLowerCase() as keyof ShellModifiers] = pm[k]
     if (membrane) {
-      // ETABS' membrane has no bending; a little keeps the mesh stable out of plane (its loads go to the supports, see the one-way floors).
-      for (const k of ['m11', 'm22', 'm12'] as const) mods[k] = (mods[k] ?? 1) * 1e-3
-      notes.add('info', `Membrane property "${prop.name}" is imported as a shell with 1/1000 of its bending stiffness.`, prop.line)
+      // ETABS' membrane has no stiffness out of plane; a little keeps the mesh stable (its loads go to the supports, see the one-way floors).
+      // Transverse shear too: over the short gap between two walls it would tie them vertically, as flanges of each other.
+      for (const k of ['m11', 'm22', 'm12', 'v13', 'v23'] as const) mods[k] = (mods[k] ?? 1) * RESIDUAL
     }
     const mMod = (prop.mods.MMOD ?? 1) * (pm.M ?? 1), wMod = (prop.mods.WMOD ?? 1) * (pm.W ?? 1)
     if (Math.abs(mMod - wMod) > 1e-9) notes.add('warning', `Shell property "${prop.name}": its mass and weight modifiers differ (${round(mMod)}, ${round(wMod)}); the mass modifier is used for both.`, prop.line)
@@ -283,7 +286,7 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
   }
 
   // ---- areas -------------------------------------------------------------------------------------------------------------------------
-  interface AreaRec { id: number; obj: string; story: string; z: number; horizontal: boolean; outline: number[]; plan: V2[]; diaph?: string; oneWay: boolean; spanAngle: number; line: number }
+  interface AreaRec { id: number; obj: string; story: string; z: number; horizontal: boolean; outline: number[]; plan: V2[]; diaph?: string; oneWay: boolean; plain: boolean; spanAngle: number; line: number }
   const floors: AreaRec[] = []
   const walls: { id: number; outline: V3[] }[] = []
   const openings: { obj: string; story: string; z: number; ids: number[]; plan: V2[]; line: number }[] = []
@@ -325,9 +328,21 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
       if (type === 'RIGID' || type === undefined) { diaph = d; if (horizontal) args.diaphragm = d; else notes.add('warning', 'A diaphragm on a wall is not imported.', a.line) }
       else notes.add('info', `Semi-rigid diaphragm "${d}": no constraint; the floor shells carry it.`, a.line)
     }
+    // A membrane floor on a rigid diaphragm needs no shells: the diaphragm is its in-plane stiffness and its loads go to the supports.
+    // Another membrane floor only ties its nodes in plane: free triangles, not lines from every wall corner across the whole floor.
+    const plain = !!args.diaphragm && sec.membrane
+    if (plain) {
+      args.diaphragmOnly = true
+      if (!sec.oneWay) args.twoWay = true
+      else if (ang) args.spanAngle = ang
+      notes.add('info', `${sec.oneWay ? 'One-way' : 'Two-way'} membrane floors on a rigid diaphragm are imported as "diaphragm and mass only": no shells, and their loads and self-weight go to the ${sec.oneWay ? 'walls and beams along the span' : 'nearest walls and beams'}.`, a.line)
+    } else if (sec.membrane) {
+      if (horizontal) args.meshMethod = 'free'
+      notes.add('info', `Membrane property "${section}" is imported as a shell with a millionth of its bending and transverse shear stiffness.`, a.line)
+    }
     const id = ++ids.element
     model.elements.set(id, { id, eleType: 'area', nodes: ids2, args })
-    if (horizontal) floors.push({ id, obj: a.obj, story: a.story, z: xyz[0][2], horizontal, outline: ids2, plan: xyz.map((p) => [p[0], p[1]] as V2), diaph, oneWay: sec.oneWay, spanAngle: ang, line: a.line })
+    if (horizontal) floors.push({ id, obj: a.obj, story: a.story, z: xyz[0][2], horizontal, outline: ids2, plan: xyz.map((p) => [p[0], p[1]] as V2), diaph, oneWay: sec.oneWay, plain, spanAngle: ang, line: a.line })
     else walls.push({ id, outline: xyz })
   }
   // Openings into the floor they lie in.
@@ -366,14 +381,21 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
     if (!mat) continue
     const sm = m.frameSections.get(secName)?.mods ?? {}, pm = a.f.prefixed('PROPMOD')
     const mod = (s: string, q: string) => (sm[s] ?? 1) * (pm[q] ?? 1)
-    const A = p.A * mod('AMOD', 'A'), Iy = p.I22 * mod('I2MOD', 'I22'), Iz = p.I33 * mod('I3MOD', 'I33'), J = p.J * mod('JMOD', 'T')
+    // Releases: M2 about local 2 (OpenSees y), M3 about local 3 (z); codes 1 end i, 2 end j, 3 both. Released for torsion at either end, a
+    // member carries none.
+    const rel = (a.f.str('RELEASE') ?? '').toUpperCase().split(/\s+/).filter(Boolean)
+    const twistFree = rel.includes('TI') || rel.includes('TJ')
+    if (twistFree) notes.add('info', 'Members released for torsion (TI, TJ) keep a millionth of their torsional stiffness.', a.line)
+    const A = p.A * mod('AMOD', 'A'), Iy = p.I22 * mod('I2MOD', 'I22'), Iz = p.I33 * mod('I3MOD', 'I33'), J = p.J * mod('JMOD', 'T') * (twistFree ? RESIDUAL : 1)
     const Avy = p.AS2 * mod('A2MOD', 'A2'), Avz = p.AS3 * mod('A3MOD', 'A3')
     const mMod = mod('MMOD', 'M'), wMod = mod('WMOD', 'W')
     if (Math.abs(mMod - wMod) > 1e-9) notes.add('warning', 'A frame\'s mass and weight modifiers differ; the mass modifier is used for both.', a.line)
     if (!(A > 0) || !(Iy > 0) || !(Iz > 0)) { notes.add('warning', 'Members with a zero area or inertia after their modifiers are skipped.', a.line); continue }
     const { e1, e2, e3 } = frameAxes(pi, pj, a.f.num('ANG') ?? 0)
-    // Cardinal point (**verify**): the line is at that point of the section; the centroid sits off it.
-    const cp = a.f.num('CARDINALPT') ?? 10
+    // Cardinal point (**verify**): the line is at that point of the section; the centroid sits off it. As in ETABS, it and the joint offsets
+    // count in the stiffness only with TRANSFORMSTIFF; otherwise they place the drawn section and the member runs node to node.
+    const transform = a.f.yes('TRANSFORMSTIFF')
+    const cp = transform ? a.f.num('CARDINALPT') ?? 10 : 10
     let off: V3 = [0, 0, 0]
     if (cp >= 1 && cp <= 9 && cp !== 5) {
       const row = Math.floor((cp - 1) / 3), col = (cp - 1) % 3
@@ -381,19 +403,17 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
     } else if (cp === 11) notes.add('warning', 'Cardinal point 11 (shear centre) is taken as the centroid.', a.line)
     const offY = [a.f.num('OFFSETYI'), a.f.num('OFFSETYJ')], offZ = [a.f.num('OFFSETZI'), a.f.num('OFFSETZJ')], offX = [a.f.num('OFFSETXI'), a.f.num('OFFSETXJ')]
     let dI = off, dJ = off
-    if ([...offX, ...offY, ...offZ].some((v) => v !== undefined)) {
+    if (transform && [...offX, ...offY, ...offZ].some((v) => v !== undefined)) {
       const local = /local/i.test(a.f.str('OFFSETSYS') ?? '')
       const v = (k: 0 | 1): V3 => (local ? addv(scale(e2, offY[k] ?? 0), scale(e3, offZ[k] ?? 0)) : [offX[k] ?? 0, offY[k] ?? 0, offZ[k] ?? 0])
       dI = addv(off, v(0)); dJ = addv(off, v(1))
       if (local && (offX[0] || offX[1])) notes.add('warning', 'A frame insertion offset along its own axis is not imported.', a.line)
     }
     if (a.f.has('LENGTHOFFI') || a.f.has('LENGTHOFFJ') || a.f.has('RIGIDZONE')) notes.add('warning', 'Frame end length offsets (rigid zones) are not imported.', a.line)
-    // Releases: M2 about local 2 (OpenSees y), M3 about local 3 (z); codes 1 end i, 2 end j, 3 both.
-    const rel = (a.f.str('RELEASE') ?? '').toUpperCase().split(/\s+/).filter(Boolean)
     const pinned = rel.includes('PINNED')
     const code = (q: string) => (pinned || rel.includes(`${q}I`) ? 1 : 0) | (pinned || rel.includes(`${q}J`) ? 2 : 0)
     const releasey = code('M2'), releasez = code('M3')
-    const other = rel.filter((r) => !/^(M2|M3)[IJ]$/.test(r) && r !== 'PINNED')
+    const other = rel.filter((r) => !/^(M2|M3|T)[IJ]$/.test(r) && r !== 'PINNED')
     if (other.length) notes.add('warning', `Frame releases other than moments (${[...new Set(other)].join(' ')}) are not imported: PySees releases bending only.`, a.line)
     const tag = transf(e3, dI, dJ)
     const i = node(pi), j = node(pj)
@@ -508,7 +528,7 @@ export function buildE2k(m: E2kModel, opts: E2kBuildOptions = {}): E2kBuild {
     for (const [pn, w] of parts) {
       const pat = patternOf(pn, l.line)
       if (!pat || !w) continue
-      if (f.oneWay) { const list = oneWay.get(f) ?? []; list.push({ pattern: pat, w }); oneWay.set(f, list) }
+      if (f.oneWay && !f.plain) { const list = oneWay.get(f) ?? []; list.push({ pattern: pat, w }); oneWay.set(f, list) }
       else pat.children.push({ kind: 'eleLoad', args: { eleTags: [f.id], loadType: 'Shell pressure', pressure: round(-w) } })
     }
   }

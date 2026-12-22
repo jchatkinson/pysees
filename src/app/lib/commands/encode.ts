@@ -131,11 +131,11 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
   const plain = (child: PatternEntity['children'][number]): Call[] => {
     if (child.kind === 'lineLoad' || child.kind === 'diaphragmLoad') return resolvedLoadCalls(child, ctx.ndf)
     if (child.kind === 'floorLoad' || (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'wall')) return model ? (child.kind === 'floorLoad' ? floorLoadCalls(model, child, ctx) : wallLoadNodal(model, child)) : []
-    if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'pressure') return []
+    if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'pressure') return resolvedLoadCalls(child, ctx.ndf)
     if (child.kind === 'eleLoad' && eleLoadKind(child.args) === 'selfWeight') {
       const a = child.args as { eleTags: number[]; bx: number; by: number; bz: number }
       const quads = a.eleTags.filter((tag) => !selfWeightOnNodes(model?.elements.get(tag), model?.sections))
-      return quads.length ? [{ fn: 'eleLoad', args: ['-ele', ...quads, '-type', '-selfWeight', ...[a.bx, a.by, a.bz].map((v) => 0 - v)] }] : []
+      return [...(quads.length ? [{ fn: 'eleLoad', args: ['-ele', ...quads, '-type', '-selfWeight', ...[a.bx, a.by, a.bz].map((v) => 0 - v)] as Tok[] }] : []), ...resolvedLoadCalls(child, ctx.ndf)]
     }
     return [encodeChild(child, ctx)]
   }
@@ -168,11 +168,11 @@ export function encodePattern(pattern: PatternEntity, ctx: SchemaContext, model?
       }
       // Pressure is expanded to nodal loads below. OpenSees' ShellMITC4 applies -selfWeight with the opposite sign of a gravity vector;
       // a ShellDKGT's is expanded to nodal loads too (OpenSees doubles it).
-      if (kind === 'pressure') return []
+      if (kind === 'pressure') return resolvedLoadCalls(child, ctx.ndf)
       if (kind === 'selfWeight') {
         const a = child.args as { eleTags: number[]; bx: number; by: number; bz: number }
         const quads = a.eleTags.filter((tag) => !selfWeightOnNodes(model?.elements.get(tag), model?.sections))
-        return quads.length ? [{ fn: 'eleLoad', args: ['-ele', ...quads, '-type', '-selfWeight', ...[a.bx, a.by, a.bz].map((v) => 0 - v)] }] : []
+        return [...(quads.length ? [{ fn: 'eleLoad', args: ['-ele', ...quads, '-type', '-selfWeight', ...[a.bx, a.by, a.bz].map((v) => 0 - v)] as Tok[] }] : []), ...resolvedLoadCalls(child, ctx.ndf)]
       }
     }
     return [encodeChild(child, ctx)]
@@ -303,6 +303,11 @@ export function encodeModel(model: Model, deferredPatterns: ReadonlySet<number> 
     const authored = annotate?.authored.elements.get(e.id)
     if (annotate && authored && JSON.stringify(authored) !== JSON.stringify(e)) calls.push(...generated({ kind: 'beamMass', elementId: e.id, writes: [{ kind: 'element', entity: authored }] }, [call]))
     else calls.push(call)
+  }
+  // An area with nothing in the analysis model ("diaphragm and mass only", or one that could not be meshed): a project keeps it as authored.
+  if (annotate) {
+    const written = new Set([...model.elements.values()].map(meshOwner))
+    for (const e of byId(annotate.authored.elements)) if (isArea(e.eleType) && !written.has(e.id)) calls.push(...generated({ kind: 'autoMesh', writes: [{ kind: 'element', entity: e }] }, []))
   }
   return encodeRest(model, calls, ctx, deferredPatterns, annotate, studWalls)
 }
