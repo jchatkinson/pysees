@@ -37,3 +37,7 @@ docs/*.pdf
 
 # Weyerhaeuser ForteWEB SDK (contains an API access key)
 docs/forte-integration/*.zip
+
+# Client and sample models used to test the importers locally
+docs/perform/
+docs/etabs/sample e2k/
