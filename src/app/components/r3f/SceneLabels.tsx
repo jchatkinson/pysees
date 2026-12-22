@@ -23,7 +23,7 @@ export interface SceneLabelStyle {
 /**
  * Text labels drawn in the scene, depth tested so the model hides those behind it. A cached glyph atlas per style (printable ASCII plus any
  * other characters used), one instance per box and glyph, one draw call per layer; the GPU places them, so camera moves cost nothing. Labels
- * keep a constant pixel size, face the screen and snap to device pixels. No DOM layer, and no drei `<Text>` (see AGENTS.md).
+ * keep a constant pixel size, face the screen and snap to device pixels. No DOM layer, and no drei `<Text>` (see .claude/rules/ui.md).
  */
 export function SceneLabels({ labels, style }: { labels: SceneLabel[]; style: SceneLabelStyle }) {
   const dpr = useThree((s) => s.viewport.dpr)

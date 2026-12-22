@@ -11,7 +11,7 @@ for the Vite dev Studio (`localhost:5173`, or `:5174` for a second dev server) o
 Claude Desktop extension can stay on while you test from source. An MCP process relays only through a companion of its own channel and
 build (dev: the commit plus a hash of the bridge sources), otherwise it starts its own.
 
-Testing from source (step by step in AGENTS.md, "Companion, MCP and connections"; the dev Studio pairs on its own: the dev companion writes `pair.json`, which the Vite dev server serves at
+Testing from source (step by step in `.claude/rules/companion.md`; the dev Studio pairs on its own: the dev companion writes `pair.json`, which the Vite dev server serves at
 `/__pysees/dev-pair`; agents are allowed and their confirmations answered yes, logged under Agent):
 
 ```bash

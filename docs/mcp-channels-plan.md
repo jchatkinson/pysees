@@ -1,8 +1,8 @@
 # pysees-mcp: release and dev channels, fewer prompts, visible versions
 
 Status: implemented and on `main` (2026-12-20); pysees-mcp 0.1.2 released (Carapace inside `pysees.mcpb`, `%VAR%`/`~` in setting paths,
-the update notice, `pysees.app/download/pysees.mcpb`, one-line installers). How to connect and test: AGENTS.md, "Companion, MCP and
-connections". Written after the pysees-mcp 0.1.0 test and the 0.1.1 retest.
+the update notice, `pysees.app/download/pysees.mcpb`, one-line installers). How to connect and test: `.claude/rules/companion.md`;
+releasing: the `release-mcp` skill. Written after the pysees-mcp 0.1.0 test and the 0.1.1 retest.
 
 Differences from the plan below:
 - No stale-tab warning: the dev server's build is fixed when it starts and hot updates reach the tab anyway; channels removed the cause
